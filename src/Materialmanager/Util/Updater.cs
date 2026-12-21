@@ -211,6 +211,7 @@ public sealed class Updater : IDisposable
         {
             AppUpdate.Swap(exe, _prepared);
             _prepared = null;
+            if (_latest is not null) AppUpdate.SyncInstalledVersion(exe, _latest.VersionText);
             Log.Info("Update", $"auf {_latest?.VersionText} getauscht");
             return true;
         }

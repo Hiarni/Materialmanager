@@ -200,6 +200,28 @@ public static partial class AppUpdate
         }
     }
 
+    /// <summary>Eintrag des Setups unter „Installierte Apps“ (Inno Setup, Installation nur für das eigene Konto).</summary>
+    internal const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{ABC32CDF-0B4E-4544-AD56-6405CECEA11C}_is1";
+
+    /// <summary>Nach dem Tausch die Version unter „Installierte Apps“ nachführen, aber nur, wenn das Setup genau diesen
+    /// Ordner installiert hat (eine portable Kopie anderswo lässt den Eintrag in Ruhe). true = geändert.</summary>
+    public static bool SyncInstalledVersion(string exePath, string version, string keyPath = UninstallKey)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath, writable: true);
+            if (key?.GetValue("InstallLocation") is not string { Length: > 0 } location) return false;
+            var dir = Path.GetDirectoryName(Path.GetFullPath(exePath))!.TrimEnd('\\');
+            if (!string.Equals(Path.GetFullPath(location).TrimEnd('\\'), dir, StringComparison.OrdinalIgnoreCase)) return false;
+            key.SetValue("DisplayVersion", version);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     public static void CleanupOld(string exePath)
     {
         foreach (var f in new[] { exePath + ".old" })
