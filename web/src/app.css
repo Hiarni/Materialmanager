@@ -624,7 +624,9 @@ table.table {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 var(--page-pad) 28px;
+  /* Platz der Scrollleiste (10 px) immer frei halten und vom rechten Rand abziehen: Kopf und Inhalt enden bündig */
+  scrollbar-gutter: stable;
+  padding: 0 calc(var(--page-pad) - 10px) 28px var(--page-pad);
 }
 
 .search {
