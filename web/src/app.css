@@ -587,18 +587,24 @@ table.table {
 
 /* ------------------------------------------------------------------ Seitenaufbau */
 
+/* Mittige Spalte wie in den Gimbo-Apps: im schmalen Fenster volle Breite, auf Breitbild höchstens --page-w und mittig.
+   Der Rand sitzt als Innenabstand im Bildlaufbereich, damit die Leiste am Fensterrand bleibt.
+   Breiten: 1000 Einstellungen, 1280 Listen mit Bearbeitung, 1480 Übersichten und Listen, 1760 große Raster. */
 .page {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  container-type: inline-size;
+  --page-w: 1480px;
+  --page-pad: max(28px, calc((100cqw - var(--page-w)) / 2));
 }
 
 .page-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: calc(22px * var(--sp)) 28px calc(14px * var(--sp));
+  padding: calc(22px * var(--sp)) var(--page-pad) calc(14px * var(--sp));
   flex-wrap: wrap;
 }
 
@@ -610,7 +616,7 @@ table.table {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 28px 14px;
+  padding: 0 var(--page-pad) 14px;
   flex-wrap: wrap;
 }
 
@@ -618,7 +624,7 @@ table.table {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 28px 28px;
+  padding: 0 var(--page-pad) 28px;
 }
 
 .search {

@@ -257,7 +257,7 @@
 
 <svelte:window onkeydown={keydown} />
 
-<section class="page files" style:--tile="{tsize}px">
+<section class="page files" style:--tile="{tsize}px" style:--page-w="1760px">
   <header class="page-head">
     <h1>Dateien</h1>
     <div class="search">
@@ -461,7 +461,7 @@
     display: grid;
     grid-template-columns: 220px 1fr;
     gap: 0;
-    padding: 0 0 0 28px;
+    padding: 0 calc(var(--page-pad) - 28px) 0 var(--page-pad);
   }
   .places {
     display: flex;

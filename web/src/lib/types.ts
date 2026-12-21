@@ -139,6 +139,7 @@ export interface Settings {
   confirmDelete: boolean
   slicerPath: string
   ffmpegPath: string
+  ffmpegMode: 'auto' | 'bundled' | 'custom'
   fileView: 'grid' | 'list'
   spoolView: 'shelf' | 'table'
   thumbSize: number
@@ -186,6 +187,29 @@ export interface UpdateInfo {
   got: number
   total: number
   page: string
+  ffmpeg?: {
+    current: string | null
+    source: 'bundled' | 'update' | null
+    state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'error'
+    latest: string | null
+    error: string | null
+    got: number
+    total: number
+  }
+}
+
+export interface FfmpegEntry {
+  path: string
+  version: string
+  source: 'bundled' | 'update' | 'system' | 'custom'
+}
+
+export interface FfmpegStatus {
+  mode: 'auto' | 'bundled' | 'custom'
+  customPath: string
+  active: FfmpegEntry | null
+  own: FfmpegEntry | null
+  installed: FfmpegEntry[]
 }
 
 export interface ChangelogEntry {

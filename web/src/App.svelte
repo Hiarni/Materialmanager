@@ -213,6 +213,10 @@
         <Icon name="sidebar" size={19} />
         {#if !collapsed}<span class="grow">Einklappen</span>{/if}
       </button>
+      <button class="link quit" onclick={() => call('app.quit')} title={collapsed ? 'Programm beenden' : 'Beendet das Programm ganz, nicht nur in den Infobereich'}>
+        <Icon name="power" size={19} />
+        {#if !collapsed}<span class="grow">Beenden</span>{/if}
+      </button>
     </nav>
 
     <main class="main">
@@ -303,7 +307,8 @@
     background: var(--accent);
     color: var(--accent-ink);
   }
-  .fold {
+  .fold,
+  .quit {
     color: var(--muted);
   }
   .upd-dot {

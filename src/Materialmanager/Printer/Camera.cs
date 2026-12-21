@@ -84,7 +84,7 @@ public sealed class CameraStream : IDisposable
     private async Task RunRtsp(CancellationToken ct)
     {
         if (_ffmpeg == null)
-            throw new InvalidOperationException("Für die Kamera dieses Druckers wird ffmpeg gebraucht. Pfad in den Einstellungen angeben.");
+            throw new InvalidOperationException("Für die Kamera dieses Druckers wird ffmpeg gebraucht. In den Einstellungen unter „Drucker“ eine Fassung wählen.");
         var url = $"rtsps://bblp:{Uri.EscapeDataString(_cfg.AccessCode.Trim())}@{_cfg.Host.Trim()}:322/streaming/live/1";
         var psi = new ProcessStartInfo(_ffmpeg)
         {
@@ -149,28 +149,6 @@ public sealed class CameraStream : IDisposable
         text = System.Text.RegularExpressions.Regex.Replace(text, @"bblp:[^@\s]*@", "bblp:***@");
         var code = _cfg.AccessCode.Trim();
         return code.Length > 0 ? text.Replace(code, "***") : text;
-    }
-
-    public static string? FindFfmpeg(string configured)
-    {
-        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured)) return configured;
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            try
-            {
-                var p = Path.Combine(dir.Trim(), "ffmpeg.exe");
-                if (File.Exists(p)) return p;
-            }
-            catch { }
-        }
-        try
-        {
-            var winget = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WinGet\Packages");
-            if (Directory.Exists(winget))
-                return Directory.EnumerateFiles(winget, "ffmpeg.exe", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 5, IgnoreInaccessible = true }).FirstOrDefault();
-        }
-        catch { }
-        return null;
     }
 
     public void Dispose()

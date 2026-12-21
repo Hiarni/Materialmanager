@@ -9,6 +9,7 @@ on:
       - 'web/**'
       - 'tests/**'
       - 'CHANGELOG*.md'
+      - 'installer/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -49,6 +50,32 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: ffmpeg fuer die Kamera holen (gyan.dev, Spiegel auf GitHub, mit Pruefsumme)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/GyanD/codexffmpeg/releases/latest' -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'Materialmanager-CI' }
+          $tag = $rel.tag_name
+          $asset = $rel.assets | Where-Object { $_.name -eq "ffmpeg-$tag-essentials_build.zip" } | Select-Object -First 1
+          if (-not $asset -or -not ($asset.digest -match '^sha256:([0-9a-f]{64})$')) { throw "Kein ffmpeg-$tag-essentials_build.zip mit Pruefsumme" }
+          $want = $Matches[1]
+          New-Item -ItemType Directory -Force ffdl, ffmpeg | Out-Null
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile ffdl\ff.zip
+          $got = (Get-FileHash ffdl\ff.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $want) { throw "Pruefsumme stimmt nicht: $got statt $want" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path ffdl\ff.zip))
+          $exe = $zip.Entries | Where-Object { $_.FullName -match '/bin/ffmpeg\.exe$' } | Select-Object -First 1
+          if (-not $exe) { throw 'ffmpeg.exe fehlt im Paket' }
+          New-Item -ItemType Directory -Force ffdl\b | Out-Null
+          [IO.Compression.ZipFileExtensions]::ExtractToFile($exe, (Join-Path $PWD 'ffdl\b\ffmpeg.exe'), $true)
+          $zip.Dispose()
+          Set-Content -Path ffdl\b\version.txt -Value "$tag-essentials_build" -NoNewline -Encoding ascii
+          Compress-Archive -Path ffdl\b\ffmpeg.exe, ffdl\b\version.txt -DestinationPath ffmpeg\ffmpeg-bundle.zip -CompressionLevel Optimal
+          & ffdl\b\ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          Get-Item ffmpeg\ffmpeg-bundle.zip | Format-Table Name, Length
+
       - name: Oberflaeche bauen (Svelte, Vite)
         working-directory: web
         run: |
@@ -65,19 +92,37 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
 
-      - name: ZIP packen (nur die EXE und die Lizenz)
+      - name: ZIP packen (nur die EXE und die Lizenzen)
         shell: pwsh
         run: |
           $extra = Get-ChildItem publish | Where-Object { $_.Name -ne 'Materialmanager.exe' }
           if ($extra) { throw "Neben der EXE liegen weitere Dateien: $($extra.Name -join ', ')" }
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
-          Compress-Archive -Path 'publish\Materialmanager.exe', 'publish\LICENSE.txt' -DestinationPath 'Materialmanager.zip' -CompressionLevel Optimal
+          Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
+          Compress-Archive -Path 'publish\Materialmanager.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt' -DestinationPath 'Materialmanager.zip' -CompressionLevel Optimal
           Get-Item 'publish\Materialmanager.exe', 'Materialmanager.zip' | Format-Table Name, Length
+
+      - name: Setup bauen (Inno Setup, Installation fuer das eigene Konto)
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y | Out-Null
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw 'Inno Setup (ISCC.exe) nicht gefunden' }
+          [xml]$proj = Get-Content 'src/Materialmanager/Materialmanager.csproj' -Raw -Encoding utf8
+          $ver = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+          & $iscc "/DAppVersion=$ver" "/DSourceDir=..\publish" 'installer\Materialmanager.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC scheiterte (Exit-Code $LASTEXITCODE)" }
+          Get-Item 'setup-out\Materialmanager-Setup.exe' | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v7
         with:
           name: Materialmanager
-          path: Materialmanager.zip
+          path: |
+            Materialmanager.zip
+            setup-out/Materialmanager-Setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -135,21 +180,25 @@ jobs:
           $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/main"
           $zip = "Materialmanager-$env:VERSION-Portable-win-x64.zip"
           Copy-Item 'Materialmanager.zip' $zip
-          # Prüfsumme in die Notizen: das Signier-Werkzeug vergleicht sie mit der Datei, bevor es signiert
+          $setup = "Materialmanager-Setup-$env:VERSION.exe"
+          Copy-Item 'setup-out/Materialmanager-Setup.exe' $setup
+          # Prüfsummen in die Notizen: das Signier-Werkzeug vergleicht sie mit den Dateien, bevor es signiert
+          $hs = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           $hz = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           $notes = @(
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> Deutsch', ''
             $de
             ''
             Get-Fixes $defix
-            "**ZIP** entpacken und ``Materialmanager.exe`` starten. Eine einzige Datei, keine Installation, keine Adminrechte.", ''
+            "**Setup** (empfohlen, installiert für das eigene Konto) oder **ZIP** (portabel: entpacken und ``Materialmanager.exe`` starten). Beides ohne Adminrechte.", ''
             '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
             $en
             ''
             Get-Fixes $enfix
-            "Unzip and start ``Materialmanager.exe``. A single file, no installation, no admin rights.", ''
+            "**Setup** (recommended, installs for your own account) or **ZIP** (portable: unzip and start ``Materialmanager.exe``). Neither needs admin rights.", ''
             '---', ''
             '| Datei / File | SHA-256 |', '|---|---|'
+            "| ``$setup`` | ``$hs`` |"
             "| ``$zip`` | ``$hz`` |", ''
             "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Anleitung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Guide]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
           ) -join "`n"
@@ -158,9 +207,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "$env:VERSION" $zip --clobber
+            gh release upload "$env:VERSION" $setup $zip --clobber
             if ($LASTEXITCODE -eq 0) { gh release edit "$env:VERSION" --notes-file notes.md --draft=true }
           } else {
-            gh release create "$env:VERSION" $zip --draft --target "${{ github.sha }}" --title "Materialmanager $env:VERSION" --notes-file notes.md
+            gh release create "$env:VERSION" $setup $zip --draft --target "${{ github.sha }}" --title "Materialmanager $env:VERSION" --notes-file notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release scheiterte (Exit-Code $LASTEXITCODE)" }

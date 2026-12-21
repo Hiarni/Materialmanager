@@ -13,11 +13,11 @@ Spool stock with shop links · files with previews · queue and archive · print
 ![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
 ![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET_10-WebView2-512bd4?logo=dotnet&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-f5a623)
+![License](https://img.shields.io/badge/License-GPL--3.0-f5a623)
 
 [**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changes**](CHANGELOG.en.md)
 
-<sub>Windows 11 (64-bit) · one portable EXE, no installation, no admin rights · no cloud, no account · interface in German</sub>
+<sub>Windows 11 (64-bit) · setup or portable EXE, no admin rights · no cloud, no account · interface in German</sub>
 
 </div>
 
@@ -25,7 +25,7 @@ Spool stock with shop links · files with previews · queue and archive · print
 
 ## Quick start
 
-1. Unzip the ZIP from [Releases](../../releases/latest) and start `Materialmanager.exe`.
+1. From [Releases](../../releases/latest) run the **setup** (`Materialmanager-Setup-…exe`, installs for your own account) or unzip the **ZIP** (portable) and start `Materialmanager.exe`.
 2. Under **Spulen** (spools) add your first spools: pick brand and filament from the list, enter the weight.
 3. Under **Dateien** (files) add the folder with your 3D models (default: `Documents\3D-Druck`).
 4. Optionally connect your printer on the home network under **Drucker** (see below).
@@ -77,11 +77,7 @@ Turn on **LAN mode** and **developer mode** on the printer, then enter IP addres
 - Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
 - Without a connection everything works except live status, camera and printing directly. Usage is then booked via “Printed” in the queue.
 
-The camera of the H2 and H3 models needs `ffmpeg`:
-
-```powershell
-winget install Gyan.FFmpeg
-```
+For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Einstellungen → Programme**.
 
 ## What works and what doesn't
 
@@ -92,11 +88,11 @@ winget install Gyan.FFmpeg
 
 ## License and legal
 
-MIT, see [LICENSE](LICENSE). Not an official Bambu Lab product. Brand and product names belong to their owners and are used for description only.
+GNU General Public License v3.0, see [LICENSE](LICENSE). ffmpeg (GPL-3.0, build by gyan.dev) is included for the camera; notices for all third-party parts in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not an official Bambu Lab product. Brand and product names belong to their owners and are used for description only.
 
 ## Building
 
-Requirements: .NET 10 SDK, Node.js.
+Requirements: .NET 10 SDK, Node.js. For the bundled ffmpeg create `ffmpeg\ffmpeg-bundle.zip` with `ffmpeg.exe` and `version.txt` (the workflow builds it from the gyan.dev essentials build); without it the app uses an installed ffmpeg. The setup is built by Inno Setup 6 from `installer\Materialmanager.iss`.
 
 ```powershell
 cd web
@@ -107,7 +103,7 @@ dotnet test tests\Materialmanager.Tests
 dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
 ```
 
-Result: `dist\Materialmanager.exe`, a single file.
+Result: `dist\Materialmanager.exe`, a single file. Setup: `iscc /DAppVersion=<version> /DSourceDir=..\dist installer\Materialmanager.iss`.
 
 - `src/Materialmanager`: Windows app (.NET 10, WinForms with WebView2). Data, files, Bambu connection (MQTTnet, FluentFTP), camera, tray, updates.
 - `web`: interface (Svelte 5, Vite, three.js), embedded into the EXE. `npm run dev` also runs without the app, then with sample data.

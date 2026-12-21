@@ -185,7 +185,10 @@ public sealed class Settings
     public bool ArchiveAfterPrint { get; set; } = false;
     public bool ConfirmDelete { get; set; } = true;
     public string SlicerPath { get; set; } = "";
+    /// <summary>Selbst gewählte ffmpeg.exe (nur bei FfmpegMode „custom“).</summary>
     public string FfmpegPath { get; set; } = "";
+    /// <summary>auto (neueste aus eigener und installierter) | bundled (nur die mitgelieferte) | custom (FfmpegPath)</summary>
+    public string FfmpegMode { get; set; } = "auto";
     public string FileView { get; set; } = "grid";
     public string SpoolView { get; set; } = "shelf";
     public int ThumbSize { get; set; } = 180;

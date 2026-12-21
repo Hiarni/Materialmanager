@@ -117,11 +117,12 @@ public sealed class MainForm : Form
         Bounds = DefaultBounds(screen);
     }
 
-    /// <summary>Ursprüngliche Größe, mittig auf dem Bildschirm (kleiner, wenn der Bildschirm nicht reicht).</summary>
+    /// <summary>Ursprüngliche Größe: ein großer Teil des Arbeitsbereichs (86 % breit, 88 % hoch), mittig.
+    /// Gilt beim ersten Start und für „Fenstergröße zurücksetzen“; WorkingArea ist in echten Pixeln, darum unabhängig von der Skalierung.</summary>
     private static Rectangle DefaultBounds(Rectangle screen)
     {
-        var w = Math.Min(1480, screen.Width - 80);
-        var h = Math.Min(940, screen.Height - 80);
+        var w = Math.Min(Math.Max((int)(screen.Width * 0.86), 1080), screen.Width - 40);
+        var h = Math.Min(Math.Max((int)(screen.Height * 0.88), 680), screen.Height - 40);
         return new Rectangle(screen.Left + (screen.Width - w) / 2, screen.Top + (screen.Height - h) / 2, w, h);
     }
 
@@ -299,7 +300,8 @@ public sealed class MainForm : Form
         Directory.CreateDirectory(dir);
         var baseUrl = Environment.GetEnvironmentVariable("MM_SHOTS_URL") ?? "http://localhost:5178/";
         WindowState = FormWindowState.Normal;
-        ClientSize = new Size((int)(1440 * DeviceDpi / 96f), (int)(900 * DeviceDpi / 96f));
+        var w = int.TryParse(Environment.GetEnvironmentVariable("MM_SHOTS_W"), out var sw) ? sw : 1440;
+        ClientSize = new Size((int)(w * DeviceDpi / 96f), (int)(900 * DeviceDpi / 96f));
         foreach (var spec in (Environment.GetEnvironmentVariable("MM_SHOTS_PAGES") ?? "home,spools,files,queue,printers,history,settings").Split(','))
         {
             var done = new TaskCompletionSource();

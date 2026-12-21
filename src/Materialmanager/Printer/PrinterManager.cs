@@ -477,7 +477,12 @@ public sealed class PrinterManager : IAsyncDisposable
         StopCamera(printerId);
         var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
         if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
-        var ff = CameraStream.FindFfmpeg(_store.Read(d => d.Settings.FfmpegPath));
+        string? ff = null;
+        if (kind != "jpeg")
+        {
+            var (mode, custom) = _store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
+            ff = Util.Ffmpeg.Resolve(mode, custom, extract: true)?.Path;
+        }
         var cam = new CameraStream(p.Config, kind, ff);
         cam.Frame += f => CameraFrame?.Invoke(printerId, f);
         cam.Failed += e => { CameraFailed?.Invoke(printerId, e); StopCamera(printerId); };

@@ -40,7 +40,10 @@ public static partial class AppUpdate
     public static Version Current => Norm(typeof(AppUpdate).Assembly.GetName().Version ?? new Version(0, 0, 0));
 
     /// <summary>Nur die portable Einzel-EXE kann sich selbst tauschen (im Entwicklungsbau liegen DLLs daneben).</summary>
+    // Assembly.Location ist in der Einzel-EXE absichtlich leer: genau daran wird sie erkannt (IL3000 ist hier gewollt)
+#pragma warning disable IL3000
     public static bool CanSelfUpdate => string.IsNullOrEmpty(typeof(AppUpdate).Assembly.Location) && Environment.ProcessPath is { Length: > 0 };
+#pragma warning restore IL3000
 
     public static HttpClient CreateClient()
     {

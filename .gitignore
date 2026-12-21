@@ -7,3 +7,6 @@ src/Materialmanager/wwwroot/
 *.user
 publish/
 node_modules/
+ffmpeg/
+setup-out/
+ffdl/

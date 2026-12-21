@@ -8,6 +8,17 @@
 
 </div>
 
+## 0.3.0
+
+- ffmpeg für das Kamerabild ist eingebaut und wird beim ersten Live-Bild selbst entpackt, kein eigener Download mehr nötig
+- ffmpeg aktualisiert sich über das Programm-Update mit, nur nach geprüfter SHA-256-Prüfsumme
+- ffmpeg wählbar: Automatisch (neueste Fassung), Mitgeliefert oder ein schon installiertes ffmpeg aus der Liste
+- Setup als Hauptdownload: installiert für das eigene Konto ohne Adminrechte; die portable ZIP bleibt
+- Inhalt steht auf breiten Bildschirmen als mittige Spalte statt am linken Rand
+- Beenden-Knopf in der Seitenleiste, schließt das Programm ganz
+- Größeres Startfenster, solange keine eigene Größe gespeichert ist; Zurücksetzen nimmt die neue Größe
+- Lizenz jetzt GPL-3.0 (wegen ffmpeg), Hinweise zu allen fremden Bestandteilen in THIRD-PARTY-NOTICES.md
+
 ## 0.2.0
 
 - Programm-Update mit Changelog in den Einstellungen: Automatisch, Nur Hinweis oder Aus; installiert nur signierte Pakete

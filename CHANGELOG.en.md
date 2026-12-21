@@ -8,6 +8,17 @@
 
 </div>
 
+## 0.3.0
+
+- ffmpeg for the camera picture is built in and unpacks itself on the first live picture, no separate download needed
+- ffmpeg updates together with the app update, only after a checked SHA-256 hash
+- ffmpeg can be chosen: Automatic (newest version), Bundled or an ffmpeg that is already installed
+- Setup as the main download: installs for your own account without admin rights; the portable ZIP stays
+- On wide screens the content sits in a centred column instead of at the left edge
+- Quit button in the sidebar, closes the app completely
+- Larger start window as long as no own size is saved; Reset uses the new size
+- License is now GPL-3.0 (because of ffmpeg), notices for all third-party parts in THIRD-PARTY-NOTICES.md
+
 ## 0.2.0
 
 - Program update with changelog in the settings: Automatic, Notify only or Off; installs signed packages only

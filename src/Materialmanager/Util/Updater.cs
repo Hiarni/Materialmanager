@@ -21,6 +21,13 @@ public sealed class Updater : IDisposable
     public (long got, long total) Progress { get; private set; }
     public string? Latest => _latest?.VersionText;
 
+    // ffmpeg für die Kamera: gleiche Prüfung, gleicher Modus (Automatisch lädt selbst, Nur Hinweis meldet)
+    private FfmpegRelease? _ffOffer;
+    public string FfState { get; private set; } = "idle";   // idle | checking | current | available | downloading | error
+    public string? FfError { get; private set; }
+    public (long got, long total) FfProgress { get; private set; }
+    public string? FfLatest => _ffOffer is { } o && Ffmpeg.IsNewer(o, Ffmpeg.Own(false)?.Version) ? o.Build : null;
+
     /// <summary>Zustand hat sich geändert (für Oberfläche und Infobereich).</summary>
     public event Action? Changed;
 
@@ -28,6 +35,8 @@ public sealed class Updater : IDisposable
     {
         _store = store;
         if (Environment.ProcessPath is { } exe) AppUpdate.CleanupOld(exe);
+        // Reste und überholte ffmpeg-Fassungen (z. B. wenn ein App-Update ein neueres mitbringt)
+        _ = Task.Run(() => Ffmpeg.Prune());
         _timer = new System.Threading.Timer(_ => _ = AutoCheckAsync(), null, TimeSpan.FromSeconds(25), TimeSpan.FromHours(6));
     }
 
@@ -46,7 +55,64 @@ public sealed class Updater : IDisposable
         got = Progress.got,
         total = Progress.total,
         page = (_latest?.PageUrl ?? AppUpdate.ReleasesPage).ToString(),
+        ffmpeg = new
+        {
+            current = Ffmpeg.Own(false)?.Version,
+            source = Ffmpeg.Own(false)?.Source,
+            state = FfState,
+            latest = FfLatest,
+            error = FfError,
+            got = FfProgress.got,
+            total = FfProgress.total,
+        },
     };
+
+    private void SetFf(string state, string? error = null)
+    {
+        FfState = state;
+        FfError = error;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Fragt beim Spiegel von gyan.dev nach einem neueren ffmpeg; bei „Automatisch“ wird es gleich geladen.</summary>
+    public async Task CheckFfmpegAsync(bool manual)
+    {
+        if (FfState == "downloading") return;
+        SetFf("checking");
+        try
+        {
+            _ffOffer = await Ffmpeg.CheckAsync(_http);
+            if (FfLatest is null) { SetFf("current"); return; }
+            SetFf("available");
+            var mode = _store.Read(d => d.Settings.FfmpegMode);
+            if (!manual && Mode == "auto" && mode != "custom") await InstallFfmpegAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Info("ffmpeg", "Prüfung: " + ex.Message);
+            SetFf("error", ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zu GitHub." : ex.Message);
+        }
+    }
+
+    public async Task InstallFfmpegAsync()
+    {
+        if (FfState == "downloading") return;
+        if (_ffOffer is null) _ffOffer = await Ffmpeg.CheckAsync(_http);
+        if (_ffOffer is null || FfLatest is null) { SetFf("current"); return; }
+        SetFf("downloading");
+        try
+        {
+            var progress = new Progress<(long got, long total)>(p => { FfProgress = p; Changed?.Invoke(); });
+            await Ffmpeg.InstallAsync(_http, _ffOffer, progress);
+            await Task.Run(() => Ffmpeg.Prune());
+            SetFf("current");
+        }
+        catch (Exception ex)
+        {
+            Log.Info("ffmpeg", "Laden fehlgeschlagen: " + ex.Message);
+            SetFf("error", ex.Message);
+        }
+    }
 
     private void Set(string state, string? error = null)
     {
@@ -65,6 +131,12 @@ public sealed class Updater : IDisposable
     }
 
     public async Task CheckAsync(bool manual)
+    {
+        await CheckAppAsync(manual);
+        await CheckFfmpegAsync(manual);
+    }
+
+    private async Task CheckAppAsync(bool manual)
     {
         if (!await _gate.WaitAsync(0)) return;
         try

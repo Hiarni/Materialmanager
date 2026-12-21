@@ -34,7 +34,7 @@ const emptyState: AppState = {
     defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
     queueFolder: '', archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
     useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: false, confirmDelete: true, slicerPath: '',
-    ffmpegPath: '', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true, printFlowCali: true,
+    ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true, printFlowCali: true,
     printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: false,
     sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
   },

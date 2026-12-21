@@ -13,11 +13,11 @@ Spulenlager mit Shop-Links · Dateien mit Vorschau · Warteschlange und Archiv �
 ![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
 ![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET_10-WebView2-512bd4?logo=dotnet&logoColor=white)
-![Lizenz](https://img.shields.io/badge/Lizenz-MIT-f5a623)
+![Lizenz](https://img.shields.io/badge/Lizenz-GPL--3.0-f5a623)
 
 [**Herunterladen**](../../releases/latest) · [**Alle Versionen**](../../releases) · [**Änderungen**](CHANGELOG.md)
 
-<sub>Windows 11 (64 Bit) · eine portable EXE, keine Installation, keine Adminrechte · keine Cloud, kein Konto · Oberfläche Deutsch</sub>
+<sub>Windows 11 (64 Bit) · Setup oder portable EXE, keine Adminrechte · keine Cloud, kein Konto · Oberfläche Deutsch</sub>
 
 </div>
 
@@ -25,7 +25,7 @@ Spulenlager mit Shop-Links · Dateien mit Vorschau · Warteschlange und Archiv �
 
 ## Schnellstart
 
-1. Die ZIP aus [Releases](../../releases/latest) entpacken und `Materialmanager.exe` starten.
+1. Aus [Releases](../../releases/latest) das **Setup** (`Materialmanager-Setup-…exe`, installiert für das eigene Konto) starten oder die **ZIP** (portabel) entpacken und `Materialmanager.exe` starten.
 2. Unter **Spulen** die ersten Spulen anlegen: Marke und Filament aus der Liste wählen, Gewicht eintragen.
 3. Unter **Dateien** den Ordner mit den 3D-Modellen eintragen (Standard: `Dokumente\3D-Druck`).
 4. Optional unter **Drucker** den Drucker im Heimnetz verbinden (siehe unten).
@@ -77,11 +77,7 @@ Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in de
 - Ob die **H3C** den Entwicklermodus wie H2D und H2C anbietet, ist noch nicht bestätigt.
 - Ohne Verbindung geht alles außer Live-Status, Kamera und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
 
-Für die Kamera der H2- und H3-Modelle wird `ffmpeg` gebraucht:
-
-```powershell
-winget install Gyan.FFmpeg
-```
+Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build von gyan.dev) und hält es über das Programm-Update aktuell. Wer schon ein ffmpeg installiert hat, kann es unter **Einstellungen → Programme** wählen.
 
 ## Was geht und was nicht
 
@@ -92,11 +88,11 @@ winget install Gyan.FFmpeg
 
 ## Lizenz und Rechtliches
 
-MIT, siehe [LICENSE](LICENSE). Kein offizielles Produkt von Bambu Lab. Marken- und Produktnamen gehören ihren Inhabern und dienen nur zur Beschreibung.
+GNU General Public License v3.0, siehe [LICENSE](LICENSE). Mitgeliefert wird ffmpeg (GPL-3.0, Build von gyan.dev) für die Kamera; Hinweise zu allen fremden Bestandteilen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Kein offizielles Produkt von Bambu Lab. Marken- und Produktnamen gehören ihren Inhabern und dienen nur zur Beschreibung.
 
 ## Bauen
 
-Voraussetzungen: .NET 10 SDK, Node.js.
+Voraussetzungen: .NET 10 SDK, Node.js. Für das mitgelieferte ffmpeg `ffmpeg\ffmpeg-bundle.zip` mit `ffmpeg.exe` und `version.txt` anlegen (so baut es der Workflow aus dem essentials-Build von gyan.dev); ohne die Datei läuft die App mit einem installierten ffmpeg. Das Setup baut Inno Setup 6 aus `installer\Materialmanager.iss`.
 
 ```powershell
 cd web
@@ -107,7 +103,7 @@ dotnet test tests\Materialmanager.Tests
 dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
 ```
 
-Ergebnis: `dist\Materialmanager.exe`, eine einzelne Datei.
+Ergebnis: `dist\Materialmanager.exe`, eine einzelne Datei. Setup: `iscc /DAppVersion=<Version> /DSourceDir=..\dist installer\Materialmanager.iss`.
 
 - `src/Materialmanager`: Windows-App (.NET 10, WinForms mit WebView2). Daten, Dateien, Bambu-Anbindung (MQTTnet, FluentFTP), Kamera, Infobereich, Updates.
 - `web`: Oberfläche (Svelte 5, Vite, three.js), wird in die EXE eingebettet. `npm run dev` läuft auch ohne die App, dann mit Beispieldaten.

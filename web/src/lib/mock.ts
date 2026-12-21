@@ -201,7 +201,7 @@ export function createMock(dispatch: Dispatch) {
       brandSpoolWeights: { 'Bambu Lab': 250, Sunlu: 165, Polymaker: 220, eSun: 224 }, locations: ['AMS', 'Trockenbox 1', 'Trockenbox 2', 'Regal oben', 'Regal unten', 'Archiv'],
       libraries: [{ id: 'lib1', name: '3D-Druck', path: LIB }], queueFolder: QDIR, archiveFolder: ADIR, archiveByMonth: true, queueMode: 'move',
       queueOrder: QUEUE.map((n) => QDIR + '\\' + n), usageBooking: 'ask', useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: true,
-      confirmDelete: true, slicerPath: '', ffmpegPath: '', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true,
+      confirmDelete: true, slicerPath: '', ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true,
       printFlowCali: true, printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: true,
       sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
     },
@@ -219,7 +219,10 @@ export function createMock(dispatch: Dispatch) {
 
   let pct = 47
   let upd: UpdateInfo = { current: '0.2.0', state: 'current', latest: null, news: [], signed: false, canInstall: false,
-    checkedAt: new Date(Date.now() - 3600_000).toISOString(), error: null, got: 0, total: 0, page: 'https://github.com/' }
+    checkedAt: new Date(Date.now() - 3600_000).toISOString(), error: null, got: 0, total: 0, page: 'https://github.com/',
+    ffmpeg: { current: '9.1-essentials_build', source: 'bundled', state: 'current', latest: null, error: null, got: 0, total: 0 } }
+  const ffInstalled = [{ path: 'C:\\Users\\Benutzer\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-8.0.1-full_build\\bin\\ffmpeg.exe', version: '8.0.1-full_build-www.gyan.dev', source: 'system' as const }]
+  const ffOwn = { path: 'C:\\Users\\Benutzer\\AppData\\Local\\Materialmanager\\ffmpeg\\9.1-essentials_build\\ffmpeg.exe', version: '9.1-essentials_build', source: 'bundled' as const }
   setInterval(() => {
     pct = Math.min(99, pct + 0.2)
     dispatch('printer.status', printer(pct))
@@ -328,6 +331,13 @@ export function createMock(dispatch: Dispatch) {
       return upd
     },
     'update.install': () => ({ restarting: false, openedPage: true }),
+    'ffmpeg.status': () => {
+      const mode = state.settings.ffmpegMode
+      const active = mode === 'custom' ? (ffInstalled.find((f) => f.path === state.settings.ffmpegPath) ?? null) : ffOwn
+      return { mode, customPath: state.settings.ffmpegPath, active, own: ffOwn, installed: ffInstalled }
+    },
+    'ffmpeg.check': () => upd,
+    'ffmpeg.install': () => upd,
     'app.changelog': () => [
       { version: '0.2.0', points: ['Programm-Update mit Changelog in den Einstellungen: Automatisch, Nur Hinweis oder Aus', 'Symbol im Infobereich mit Druckstatus, dazu Schließen und Minimieren in den Infobereich', 'Start mit Windows, auf Wunsch still im Hintergrund', 'Seitenleiste lässt sich einklappen und bleibt so'], fixes: [] },
       { version: '0.1.0', points: ['Erste Version: Spulen, Filament-Katalog mit Shop-Links, Dateien mit Vorschau, Warteschlange und Archiv, Drucker im LAN, Verlauf und Statistik'], fixes: [] },

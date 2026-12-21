@@ -248,7 +248,7 @@ public sealed class AppHost : IAsyncDisposable
             dataFolder = AppPaths.Data,
             backups = AppPaths.Backups,
             slicer = Library.FindSlicer(),
-            ffmpeg = CameraStream.FindFfmpeg(Store.Read(d => d.Settings.FfmpegPath)),
+            ffmpeg = Ffmpeg.BundledVersion,
             catalog = new { materials = Catalog.Materials },
         });
         On("settings.save", p =>
@@ -282,6 +282,22 @@ public sealed class AppHost : IAsyncDisposable
 
         // ---- Programm-Update und Changelog
         On("update.status", _ => Updater.Snapshot());
+        On("ffmpeg.status", _ =>
+        {
+            var (mode, custom) = Store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
+            var active = Ffmpeg.Resolve(mode, custom, extract: false);
+            var own = Ffmpeg.Own(false);
+            return new
+            {
+                mode,
+                customPath = custom,
+                active = active is null ? null : new { path = active.Path, version = active.Version, source = active.Source },
+                own = own is null ? null : new { path = own.Path, version = own.Version, source = own.Source },
+                installed = Ffmpeg.Installed().Select(f => new { path = f.Path, version = f.Version, source = f.Source }),
+            };
+        });
+        On("ffmpeg.check", async _ => { await Updater.CheckFfmpegAsync(manual: true); return Updater.Snapshot(); });
+        On("ffmpeg.install", async _ => { await Updater.InstallFfmpegAsync(); return Updater.Snapshot(); });
         On("update.check", async _ => { await Updater.CheckAsync(manual: true); return Updater.Snapshot(); });
         On("update.install", async _ =>
         {

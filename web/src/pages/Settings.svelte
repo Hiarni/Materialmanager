@@ -2,7 +2,7 @@
   import { app } from '../lib/state.svelte'
   import { call } from '../lib/api'
   import Icon from '../lib/components/Icon.svelte'
-  import type { ChangelogEntry, Settings, Spool } from '../lib/types'
+  import type { ChangelogEntry, FfmpegStatus, Settings, Spool } from '../lib/types'
   import { parseCsv, uid } from '../lib/util'
   import { BRAND_NAMES } from '../lib/filaments'
   import { onMount } from 'svelte'
@@ -150,6 +150,46 @@
     app.toast(`${n} Spulen eingelesen`, 'ok')
   }
 
+  // ---- ffmpeg für die Kamera
+  let ff = $state<FfmpegStatus | null>(null)
+  async function loadFfmpeg() {
+    try {
+      ff = await call<FfmpegStatus>('ffmpeg.status')
+    } catch {}
+  }
+  onMount(loadFfmpeg)
+  async function setFfmpegMode(mode: 'auto' | 'bundled' | 'custom') {
+    await save({ ffmpegMode: mode })
+    await loadFfmpeg()
+  }
+  async function useFfmpeg(path: string) {
+    await save({ ffmpegMode: 'custom', ffmpegPath: path })
+    await loadFfmpeg()
+  }
+  async function pickFfmpeg() {
+    const r = await call<string[] | null>('dialog.file', { title: 'ffmpeg.exe wählen', filter: 'ffmpeg|ffmpeg.exe|Programme|*.exe' })
+    if (r?.[0]) await useFfmpeg(r[0])
+  }
+  const ffSource = (src: string | undefined) =>
+    src === 'bundled' ? 'mitgeliefert' : src === 'update' ? 'nachgeladen' : src === 'system' ? 'installiert' : src === 'custom' ? 'selbst gewählt' : ''
+  const fu = $derived(app.update?.ffmpeg)
+  async function checkFfmpeg() {
+    try {
+      app.update = await call('ffmpeg.check')
+    } catch (e) {
+      app.error(e)
+    }
+  }
+  async function installFfmpeg() {
+    try {
+      app.update = await call('ffmpeg.install')
+      await loadFfmpeg()
+      if (app.update?.ffmpeg?.state === 'current') app.toast(`ffmpeg ${app.update.ffmpeg.current} ist installiert`, 'ok')
+    } catch (e) {
+      app.error(e)
+    }
+  }
+
   // ---- Programm-Update und Changelog
   const u = $derived(app.update)
   let changelog = $state<ChangelogEntry[]>([])
@@ -206,7 +246,7 @@
   }
 </script>
 
-<section class="page">
+<section class="page" style:--page-w="1240px">
   <header class="page-head"><h1>Einstellungen</h1></header>
   <div class="layout">
     <nav class="toc">
@@ -514,12 +554,40 @@
           </div>
           <div class="line">
             <Icon name="camera" size={17} />
-            <div class="grow"><strong>ffmpeg für die Kamera</strong><span class="muted small ellipsis">{s.ffmpegPath || (app.info?.ffmpeg ? `Gefunden: ${app.info.ffmpeg}` : 'Nicht gefunden. Nötig für die Kamera von H2- und H3-Druckern.')}</span></div>
-            {#if s.ffmpegPath}<button class="btn ghost sm" onclick={() => save({ ffmpegPath: '' })}>Automatisch</button>{/if}
-            <button class="btn sm" onclick={() => pickExe('ffmpegPath', 'ffmpeg.exe wählen')}>Wählen</button>
+            <div class="grow">
+              <strong>ffmpeg für die Kamera</strong>
+              <span class="muted small ellipsis">
+                {#if ff?.active}Verwendet: {ff.active.version} ({ffSource(ff.active.source)}){#if ff.active.source !== 'bundled'} · {ff.active.path}{/if}
+                {:else if ff?.mode === 'custom'}Noch keine ffmpeg.exe gewählt.
+                {:else if ff}Keine Fassung gefunden.
+                {:else}Wird gesucht …{/if}
+              </span>
+            </div>
+            <div class="seg">
+              <button class:on={s.ffmpegMode === 'auto'} onclick={() => setFfmpegMode('auto')}>Automatisch</button>
+              <button class:on={s.ffmpegMode === 'bundled'} onclick={() => setFfmpegMode('bundled')}>Mitgeliefert</button>
+              <button class:on={s.ffmpegMode === 'custom'} onclick={() => setFfmpegMode('custom')}>Eigenes</button>
+            </div>
           </div>
-          {#if !app.info?.ffmpeg && !s.ffmpegPath}
-            <p class="hint muted small">Installieren mit <span class="kbd">winget install Gyan.FFmpeg</span>, danach den Materialmanager neu starten.</p>
+          <p class="hint muted small">
+            {#if s.ffmpegMode === 'auto'}Nimmt die neueste Fassung: die mitgelieferte oder eine schon installierte (zum Beispiel über winget). Bei gleicher Version die mitgelieferte.
+            {:else if s.ffmpegMode === 'bundled'}Nimmt nur das ffmpeg, das mit dem Materialmanager kommt{ff?.own ? ` (${ff.own.version})` : ''}. Es wird mit dem Programm-Update aktuell gehalten.
+            {:else}Nimmt genau die gewählte ffmpeg.exe. Updates dafür kommen nicht vom Materialmanager.{/if}
+          </p>
+          {#if s.ffmpegMode === 'custom'}
+            <div class="line sub">
+              <div class="grow"><strong>Gewählt</strong><span class="muted small ellipsis">{s.ffmpegPath || 'Keine'}</span></div>
+              <button class="btn sm" onclick={pickFfmpeg}>Wählen</button>
+            </div>
+            {#each ff?.installed ?? [] as f (f.path)}
+              <div class="line sub">
+                <div class="grow"><strong class="num">{f.version}</strong><span class="muted small ellipsis">{f.path}</span></div>
+                {#if s.ffmpegPath.toLowerCase() === f.path.toLowerCase()}<span class="badge ok">In Verwendung</span>
+                {:else}<button class="btn ghost sm" onclick={() => useFfmpeg(f.path)}>Verwenden</button>{/if}
+              </div>
+            {:else}
+              <p class="hint muted small">Kein installiertes ffmpeg gefunden (gesucht in PATH, winget und C:\ffmpeg).</p>
+            {/each}
           {/if}
         </div>
       </section>
@@ -603,6 +671,35 @@
               <button class:on={s.updateMode === 'off'} onclick={() => save({ updateMode: 'off' })}>Aus</button>
             </div>
           </div>
+          <div class="line">
+            <Icon name="camera" size={17} />
+            <div class="grow">
+              <div class="vline">
+                <strong>ffmpeg {fu?.current ?? '–'}</strong>
+                {#if !fu || fu.state === 'idle'}<span class="badge">Noch nicht geprüft</span>
+                {:else if fu.state === 'checking'}<span class="badge">Wird geprüft …</span>
+                {:else if fu.state === 'current'}<span class="badge ok">Aktuell</span>
+                {:else if fu.state === 'available'}<span class="badge accent">{fu.latest} verfügbar</span>
+                {:else if fu.state === 'downloading'}<span class="badge accent">Lädt …</span>
+                {:else}<span class="badge bad">Fehlgeschlagen</span>{/if}
+              </div>
+              <span class="muted small">
+                {#if fu?.state === 'error'}{fu.error}
+                {:else}Für die Kamera, vom Spiegel von gyan.dev mit Prüfsumme. Folgt der Einstellung „Updates“ oben.{/if}
+              </span>
+            </div>
+            {#if fu?.state === 'available'}
+              <button class="btn primary sm" onclick={installFfmpeg}><Icon name="download" size={15} /> Aktualisieren</button>
+            {:else}
+              <button class="btn sm" disabled={fu?.state === 'checking' || fu?.state === 'downloading'} onclick={checkFfmpeg}><Icon name="refresh" size={15} /> Prüfen</button>
+            {/if}
+          </div>
+          {#if fu?.state === 'downloading'}
+            <div class="dl">
+              <div class="bar"><i style:width="{fu.total > 0 ? (fu.got / fu.total) * 100 : 0}%"></i></div>
+              <div class="dl-text small num"><span class="muted">{mb(fu.got)}{fu.total > 0 ? ` von ${mb(fu.total)}` : ''}</span><span>{fu.total > 0 ? Math.round((fu.got / fu.total) * 100) : 0} %</span></div>
+            </div>
+          {/if}
           <div class="line changes">
             <div class="grow">
               <strong>Änderungen</strong>
@@ -680,9 +777,9 @@
     display: flex;
   }
   .toc {
-    width: 200px;
+    width: calc(172px + var(--page-pad));
     flex: none;
-    padding: 6px 0 0 28px;
+    padding: 6px 0 0 var(--page-pad);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -708,9 +805,10 @@
   }
   .content {
     padding-top: 0;
+    padding-left: 28px;
   }
   .group {
-    max-width: 820px;
+    max-width: 1000px;
     margin-bottom: 30px;
   }
   .group h2 {
