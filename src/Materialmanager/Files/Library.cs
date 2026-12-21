@@ -1,0 +1,681 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Materialmanager.Data;
+
+namespace Materialmanager.Files;
+
+public sealed class FileEntry
+{
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Ext { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public bool IsDir { get; set; }
+    public long Size { get; set; }
+    public string Modified { get; set; } = "";
+    public int? Count { get; set; }
+    public string? Thumb { get; set; }
+    public bool NeedsRender { get; set; }
+    public string? Location { get; set; }
+    public ModelInfo? Info { get; set; }
+    public FileNote? Note { get; set; }
+}
+
+public sealed class RootInfo
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Kind { get; set; } = "library";
+    public bool Exists { get; set; }
+    public int Count { get; set; }
+}
+
+/// <summary>Dateiverwaltung: Ordner der Bibliothek, Warteschlange, Archiv, Metadaten- und Vorschau-Cache.</summary>
+public sealed class Library : IDisposable
+{
+    private sealed class CacheItem
+    {
+        public long Size { get; set; }
+        public long Ticks { get; set; }
+        public ModelInfo Info { get; set; } = new();
+        public bool ThumbDone { get; set; }
+    }
+
+    private readonly Store _store;
+    private readonly ConcurrentDictionary<string, CacheItem> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index.json");
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly System.Threading.Timer _changeTimer;
+    private readonly System.Threading.Timer _saveTimer;
+    private readonly HashSet<string> _changedDirs = new(StringComparer.OrdinalIgnoreCase);
+
+    public event Action<string[]>? Changed;
+
+    public Library(Store store)
+    {
+        _store = store;
+        _changeTimer = new System.Threading.Timer(_ => FireChanged(), null, Timeout.Infinite, Timeout.Infinite);
+        _saveTimer = new System.Threading.Timer(_ => SaveCache(), null, Timeout.Infinite, Timeout.Infinite);
+        LoadCache();
+        EnsureFolders();
+        RestartWatchers();
+    }
+
+    // ------------------------------------------------------------ Wurzeln
+
+    public Settings S => _store.Read(d => d.Settings);
+
+    public void EnsureFolders()
+    {
+        var s = S;
+        foreach (var p in s.Libraries.Select(l => l.Path).Append(s.QueueFolder).Append(s.ArchiveFolder))
+        {
+            try { if (!string.IsNullOrWhiteSpace(p)) Directory.CreateDirectory(p); }
+            catch (Exception ex) { Log.Error("Ordner", ex); }
+        }
+    }
+
+    public List<RootInfo> Roots()
+    {
+        var s = S;
+        var list = s.Libraries.Select(l => new RootInfo { Id = l.Id, Name = l.Name, Path = l.Path, Kind = "library" }).ToList();
+        list.Add(new() { Id = "queue", Name = "Warteschlange", Path = s.QueueFolder, Kind = "queue" });
+        list.Add(new() { Id = "archive", Name = "Archiv", Path = s.ArchiveFolder, Kind = "archive" });
+        foreach (var r in list)
+        {
+            r.Exists = Directory.Exists(r.Path);
+            if (!r.Exists) continue;
+            try
+            {
+                var opt = new EnumerationOptions { RecurseSubdirectories = r.Kind != "library", IgnoreInaccessible = true };
+                r.Count = Directory.EnumerateFiles(r.Path, "*", opt).Count(f => ModelReader.IsModelFile(f));
+            }
+            catch { }
+        }
+        return list;
+    }
+
+    private IEnumerable<string> AllRootPaths()
+    {
+        var s = S;
+        return s.Libraries.Select(l => l.Path).Append(s.QueueFolder).Append(s.ArchiveFolder)
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Select(Full).Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string Full(string p) => System.IO.Path.GetFullPath(p).TrimEnd('\\');
+
+    /// <summary>Die Oberfläche darf nur Dateien innerhalb der eingerichteten Ordner anfassen.</summary>
+    public bool IsAllowed(string path)
+    {
+        try
+        {
+            var f = Full(path);
+            return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
+        }
+        catch { return false; }
+    }
+
+    public void Guard(string path)
+    {
+        if (!IsAllowed(path)) throw new InvalidOperationException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
+    }
+
+    public string? LocationOf(string path)
+    {
+        var f = Full(path);
+        var s = S;
+        if (Under(f, s.QueueFolder)) return "queue";
+        if (Under(f, s.ArchiveFolder)) return "archive";
+        return "library";
+    }
+
+    private static bool Under(string f, string root) =>
+        !string.IsNullOrWhiteSpace(root) && (f.Equals(Full(root), StringComparison.OrdinalIgnoreCase) || f.StartsWith(Full(root) + "\\", StringComparison.OrdinalIgnoreCase));
+
+    // ------------------------------------------------------------ Auflisten
+
+    public object List(string path)
+    {
+        Guard(path);
+        var dir = new DirectoryInfo(path);
+        if (!dir.Exists) throw new DirectoryNotFoundException("Den Ordner gibt es nicht mehr.");
+        var folders = new List<FileEntry>();
+        foreach (var d in dir.EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.Hidden) == 0).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            int count = 0;
+            try { count = d.EnumerateFileSystemInfos().Count(); } catch { }
+            folders.Add(new FileEntry { Path = d.FullName, Name = d.Name, IsDir = true, Kind = "folder", Modified = d.LastWriteTime.ToString("s"), Count = count });
+        }
+        var files = dir.EnumerateFiles().Where(f => (f.Attributes & FileAttributes.Hidden) == 0 && !f.Name.StartsWith("~$")).ToList();
+        var entries = Describe(files);
+
+        // Brotkrumen bis zur Wurzel
+        var crumbs = new List<object>();
+        var root = AllRootPaths().Where(r => Under(Full(path), r)).OrderByDescending(r => r.Length).FirstOrDefault();
+        for (var cur = new DirectoryInfo(Full(path)); cur != null; cur = cur.Parent)
+        {
+            crumbs.Insert(0, new { name = cur.Name, path = cur.FullName });
+            if (root != null && cur.FullName.TrimEnd('\\').Equals(root, StringComparison.OrdinalIgnoreCase)) break;
+        }
+        return new { path = Full(path), folders, files = entries, crumbs, location = LocationOf(path) };
+    }
+
+    public List<FileEntry> Search(string query, string? kind, int max = 400)
+    {
+        var words = (query ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var found = new List<FileInfo>();
+        foreach (var r in AllRootPaths())
+        {
+            if (!Directory.Exists(r)) continue;
+            var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+            foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", opt))
+            {
+                if (!ModelReader.IsModelFile(f.Name)) continue;
+                if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
+                var n = f.FullName.ToLowerInvariant();
+                if (words.All(w => n.Contains(w)) && found.All(x => !x.FullName.Equals(f.FullName, StringComparison.OrdinalIgnoreCase)))
+                    found.Add(f);
+                if (found.Count >= max) break;
+            }
+        }
+        return Describe(found.OrderByDescending(f => f.LastWriteTime).ToList());
+    }
+
+    public List<FileEntry> Describe(List<FileInfo> files)
+    {
+        var notes = _store.Read(d => d.FileNotes.ToDictionary(n => n.Path, StringComparer.OrdinalIgnoreCase));
+        var result = new FileEntry[files.Count];
+        Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
+        {
+            var f = files[i];
+            var e = new FileEntry
+            {
+                Path = f.FullName,
+                Name = f.Name,
+                Ext = ExtOf(f.Name),
+                Kind = ModelReader.KindOf(f.Name),
+                Size = f.Length,
+                Modified = f.LastWriteTime.ToString("s"),
+                Location = LocationOf(f.FullName),
+            };
+            if (e.Kind is "3mf" or "gcode" or "stl" or "obj" or "image")
+            {
+                var c = Meta(f);
+                e.Info = Summary(c.Info);
+                var key = ThumbKey(f);
+                if (File.Exists(ThumbFile(key))) e.Thumb = ThumbUrl(key);
+                else if (e.Kind is "stl" or "obj") e.NeedsRender = f.Length < 150_000_000;
+                else if (c.Info.HasThumb && EnsureThumb(f, key)) e.Thumb = ThumbUrl(key);
+            }
+            if (notes.TryGetValue(f.FullName, out var note)) e.Note = note;
+            result[i] = e;
+        });
+        _saveTimer.Change(3000, Timeout.Infinite);
+        return result.ToList();
+    }
+
+    private static string ExtOf(string name)
+    {
+        var n = name.ToLowerInvariant();
+        if (n.EndsWith(".gcode.3mf")) return "gcode.3mf";
+        var e = System.IO.Path.GetExtension(n).TrimStart('.');
+        return e;
+    }
+
+    public static ModelInfo Summary(ModelInfo i) => new()
+    {
+        Kind = i.Kind,
+        Title = i.Title,
+        Designer = i.Designer,
+        Sliced = i.Sliced,
+        PrintSec = i.PrintSec,
+        Grams = i.Grams,
+        PrinterModel = i.PrinterModel,
+        HasThumb = i.HasThumb,
+        Filaments = i.Filaments,
+        Plates = i.Plates.Select(p => new PlateInfo { Index = p.Index, Name = p.Name, Sliced = p.Sliced, PrintSec = p.PrintSec, Grams = p.Grams, Thumb = p.Thumb, Filaments = p.Filaments }).ToList(),
+    };
+
+    private CacheItem Meta(FileInfo f)
+    {
+        if (_cache.TryGetValue(f.FullName, out var c) && c.Size == f.Length && c.Ticks == f.LastWriteTimeUtc.Ticks)
+            return c;
+        c = new CacheItem { Size = f.Length, Ticks = f.LastWriteTimeUtc.Ticks, Info = ModelReader.Read(f.FullName) };
+        _cache[f.FullName] = c;
+        return c;
+    }
+
+    public object Details(string path)
+    {
+        Guard(path);
+        var f = new FileInfo(path);
+        if (!f.Exists) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
+        var e = Describe([f])[0];
+        var full = Meta(f).Info;
+        var name = System.IO.Path.GetFileNameWithoutExtension(f.Name.Replace(".gcode.3mf", ".3mf", StringComparison.OrdinalIgnoreCase));
+        var jobs = _store.Snapshot(d => d.Jobs.Where(j =>
+                string.Equals(j.FilePath, f.FullName, StringComparison.OrdinalIgnoreCase) ||
+                j.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                j.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(j => j.StartedAt).Take(30).ToList());
+        return new { entry = e, info = full, jobs, plateUrl = $"https://app.local/plate?p={Uri.EscapeDataString(f.FullName)}&t={f.LastWriteTimeUtc.Ticks}" };
+    }
+
+    // ------------------------------------------------------------ Vorschaubilder
+
+    private static string ThumbKey(FileInfo f)
+    {
+        var h = SHA1.HashData(Encoding.UTF8.GetBytes($"{f.FullName.ToLowerInvariant()}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
+        return Convert.ToHexString(h)[..20].ToLowerInvariant();
+    }
+
+    private static string ThumbFile(string key) => System.IO.Path.Combine(AppPaths.Thumbs, key + ".img");
+    private static string ThumbUrl(string key) => $"https://app.local/thumb/{key}";
+
+    private static bool EnsureThumb(FileInfo f, string key)
+    {
+        var target = ThumbFile(key);
+        if (File.Exists(target)) return true;
+        var bytes = ModelReader.Thumbnail(f.FullName);
+        if (bytes == null || bytes.Length == 0) return false;
+        try { File.WriteAllBytes(target, bytes); return true; } catch { return false; }
+    }
+
+    public string SaveRenderedThumb(string path, string dataUrl)
+    {
+        Guard(path);
+        var f = new FileInfo(path);
+        var comma = dataUrl.IndexOf(',');
+        var bytes = Convert.FromBase64String(comma >= 0 ? dataUrl[(comma + 1)..] : dataUrl);
+        var key = ThumbKey(f);
+        File.WriteAllBytes(ThumbFile(key), bytes);
+        return ThumbUrl(key);
+    }
+
+    public static string? ThumbPathForKey(string key)
+    {
+        if (key.Length != 20 || !key.All(Uri.IsHexDigit)) return null;
+        var p = ThumbFile(key);
+        return File.Exists(p) ? p : null;
+    }
+
+    /// <summary>Vorschaubild einer Datei als Cache-URL (für Druckaufträge).</summary>
+    public string? ThumbUrlFor(string path)
+    {
+        try
+        {
+            var f = new FileInfo(path);
+            if (!f.Exists) return null;
+            var key = ThumbKey(f);
+            if (File.Exists(ThumbFile(key)) || EnsureThumb(f, key))
+            {
+                // Dauerhafte Kopie, damit die Druckhistorie das Bild behält, auch wenn die Datei wandert
+                var keep = System.IO.Path.Combine(AppPaths.Thumbs, "job-" + key + ".img");
+                if (!File.Exists(keep)) File.Copy(ThumbFile(key), keep, true);
+                return $"https://app.local/thumb/job-{key}";
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static string? JobThumbPath(string id)
+    {
+        if (!id.StartsWith("job-") || !id[4..].All(Uri.IsHexDigit)) return null;
+        var p = System.IO.Path.Combine(AppPaths.Thumbs, id + ".img");
+        return File.Exists(p) ? p : null;
+    }
+
+    public void ClearThumbCache()
+    {
+        foreach (var f in Directory.EnumerateFiles(AppPaths.Thumbs, "*.img").Where(f => !System.IO.Path.GetFileName(f).StartsWith("job-")))
+            try { File.Delete(f); } catch { }
+        _cache.Clear();
+        SaveCache();
+    }
+
+    // ------------------------------------------------------------ Dateioperationen
+
+    public string Rename(string path, string newName)
+    {
+        Guard(path);
+        newName = newName.Trim();
+        if (newName.Length == 0 || newName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidOperationException("Der Name enthält Zeichen, die Windows nicht erlaubt.");
+        var dir = System.IO.Path.GetDirectoryName(path)!;
+        var target = System.IO.Path.Combine(dir, newName);
+        if (Directory.Exists(path)) Directory.Move(path, target);
+        else File.Move(path, target);
+        RenameInQueue(path, target);
+        MoveNotes(path, target);
+        return target;
+    }
+
+    public List<string> Move(IEnumerable<string> paths, string targetDir, bool copy = false)
+    {
+        Guard(targetDir);
+        Directory.CreateDirectory(targetDir);
+        var result = new List<string>();
+        foreach (var p in paths)
+        {
+            if (!copy) Guard(p);
+            var name = System.IO.Path.GetFileName(p.TrimEnd('\\'));
+            if (string.Equals(System.IO.Path.GetDirectoryName(Full(p)), Full(targetDir), StringComparison.OrdinalIgnoreCase) && !copy)
+            {
+                result.Add(p);
+                continue;
+            }
+            var target = Unique(System.IO.Path.Combine(targetDir, name));
+            if (Directory.Exists(p))
+            {
+                if (copy) CopyDir(p, target);
+                else
+                {
+                    Directory.Move(p, target);
+                    MoveNotes(p, target);
+                }
+            }
+            else if (copy) File.Copy(p, target);
+            else
+            {
+                File.Move(p, target);
+                RenameInQueue(p, target);
+                MoveNotes(p, target);
+            }
+            result.Add(target);
+        }
+        return result;
+    }
+
+    private static void CopyDir(string src, string dst)
+    {
+        Directory.CreateDirectory(dst);
+        foreach (var f in Directory.GetFiles(src)) File.Copy(f, System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(src)) CopyDir(d, System.IO.Path.Combine(dst, System.IO.Path.GetFileName(d)));
+    }
+
+    public static string Unique(string target)
+    {
+        if (!File.Exists(target) && !Directory.Exists(target)) return target;
+        var dir = System.IO.Path.GetDirectoryName(target)!;
+        var name = System.IO.Path.GetFileName(target);
+        var ext = name.EndsWith(".gcode.3mf", StringComparison.OrdinalIgnoreCase) ? ".gcode.3mf" : System.IO.Path.GetExtension(name);
+        var stem = name[..^ext.Length];
+        for (int i = 2; ; i++)
+        {
+            var t = System.IO.Path.Combine(dir, $"{stem} ({i}){ext}");
+            if (!File.Exists(t) && !Directory.Exists(t)) return t;
+        }
+    }
+
+    public void Delete(IEnumerable<string> paths)
+    {
+        foreach (var p in paths)
+        {
+            Guard(p);
+            if (Directory.Exists(p))
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            else if (File.Exists(p))
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            _store.Write(d => { d.FileNotes.RemoveAll(n => n.Path.Equals(p, StringComparison.OrdinalIgnoreCase)); });
+        }
+    }
+
+    public string NewFolder(string parent, string name)
+    {
+        Guard(parent);
+        name = name.Trim();
+        if (name.Length == 0 || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidOperationException("Der Ordnername enthält Zeichen, die Windows nicht erlaubt.");
+        var p = Unique(System.IO.Path.Combine(parent, name));
+        Directory.CreateDirectory(p);
+        return p;
+    }
+
+    public List<string> Import(IEnumerable<string> sources, string targetDir)
+    {
+        Guard(targetDir);
+        var list = new List<string>();
+        foreach (var s in sources)
+        {
+            if (IsAllowed(s)) list.AddRange(Move([s], targetDir));
+            else list.AddRange(Move([s], targetDir, copy: true));
+        }
+        return list;
+    }
+
+    public static void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    public static void Reveal(string path)
+    {
+        if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
+        else Process.Start("explorer.exe", $"/select,\"{path}\"");
+    }
+
+    public void OpenInSlicer(string path)
+    {
+        var slicer = FindSlicer();
+        if (slicer == null) { Open(path); return; }
+        Process.Start(new ProcessStartInfo(slicer) { UseShellExecute = false, ArgumentList = { path } });
+    }
+
+    public string? FindSlicer()
+    {
+        var s = S.SlicerPath;
+        if (!string.IsNullOrWhiteSpace(s) && File.Exists(s)) return s;
+        string[] candidates =
+        [
+            @"C:\Program Files\Bambu Studio\bambu-studio.exe",
+            @"C:\Program Files\BambuStudio\bambu-studio.exe",
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Bambu Studio\bambu-studio.exe"),
+            @"C:\Program Files\OrcaSlicer\orca-slicer.exe",
+        ];
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    // ------------------------------------------------------------ Notizen, Markierungen
+
+    public FileNote SetNote(string path, Action<FileNote> change)
+    {
+        Guard(path);
+        return _store.Write(d =>
+        {
+            var n = d.FileNotes.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+            if (n == null) d.FileNotes.Add(n = new FileNote { Path = path });
+            change(n);
+            return JsonSerializer.Deserialize<FileNote>(JsonSerializer.Serialize(n, Store.Json), Store.Json)!;
+        });
+    }
+
+    /// <summary>Zieht Notizen, Druckaufträge und (bei Ordnern) die Warteschlangen-Reihenfolge auf den neuen Pfad nach.</summary>
+    private void MoveNotes(string from, string to) =>
+        _store.Write(d => MovePaths(d, from, to));
+
+    public static void MovePaths(AppData d, string from, string to)
+    {
+        from = from.TrimEnd('\\');
+        to = to.TrimEnd('\\');
+        // Datei: genau dieser Pfad. Ordner: auch alles darunter.
+        string? Map(string? p) =>
+            p == null ? null :
+            p.Equals(from, StringComparison.OrdinalIgnoreCase) ? to :
+            p.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase) ? to + p[from.Length..] : p;
+        foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
+        foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
+        for (int i = 0; i < d.Settings.QueueOrder.Count; i++)
+            if (d.Settings.QueueOrder[i].StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+                d.Settings.QueueOrder[i] = Map(d.Settings.QueueOrder[i])!;
+    }
+
+    // ------------------------------------------------------------ Warteschlange und Archiv
+
+    public List<FileEntry> Queue()
+    {
+        var s = S;
+        if (!Directory.Exists(s.QueueFolder)) return [];
+        var files = new DirectoryInfo(s.QueueFolder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+            .Where(f => ModelReader.IsModelFile(f.Name)).ToList();
+        var order = s.QueueOrder;
+        files = files.OrderBy(f =>
+        {
+            var i = order.FindIndex(o => o.Equals(f.FullName, StringComparison.OrdinalIgnoreCase));
+            return i < 0 ? int.MaxValue : i;
+        }).ThenBy(f => f.CreationTime).ToList();
+        return Describe(files);
+    }
+
+    public List<string> Enqueue(IEnumerable<string> paths)
+    {
+        var s = S;
+        var moved = new List<string>();
+        foreach (var p in paths)
+        {
+            if (LocationOf(p) == "queue") { moved.Add(p); continue; }
+            var copy = s.QueueMode == "copy" || !IsAllowed(p);
+            moved.AddRange(Move([p], s.QueueFolder, copy));
+        }
+        _store.Write(d =>
+        {
+            foreach (var m in moved)
+                if (!d.Settings.QueueOrder.Contains(m, StringComparer.OrdinalIgnoreCase)) d.Settings.QueueOrder.Add(m);
+        });
+        return moved;
+    }
+
+    public void Reorder(List<string> paths) =>
+        _store.Write(d =>
+        {
+            var rest = d.Settings.QueueOrder.Where(p => !paths.Contains(p, StringComparer.OrdinalIgnoreCase));
+            d.Settings.QueueOrder = paths.Concat(rest).Where(File.Exists).ToList();
+        });
+
+    public string Dequeue(string path, string? targetDir)
+    {
+        var s = S;
+        var target = targetDir ?? s.Libraries.FirstOrDefault()?.Path ?? s.QueueFolder;
+        var r = Move([path], target)[0];
+        _store.Write(d => d.Settings.QueueOrder.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase)));
+        return r;
+    }
+
+    public string Archive(string path)
+    {
+        var s = S;
+        var target = s.ArchiveByMonth ? System.IO.Path.Combine(s.ArchiveFolder, DateTime.Now.ToString("yyyy-MM")) : s.ArchiveFolder;
+        var r = Move([path], target)[0];
+        _store.Write(d => d.Settings.QueueOrder.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase)));
+        return r;
+    }
+
+    private void RenameInQueue(string from, string to) =>
+        _store.Write(d =>
+        {
+            var i = d.Settings.QueueOrder.FindIndex(p => p.Equals(from, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0)
+            {
+                if (LocationOf(to) == "queue") d.Settings.QueueOrder[i] = to;
+                else d.Settings.QueueOrder.RemoveAt(i);
+            }
+        });
+
+    /// <summary>Sucht eine Datei in allen Ordnern anhand des Namens (für Drucke, die am Drucker gestartet wurden).</summary>
+    public string? FindByName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        var stem = StripExt(name);
+        foreach (var r in AllRootPaths())
+        {
+            if (!Directory.Exists(r)) continue;
+            foreach (var f in Directory.EnumerateFiles(r, "*.3mf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+                if (StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase)) return f;
+        }
+        return null;
+    }
+
+    public static string StripExt(string n)
+    {
+        foreach (var e in new[] { ".gcode.3mf", ".3mf", ".gcode" })
+            if (n.EndsWith(e, StringComparison.OrdinalIgnoreCase)) return n[..^e.Length];
+        return n;
+    }
+
+    public ModelInfo InfoFor(string path) => Meta(new FileInfo(path)).Info;
+
+    // ------------------------------------------------------------ Überwachung
+
+    public void RestartWatchers()
+    {
+        lock (_watchers) RestartWatchersLocked();
+    }
+
+    private void RestartWatchersLocked()
+    {
+        foreach (var w in _watchers) w.Dispose();
+        _watchers.Clear();
+        foreach (var r in AllRootPaths())
+        {
+            if (!Directory.Exists(r)) continue;
+            // verschachtelte Wurzeln nur einmal überwachen
+            if (AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase))) continue;
+            try
+            {
+                var w = new FileSystemWatcher(r) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024 };
+                w.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size;
+                FileSystemEventHandler h = (_, e) => Touch(e.FullPath);
+                w.Created += h; w.Deleted += h; w.Changed += h;
+                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); };
+                w.EnableRaisingEvents = true;
+                _watchers.Add(w);
+            }
+            catch (Exception ex) { Log.Error("Watcher", ex); }
+        }
+    }
+
+    private void Touch(string path)
+    {
+        lock (_changedDirs) _changedDirs.Add(System.IO.Path.GetDirectoryName(path) ?? path);
+        _changeTimer.Change(500, Timeout.Infinite);
+    }
+
+    private void FireChanged()
+    {
+        string[] dirs;
+        lock (_changedDirs) { dirs = _changedDirs.ToArray(); _changedDirs.Clear(); }
+        Changed?.Invoke(dirs);
+    }
+
+    // ------------------------------------------------------------ Cache
+
+    private void LoadCache()
+    {
+        try
+        {
+            if (!File.Exists(_cacheFile)) return;
+            var d = JsonSerializer.Deserialize<Dictionary<string, CacheItem>>(File.ReadAllText(_cacheFile), Store.Json);
+            if (d != null) foreach (var kv in d) _cache[kv.Key] = kv.Value;
+        }
+        catch { }
+    }
+
+    private void SaveCache()
+    {
+        try
+        {
+            var snapshot = _cache.Where(kv => File.Exists(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
+        }
+        catch (Exception ex) { Log.Error("Cache", ex); }
+    }
+
+    public void Dispose()
+    {
+        foreach (var w in _watchers) w.Dispose();
+        _changeTimer.Dispose();
+        _saveTimer.Dispose();
+        SaveCache();
+    }
+}

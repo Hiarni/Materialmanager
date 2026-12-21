@@ -1,0 +1,114 @@
+<div align="center">
+
+<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> <b>Deutsch</b> &nbsp;·&nbsp; <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> <a href="README.en.md">English</a>
+
+<img src="docs/icon.png" width="112" alt="Materialmanager">
+
+# Materialmanager
+
+**Filament, Modelle und Bambu-Lab-Drucker an einem Ort. Komplett lokal, ohne Konto.**
+
+Spulenlager mit Shop-Links · Dateien mit Vorschau · Warteschlange und Archiv · Drucker im Heimnetz · Verbrauch, Kosten und Wartung
+
+![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
+![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET_10-WebView2-512bd4?logo=dotnet&logoColor=white)
+![Lizenz](https://img.shields.io/badge/Lizenz-MIT-f5a623)
+
+[**Herunterladen**](../../releases/latest) · [**Alle Versionen**](../../releases) · [**Änderungen**](CHANGELOG.md)
+
+<sub>Windows 11 (64 Bit) · eine portable EXE, keine Installation, keine Adminrechte · keine Cloud, kein Konto · Oberfläche Deutsch</sub>
+
+</div>
+
+![Übersicht mit Filament-Band, Hinweisen, Drucker und Warteschlange](docs/screenshots/home.png)
+
+## Schnellstart
+
+1. Die ZIP aus [Releases](../../releases/latest) entpacken und `Materialmanager.exe` starten.
+2. Unter **Spulen** die ersten Spulen anlegen: Marke und Filament aus der Liste wählen, Gewicht eintragen.
+3. Unter **Dateien** den Ordner mit den 3D-Modellen eintragen (Standard: `Dokumente\3D-Druck`).
+4. Optional unter **Drucker** den Drucker im Heimnetz verbinden (siehe unten).
+
+> Bei einer SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*.
+
+## Funktionen
+
+| Bereich | Was es tut |
+|---|---|
+| **Spulen** | Lager als Regal oder Tabelle, Rest in Gramm und Metern, Wiegen mit Leergewicht je Marke, Orte, Preise, Etiketten mit QR-Code, CSV-Export und -Import |
+| **Filament-Liste** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen. Je Spule ein Shop-Link, „Nachkaufen“ öffnet ihn |
+| **Wird knapp** | Warngrenze für alle oder je Spule, Vorhersage „reicht noch“, Einkaufsliste mit Shop-Links zum Kopieren |
+| **Trocknen** | Protokoll je Spule, Erinnerung nach offenen Tagen je nach Material, Feuchte im AMS |
+| **Dateien** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen |
+| **Warteschlange** | Normale Ordner auf der Festplatte, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv |
+| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen, Pause, Abbrechen, Tempo, Licht, Kamera, Speicher des Druckers, Druck starten |
+| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; ohne Drucker über „Gedruckt“ |
+| **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule |
+| **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
+| **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows |
+| **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, knappen Spulen, Wartung und Updates, mit Ruhezeit |
+| **Updates** | Prüft auf neue Versionen, zeigt den Changelog und installiert nur signierte Pakete |
+
+<table>
+<tr>
+<td><img src="docs/screenshots/spools.png" alt="Spulen nach Material"></td>
+<td><img src="docs/screenshots/printers.png" alt="Drucker mit AMS-Fächern"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/files.png" alt="Dateien mit Vorschaubildern"></td>
+<td><img src="docs/screenshots/history.png" alt="Verlauf mit Bewertung und Kosten"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/queue.png" alt="Warteschlange"></td>
+<td><img src="docs/screenshots/settings.png" alt="Einstellungen"></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Menü im Infobereich"></td>
+<td align="center"><img src="docs/screenshots/toast.png" width="368" alt="Hinweiskarte"></td>
+</tr>
+</table>
+
+## Drucker verbinden
+
+Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in der App unter **Drucker** IP-Adresse, Seriennummer und Zugangscode eintragen. Die App nutzt MQTT (Port 8883), FTPS (Port 990) und für die Kamera RTSPS (Port 322) bzw. Port 6000.
+
+- Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App geht dann nur im selben Netz.
+- Ob die **H3C** den Entwicklermodus wie H2D und H2C anbietet, ist noch nicht bestätigt.
+- Ohne Verbindung geht alles außer Live-Status, Kamera und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
+
+Für die Kamera der H2- und H3-Modelle wird `ffmpeg` gebraucht:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+## Was geht und was nicht
+
+- **Geht:** alles lokal auf dem PC, Drucker im selben Netz, Filament von jeder Marke, eigene Shop-Links.
+- **Geht nicht:** Verbindung über die Bambu-Cloud, automatische Preise aus Shops (die Links führen zum Shop oder Preisvergleich).
+- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage). Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
+- **Updates** kommen nur, wenn die Release-Signatur passt. Ohne Internet läuft alles weiter, nur die Update-Prüfung nicht.
+
+## Lizenz und Rechtliches
+
+MIT, siehe [LICENSE](LICENSE). Kein offizielles Produkt von Bambu Lab. Marken- und Produktnamen gehören ihren Inhabern und dienen nur zur Beschreibung.
+
+## Bauen
+
+Voraussetzungen: .NET 10 SDK, Node.js.
+
+```powershell
+cd web
+npm ci
+npm run build
+cd ..
+dotnet test tests\Materialmanager.Tests
+dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+```
+
+Ergebnis: `dist\Materialmanager.exe`, eine einzelne Datei.
+
+- `src/Materialmanager`: Windows-App (.NET 10, WinForms mit WebView2). Daten, Dateien, Bambu-Anbindung (MQTTnet, FluentFTP), Kamera, Infobereich, Updates.
+- `web`: Oberfläche (Svelte 5, Vite, three.js), wird in die EXE eingebettet. `npm run dev` läuft auch ohne die App, dann mit Beispieldaten.
+- `MM_DEVTOOLS=1` schaltet in der App die Entwicklerwerkzeuge ein, `MM_DEBUG=1` schreibt JavaScript-Fehler ins Protokoll.

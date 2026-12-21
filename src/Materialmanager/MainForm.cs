@@ -1,0 +1,504 @@
+using System.Diagnostics;
+using System.Reflection;
+using Materialmanager.Bridge;
+using Materialmanager.Files;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Materialmanager;
+
+public sealed class MainForm : Form
+{
+    private const string Origin = "https://app.local/";
+    private readonly WebView2 _web;
+    private readonly AppHost _host;
+    private bool _ready;
+    private readonly Queue<string> _outbox = new();
+    private static readonly Color DarkBg = Color.FromArgb(0x16, 0x1A, 0x21);
+    private readonly Tray _tray;
+    private readonly bool _startHidden;
+    private bool _exitRequested;
+    private bool _restartAfterExit;
+    private bool _trayHintShown;
+    private FormWindowState _lastShownState = FormWindowState.Normal;
+    private readonly EventWaitHandle _showSignal;
+    private readonly RegisteredWaitHandle _showWait;
+
+    public MainForm(bool autostarted = false)
+    {
+        Text = Program.AppTitle;
+        MinimumSize = new Size(1080, 680);
+        StartPosition = FormStartPosition.Manual;
+        BackColor = DarkBg;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        try
+        {
+            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico");
+            if (s != null) Icon = new Icon(s);
+        }
+        catch { }
+
+        _host = new AppHost(this);
+        RestoreWindowBounds();
+        _lastShownState = WindowState;
+
+        _tray = new Tray(Icon ?? SystemIcons.Application);
+        _tray.OpenRequested += ShowFromTray;
+        _tray.PageRequested += page => { ShowFromTray(); _host.Emit("app.navigate", page); };
+        _tray.QuitRequested += ExitApp;
+        _tray.UpdateRequested += () => _ = _host.InstallUpdateAndRestartAsync();
+        var (trayOn, startMin) = _host.Store.Read(d => (d.Settings.TrayIcon, d.Settings.StartMinimized));
+        _tray.Visible = trayOn;
+        // Mit Windows gestartet: still im Hintergrund (Infobereich) oder minimiert in der Taskleiste
+        if (autostarted && startMin)
+        {
+            _startHidden = trayOn;
+            WindowState = FormWindowState.Minimized;
+        }
+        if (autostarted) Util.Autostart.Set(true);   // Pfad auffrischen, falls die EXE verschoben wurde
+
+        // Ein zweiter Start holt dieses Fenster nach vorn
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
+        _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal, (_, _) =>
+        {
+            try { BeginInvoke(ShowFromTray); } catch { }
+        }, null, Timeout.Infinite, false);
+
+        Resize += (_, _) =>
+        {
+            if (WindowState != FormWindowState.Minimized) { _lastShownState = WindowState; return; }
+            if (_tray.Visible && _host.Store.Read(d => d.Settings.MinimizeToTray)) Hide();
+        };
+
+        _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = DarkBg };
+        Controls.Add(_web);
+        Load += async (_, _) =>
+        {
+            try { await InitWebAsync(); }
+            catch (Exception ex) { Log.Error("WebView", ex); }
+        };
+        FormClosing += OnClosing;
+        Shown += (_, _) =>
+        {
+            if (Environment.GetEnvironmentVariable("MM_POPUP_PNG") is { Length: > 0 } shots)
+            {
+                var dark = PopupTheme.Dark;
+                PopupPreview.Render(shots, Icon ?? SystemIcons.Application);
+                PopupTheme.Dark = dark;
+            }
+            if (_startHidden) BeginInvoke(Hide);
+            if (_host.Store.LoadProblem is string problem)
+                BeginInvoke(() => MessageBox.Show(this, problem, Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning));
+        };
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyTheme(_host.Store.Read(d => d.Settings.Theme));
+    }
+
+    // ---------------------------------------------------------------- Fenster
+
+    private void RestoreWindowBounds()
+    {
+        var (b, max) = _host.Store.Read(d => (d.Settings.WindowBounds, d.Settings.WindowMaximized));
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        if (b is { Length: 4 })
+        {
+            var r = new Rectangle(b[0], b[1], b[2], b[3]);
+            if (Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(r)) && r.Width >= 600 && r.Height >= 400)
+            {
+                Bounds = r;
+                if (max) WindowState = FormWindowState.Maximized;
+                return;
+            }
+        }
+        Bounds = DefaultBounds(screen);
+    }
+
+    /// <summary>Ursprüngliche Größe, mittig auf dem Bildschirm (kleiner, wenn der Bildschirm nicht reicht).</summary>
+    private static Rectangle DefaultBounds(Rectangle screen)
+    {
+        var w = Math.Min(1480, screen.Width - 80);
+        var h = Math.Min(940, screen.Height - 80);
+        return new Rectangle(screen.Left + (screen.Width - w) / 2, screen.Top + (screen.Height - h) / 2, w, h);
+    }
+
+    /// <summary>Größe und Lage zurück auf den Anfang, auf dem Bildschirm, auf dem das Fenster gerade liegt.</summary>
+    public void ResetWindow() => Ui(() =>
+    {
+        WindowState = FormWindowState.Normal;
+        Bounds = DefaultBounds(Screen.FromControl(this).WorkingArea);
+        var r = Bounds;
+        _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = false; });
+        return 0;
+    });
+
+    public void ShowFromTray()
+    {
+        if (IsDisposed) return;
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = _lastShownState;
+        Activate();
+        Native.SetForegroundWindow(Handle);
+    }
+
+    /// <summary>Beendet wirklich (auch wenn „Schließen“ sonst nur in den Infobereich geht).</summary>
+    public void ExitApp()
+    {
+        if (InvokeRequired) { BeginInvoke(ExitApp); return; }
+        _exitRequested = true;
+        Close();
+    }
+
+    public void RestartAfterUpdate()
+    {
+        if (InvokeRequired) { BeginInvoke(RestartAfterUpdate); return; }
+        _restartAfterExit = true;
+        ExitApp();
+    }
+
+    /// <summary>Nach dem Speichern der Einstellungen: Symbol im Infobereich ein- oder ausblenden.</summary>
+    public void ApplyShellSettings()
+    {
+        if (!IsHandleCreated) return;
+        Ui(() =>
+        {
+            var on = _host.Store.Read(d => d.Settings.TrayIcon);
+            _tray.Visible = on;
+            if (!on && !Visible) ShowFromTray();   // ohne Symbol darf das Fenster nicht unsichtbar bleiben
+            return 0;
+        });
+    }
+
+    public void TrayStatus(string text, string? updateVersion)
+    {
+        if (IsDisposed) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                _tray.SetStatus(text);
+                _tray.SetUpdate(updateVersion);
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Hinweiskarte unten rechts. Nur, wenn das Fenster gerade nicht vorne ist, sonst reicht die Meldung in der App.
+    /// kind: ok | error | warn | info | update | maint | low</summary>
+    public void Notify(string title, string text, string kind = "info", string? page = null, bool always = false)
+    {
+        if (IsDisposed) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!always && Visible && WindowState != FormWindowState.Minimized && ContainsFocus) return;
+                _tray.Notify(title, text, kind, page);
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private bool _closingDone;
+
+    private async void OnClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_closingDone) return;
+        // „Schließen“ kann ins Infobereich gehen; Beenden über das Menü, Windows-Abmeldung und Updates beenden wirklich.
+        if (!_exitRequested && e.CloseReason == CloseReason.UserClosing && _tray.Visible && _host.Store.Read(d => d.Settings.CloseToTray))
+        {
+            e.Cancel = true;
+            Hide();
+            if (!_trayHintShown)
+            {
+                _trayHintShown = true;
+                _tray.Notify("Materialmanager läuft weiter", "Das Programm ist jetzt im Infobereich. Beenden über Rechtsklick auf das Symbol.", "info", null);
+            }
+            return;
+        }
+        e.Cancel = true;
+        var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBoundsRect();
+        var max = WindowState == FormWindowState.Maximized;
+        _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
+        try { await _host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4)); } catch { }
+        _showWait.Unregister(null);
+        _showSignal.Dispose();
+        _tray.Dispose();
+        // Ein fertig geladenes Update erst jetzt einsetzen, nie mitten in der Arbeit
+        var swapped = _host.Updater.ApplyOnExit();
+        if (_restartAfterExit && swapped && Environment.ProcessPath is { } exe)
+        {
+            try { Process.Start(new ProcessStartInfo(exe, "--restart") { UseShellExecute = false }); }
+            catch (Exception ex) { Log.Error("Update", ex); }
+        }
+        _host.Updater.Dispose();
+        _closingDone = true;
+        Close();
+    }
+
+    private Rectangle RestoreBoundsRect() => base.RestoreBounds;
+
+    public void ApplyTheme(string theme)
+    {
+        if (!IsHandleCreated) return;
+        if (InvokeRequired) { BeginInvoke(() => ApplyTheme(theme)); return; }
+        bool dark = theme switch
+        {
+            "light" => false,
+            "dark" => true,
+            _ => SystemUsesDark(),
+        };
+        var bg = dark ? DarkBg : Color.FromArgb(0xF3, 0xF1, 0xEC);
+        var fg = dark ? Color.FromArgb(0xE8, 0xEA, 0xEE) : Color.FromArgb(0x1E, 0x22, 0x28);
+        Native.StyleTitleBar(Handle, dark, bg, fg);
+        BackColor = bg;
+        _tray?.SetTheme(dark, AccentColor());
+    }
+
+    public void ApplyChrome(bool dark, string bgHex, string fgHex)
+    {
+        Ui(() =>
+        {
+            var bg = ParseHex(bgHex, dark ? DarkBg : Color.White);
+            var fg = ParseHex(fgHex, dark ? Color.White : Color.Black);
+            Native.StyleTitleBar(Handle, dark, bg, fg);
+            BackColor = bg;
+            _tray.SetTheme(dark, AccentColor());
+            if (_web != null) _web.DefaultBackgroundColor = bg;
+            return 0;
+        });
+    }
+
+    private Color AccentColor() => ParseHex(_host.Store.Read(d => d.Settings.Accent), Color.FromArgb(0xF2, 0xA3, 0x3A));
+
+    private static Color ParseHex(string hex, Color fallback)
+    {
+        try { return ColorTranslator.FromHtml(hex.Trim()); } catch { return fallback; }
+    }
+
+    private static bool SystemUsesDark()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>Führt etwas auf dem UI-Thread aus und gibt das Ergebnis zurück.</summary>
+    public T Ui<T>(Func<T> f) => InvokeRequired ? (T)Invoke(f)! : f();
+
+    // ---------------------------------------------------------------- WebView2
+
+    private async Task ShotsAsync(CoreWebView2 core, string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var baseUrl = Environment.GetEnvironmentVariable("MM_SHOTS_URL") ?? "http://localhost:5178/";
+        WindowState = FormWindowState.Normal;
+        ClientSize = new Size((int)(1440 * DeviceDpi / 96f), (int)(900 * DeviceDpi / 96f));
+        foreach (var spec in (Environment.GetEnvironmentVariable("MM_SHOTS_PAGES") ?? "home,spools,files,queue,printers,history,settings").Split(','))
+        {
+            var done = new TaskCompletionSource();
+            void Handler(object? s, CoreWebView2NavigationCompletedEventArgs e) => done.TrySetResult();
+            core.NavigationCompleted += Handler;
+            core.Navigate($"{baseUrl}?mock=1&page={spec}");
+            await done.Task;
+            core.NavigationCompleted -= Handler;
+            await Task.Delay(3500);
+            await using var fs = File.Create(Path.Combine(dir, spec + ".png"));
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
+        }
+        Log.Info("Shots", "fertig: " + dir);
+        ExitApp();
+    }
+
+    private async Task InitWebAsync()
+    {
+        try
+        {
+            var options = new CoreWebView2EnvironmentOptions("--disable-features=msSmartScreenProtection --enable-features=OverlayScrollbar");
+            var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView, options);
+            await _web.EnsureCoreWebView2Async(env);
+            Log.Info("WebView", $"bereit, Runtime {env.BrowserVersionString}");
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            MessageBox.Show(this, "Für die Oberfläche wird die Microsoft Edge WebView2 Runtime gebraucht. Unter Windows 11 ist sie normalerweise vorhanden; bitte über Windows Update nachinstallieren.",
+                Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+            return;
+        }
+
+        var core = _web.CoreWebView2;
+        var dev = Environment.GetEnvironmentVariable("MM_DEVTOOLS") == "1";
+        core.Settings.AreDevToolsEnabled = dev;
+        core.Settings.AreDefaultContextMenusEnabled = dev;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = dev;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        core.Settings.IsSwipeNavigationEnabled = false;
+
+        // Nur für README-Bilder: MM_SHOTS=<Ordner> fotografiert die Vorschau (npm run dev) mit Beispieldaten und beendet
+        if (Environment.GetEnvironmentVariable("MM_SHOTS") is { Length: > 0 } shots)
+        {
+            await ShotsAsync(core, shots);
+            return;
+        }
+
+        core.AddWebResourceRequestedFilter(Origin + "*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += OnResource;
+        core.WebMessageReceived += _host.OnWebMessage;
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.Uri.StartsWith("http://") || e.Uri.StartsWith("https://"))
+                Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+        };
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!e.Uri.StartsWith(Origin)) e.Cancel = true;
+        };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (!e.IsSuccess) Log.Info("WebView", $"Navigation fehlgeschlagen: {e.WebErrorStatus}");
+            else if (Environment.GetEnvironmentVariable("MM_DEBUG") == "1")
+                _ = Task.Delay(3000).ContinueWith(_ => BeginInvoke(async () =>
+                    Log.Info("WebView", "Seite: " + await core.ExecuteScriptAsync("document.body.innerText.slice(0,300)"))));
+            _ready = true;
+            while (_outbox.Count > 0) core.PostWebMessageAsJson(_outbox.Dequeue());
+        };
+
+        if (Environment.GetEnvironmentVariable("MM_DEBUG") == "1")
+        {
+            await core.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}");
+            core.GetDevToolsProtocolEventReceiver("Runtime.exceptionThrown").DevToolsProtocolEventReceived += (_, a) => Log.Info("JS", a.ParameterObjectAsJson[..Math.Min(1500, a.ParameterObjectAsJson.Length)]);
+            core.GetDevToolsProtocolEventReceiver("Runtime.consoleAPICalled").DevToolsProtocolEventReceived += (_, a) => Log.Info("JS-Konsole", a.ParameterObjectAsJson[..Math.Min(800, a.ParameterObjectAsJson.Length)]);
+        }
+        core.ProcessFailed += (_, e) => Log.Info("WebView", $"Prozessfehler: {e.ProcessFailedKind} {e.Reason}");
+        _host.Start();
+        _web.Source = new Uri(Origin + "index.html");
+    }
+
+    public void PostToWeb(string json)
+    {
+        if (IsDisposed) return;
+        void Send()
+        {
+            if (_web.CoreWebView2 == null || !_ready) { if (_outbox.Count < 500) _outbox.Enqueue(json); return; }
+            try { _web.CoreWebView2.PostWebMessageAsJson(json); } catch { }
+        }
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(Send); } catch { }
+        }
+        else Send();
+    }
+
+    // ---------------------------------------------------------------- Ressourcen
+
+    private static readonly Dictionary<string, string> Mime = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".html"] = "text/html; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".css"] = "text/css; charset=utf-8",
+        [".svg"] = "image/svg+xml", [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".webp"] = "image/webp",
+        [".woff2"] = "font/woff2", [".woff"] = "font/woff", [".json"] = "application/json", [".ico"] = "image/x-icon",
+    };
+
+    private void OnResource(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        var uri = new Uri(e.Request.Uri);
+        var path = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
+        var env = _web.CoreWebView2.Environment;
+
+        // Dynamische Inhalte im Hintergrund erzeugen, damit die Oberfläche nicht hängt
+        if (path.StartsWith("thumb/") || path is "plate" or "model" or "file")
+        {
+            var deferral = e.GetDeferral();
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            Task.Run(() =>
+            {
+                (byte[]? data, string type, int status) r;
+                try { r = Dynamic(path, query); }
+                catch (Exception ex) { Log.Info("Res", $"{path}: {ex.Message}"); r = (null, "text/plain", 500); }
+                BeginInvoke(() =>
+                {
+                    try
+                    {
+                        e.Response = r.data == null
+                            ? env.CreateWebResourceResponse(null, r.status == 200 ? 404 : r.status, "Not found", "")
+                            : env.CreateWebResourceResponse(new MemoryStream(r.data), 200, "OK",
+                                $"Content-Type: {r.type}\r\nCache-Control: max-age=86400\r\nAccess-Control-Allow-Origin: *");
+                    }
+                    finally { deferral.Complete(); }
+                });
+            });
+            return;
+        }
+
+        if (path.Length == 0) path = "index.html";
+        var s = OpenAsset(path) ?? (Path.HasExtension(path) ? null : OpenAsset("index.html"));
+        if (s == null)
+        {
+            e.Response = env.CreateWebResourceResponse(null, 404, "Not found", "");
+            return;
+        }
+        var type = Mime.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream");
+        var cache = path.StartsWith("assets/") ? "Cache-Control: max-age=31536000, immutable" : "Cache-Control: no-cache";
+        e.Response = env.CreateWebResourceResponse(s, 200, "OK", $"Content-Type: {type}\r\n{cache}");
+    }
+
+    // MSBuild legt Unterordner mit Backslash in den Ressourcennamen ab („wwwroot/assets\x.js“).
+    private static readonly Dictionary<string, string> AssetNames = Assembly.GetExecutingAssembly().GetManifestResourceNames()
+        .Where(n => n.StartsWith("wwwroot/"))
+        .ToDictionary(n => n["wwwroot/".Length..].Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase);
+
+    private static Stream? OpenAsset(string path) =>
+        AssetNames.TryGetValue(path, out var name) ? Assembly.GetExecutingAssembly().GetManifestResourceStream(name) : null;
+
+    private (byte[]? data, string type, int status) Dynamic(string path, System.Collections.Specialized.NameValueCollection q)
+    {
+        if (path.StartsWith("thumb/"))
+        {
+            var key = path[6..];
+            var file = key.StartsWith("job-") ? Library.JobThumbPath(key) : Library.ThumbPathForKey(key);
+            if (file == null) return (null, "", 404);
+            var bytes = File.ReadAllBytes(file);
+            return (bytes, Sniff(bytes), 200);
+        }
+        var p = q["p"] ?? "";
+        if (!_host.Library.IsAllowed(p) || !File.Exists(p)) return (null, "", 403);
+        switch (path)
+        {
+            case "plate":
+            {
+                int.TryParse(q["n"], out var n);
+                var bytes = ModelReader.Thumbnail(p, Math.Max(n, 0)) ?? (n > 0 ? null : null);
+                return bytes == null ? (null, "", 404) : (bytes, Sniff(bytes), 200);
+            }
+            case "model":
+            {
+                var kind = ModelReader.KindOf(p);
+                if (kind == "3mf") return (ModelReader.ThreeMfToStl(p), "application/octet-stream", 200);
+                if (kind is "stl" or "obj") return (File.ReadAllBytes(p), "application/octet-stream", 200);
+                return (null, "", 415);
+            }
+            case "file":
+            {
+                if (ModelReader.KindOf(p) != "image") return (null, "", 415);
+                var bytes = File.ReadAllBytes(p);
+                return (bytes, Sniff(bytes), 200);
+            }
+        }
+        return (null, "", 404);
+    }
+
+    private static string Sniff(byte[] b) =>
+        b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 ? "image/jpeg" :
+        b.Length > 3 && b[0] == 0x89 && b[1] == 0x50 ? "image/png" :
+        b.Length > 11 && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' ? "image/webp" : "application/octet-stream";
+}

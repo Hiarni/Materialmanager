@@ -1,0 +1,233 @@
+<script lang="ts">
+  import { app } from '../lib/state.svelte'
+  import { call } from '../lib/api'
+  import Modal from '../lib/components/Modal.svelte'
+  import Icon from '../lib/components/Icon.svelte'
+  import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
+  import type { FileEntry, JobFilament, ModelInfo, PrintJob } from '../lib/types'
+  import { matchStock } from '../lib/match'
+  import { grams, duration, fileStem, pct, spoolTitle } from '../lib/util'
+
+  const req = app.bookDialog!
+  let job = $state<PrintJob | null>(req.jobId ? ($state.snapshot(app.data.jobs.find((j) => j.id === req.jobId)) as PrintJob) ?? null : null)
+  let info = $state<ModelInfo | null>(null)
+  let entry = $state<FileEntry | null>(null)
+  let plate = $state(1)
+  let copies = $state(1)
+  let result = $state<'finished' | 'failed'>('finished')
+  let printedPct = $state(100)
+  let rows = $state<JobFilament[]>(job?.filaments.map((f) => ({ ...f })) ?? [])
+  let archiveAfter = $state(true)
+  let busy = $state(false)
+
+  const spools = $derived(app.data.spools.filter((s) => s.status !== 'archived').sort((a, b) => a.material.localeCompare(b.material) || a.colorName.localeCompare(b.colorName)))
+
+  if (req.path) {
+    call<{ entry: FileEntry; info: ModelInfo }>('files.details', { path: req.path }).then((d) => {
+      entry = d.entry
+      info = d.info
+      archiveAfter = d.entry.location === 'queue'
+      plate = (d.info.plates.find((p) => p.sliced) ?? d.info.plates[0])?.index ?? 1
+      fill()
+    }).catch((e) => app.error(e))
+  }
+
+  function fill() {
+    const p = info?.plates.find((x) => x.index === plate)
+    const needs = (p?.filaments ?? []).filter((f) => f.grams > 0)
+    const m = matchStock(needs, app.data.spools)
+    rows = needs.map((f, i) => ({
+      index: f.id,
+      type: f.type,
+      color: f.color,
+      grams: Math.round(f.grams * 10) / 10,
+      spoolId: m[i].close ? m[i].spool?.id ?? null : null,
+      slot: null,
+    }))
+  }
+
+  const factor = $derived((req.path ? copies : 1) * (result === 'failed' && req.path ? printedPct / 100 : 1))
+  const total = $derived(rows.reduce((a, r) => a + r.grams * factor, 0))
+  const unassigned = $derived(rows.filter((r) => !r.spoolId && r.grams > 0).length)
+
+  function addRow() {
+    rows.push({ index: rows.length + 1, type: '', color: '#888888', grams: 0, spoolId: null, slot: null })
+  }
+
+  async function book() {
+    busy = true
+    try {
+      const filaments = rows.map((r) => ({ ...r, grams: Math.round(r.grams * factor * 10) / 10 }))
+      if (job) {
+        await call('jobs.book', { id: job.id, filaments })
+      } else if (req.path && entry) {
+        const now = new Date()
+        const sec = (info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * copies
+        await call('jobs.add', {
+          name: fileStem(entry.name) + (copies > 1 ? ` (${copies}×)` : ''),
+          filePath: req.path,
+          printerId: null,
+          startedAt: new Date(now.getTime() - sec * 1000).toISOString().slice(0, 19),
+          endedAt: now.toISOString().slice(0, 19),
+          durationSec: sec || null,
+          result,
+          plate,
+          thumb: null,
+          filaments,
+          booked: false,
+          note: 'Von Hand erfasst',
+        })
+        if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
+      }
+      app.toast(`${grams(total)} gebucht`, 'ok')
+      app.bookDialog = null
+    } catch (e) {
+      app.error(e)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function skip() {
+    if (job) await app.run('jobs.skip', { id: job.id })
+    app.bookDialog = null
+  }
+
+  const title = $derived(job ? `Verbrauch buchen: ${job.name}` : entry ? `Gedruckt: ${fileStem(entry.name)}` : 'Verbrauch buchen')
+</script>
+
+<Modal {title} subtitle={job ? `${job.result === 'finished' ? 'Fertig' : job.result === 'failed' ? 'Fehlgeschlagen' : 'Abgebrochen'} nach ${duration(job.durationSec)}. Prüfe Mengen und Spulen, dann buchen.` : 'Der Verbrauch wird von den gewählten Spulen abgezogen.'} width={680} onclose={() => (app.bookDialog = null)}>
+  {#if req.path && info}
+    <div class="opts">
+      {#if info.plates.filter((p) => p.sliced).length > 1}
+        <label class="field">
+          <span>Platte</span>
+          <select class="input" bind:value={plate} onchange={fill}>
+            {#each info.plates.filter((p) => p.sliced) as p}<option value={p.index}>Platte {p.index}{p.name ? `: ${p.name}` : ''} ({grams(p.grams)})</option>{/each}
+          </select>
+        </label>
+      {/if}
+      <label class="field">
+        <span>Wie oft gedruckt</span>
+        <input class="input num" type="number" min="1" max="99" bind:value={copies} />
+      </label>
+      <label class="field">
+        <span>Ergebnis</span>
+        <select class="input" bind:value={result}>
+          <option value="finished">Fertig</option>
+          <option value="failed">Abgebrochen oder misslungen</option>
+        </select>
+      </label>
+      {#if result === 'failed'}
+        <label class="field">
+          <span>Gedruckt bis</span>
+          <div class="input-group"><input class="input num" type="number" min="0" max="100" bind:value={printedPct} /><span class="unit">%</span></div>
+        </label>
+      {/if}
+    </div>
+  {:else if req.path}
+    <p class="muted">Datei wird gelesen …</p>
+  {/if}
+
+  {#if rows.length === 0 && (job || info)}
+    <div class="empty small-empty">
+      <p>Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.</p>
+      <button class="btn" onclick={addRow}><Icon name="plus" size={16} /> Spule hinzufügen</button>
+    </div>
+  {:else}
+    <ul class="rows">
+      {#each rows as r, i}
+        {@const sp = r.spoolId ? app.spoolsById.get(r.spoolId) : null}
+        <li>
+          {#if sp}<SpoolGraphic colors={sp.colors} pct={pct(sp)} size={40} variant={sp.variant} />{:else}<span class="need" style:background={r.color}></span>{/if}
+          <div class="grow col">
+            <span class="small muted">{r.type || 'Filament'} {rows.length > 1 ? `(Nr. ${r.index})` : ''}</span>
+            <select class="input" bind:value={r.spoolId}>
+              <option value={null}>Nicht buchen</option>
+              {#each spools as s}
+                <option value={s.id}>#{s.number} {s.colorName} – {[s.brand, spoolTitle(s)].filter(Boolean).join(' ')} ({grams(s.remaining)})</option>
+              {/each}
+            </select>
+          </div>
+          <div class="input-group gw">
+            <input class="input num" type="number" min="0" step="0.1" bind:value={r.grams} aria-label="Gramm" />
+            <span class="unit">g</span>
+          </div>
+          {#if factor !== 1}<span class="muted small num x">= {grams(r.grams * factor, 1)}</span>{/if}
+          <button class="btn ghost icon sm" title="Zeile entfernen" onclick={() => rows.splice(i, 1)}><Icon name="close" size={14} /></button>
+        </li>
+      {/each}
+    </ul>
+    <button class="btn sm ghost add" onclick={addRow}><Icon name="plus" size={15} /> Weitere Spule</button>
+  {/if}
+
+  {#if req.path && entry?.location !== 'archive'}
+    <label class="check arch"><input type="checkbox" bind:checked={archiveAfter} /> <span>Datei danach ins Archiv legen</span></label>
+  {/if}
+
+  {#snippet footer()}
+    {#if unassigned}<span class="muted small hint"><Icon name="info" size={14} /> {unassigned} ohne Spule werden nicht gebucht</span>{/if}
+    <span class="grow"></span>
+    {#if job}<button class="btn ghost" onclick={skip}>Nicht buchen</button>{/if}
+    <button class="btn ghost" onclick={() => (app.bookDialog = null)}>Später</button>
+    <button class="btn primary" disabled={busy || total <= 0} onclick={book}>{grams(total, 1)} buchen</button>
+  {/snippet}
+</Modal>
+
+<style>
+  .opts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .rows {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rows li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .need {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow: inset 0 0 0 1px rgb(127 127 127 / 0.4);
+  }
+  .gw {
+    width: 110px;
+    flex: none;
+    align-self: flex-end;
+  }
+  .x {
+    width: 70px;
+    align-self: flex-end;
+    padding-bottom: 9px;
+  }
+  .add {
+    margin-top: 10px;
+  }
+  .arch {
+    margin-top: 16px;
+  }
+  .hint {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .small-empty {
+    padding: 20px;
+  }
+</style>

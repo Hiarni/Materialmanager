@@ -1,0 +1,572 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Materialmanager.Data;
+using MQTTnet;
+using MQTTnet.Formatter;
+using MQTTnet.Protocol;
+
+namespace Materialmanager.Printer;
+
+public sealed class TrayState
+{
+    public string Slot { get; set; } = "";
+    public int AmsId { get; set; }
+    public int TrayId { get; set; }
+    public bool Empty { get; set; } = true;
+    public string Type { get; set; } = "";
+    public string SubBrand { get; set; } = "";
+    public string Color { get; set; } = "";
+    public List<string> Colors { get; set; } = [];
+    public int Remain { get; set; } = -1;
+    public string? Uuid { get; set; }
+    public string? TagUid { get; set; }
+    public string? InfoIdx { get; set; }
+    public int? NozzleMin { get; set; }
+    public int? NozzleMax { get; set; }
+    public double? Weight { get; set; }
+    public double? Diameter { get; set; }
+    public bool Rfid { get; set; }
+    public bool Active { get; set; }
+    public string? SpoolId { get; set; }
+    public string Fingerprint => $"{Type}|{Color}".ToUpperInvariant();
+}
+
+public sealed class AmsState
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public int? Humidity { get; set; }
+    public int? HumidityLevel { get; set; }
+    public double? Temp { get; set; }
+    public int? DryRemainingMin { get; set; }
+    public List<TrayState> Trays { get; set; } = [];
+}
+
+public sealed class NozzleState
+{
+    public int Id { get; set; }
+    public double? Temp { get; set; }
+    public double? Target { get; set; }
+    public string? Diameter { get; set; }
+}
+
+public sealed class HmsEntry
+{
+    public string Code { get; set; } = "";
+    public string Url { get; set; } = "";
+}
+
+public sealed class PrinterStatus
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Model { get; set; } = "";
+    /// <summary>off | connecting | online | error</summary>
+    public string Link { get; set; } = "off";
+    public string? LinkError { get; set; }
+    public string? LastSeen { get; set; }
+    public string Stage { get; set; } = "UNKNOWN";
+    public int Percent { get; set; }
+    public int RemainingMin { get; set; }
+    public int Layer { get; set; }
+    public int TotalLayers { get; set; }
+    public string File { get; set; } = "";
+    public string GcodeFile { get; set; } = "";
+    public double? Nozzle { get; set; }
+    public double? NozzleTarget { get; set; }
+    public double? Bed { get; set; }
+    public double? BedTarget { get; set; }
+    public double? Chamber { get; set; }
+    public List<NozzleState> Nozzles { get; set; } = [];
+    public int SpeedLevel { get; set; }
+    public bool? Light { get; set; }
+    public int? PartFan { get; set; }
+    public string? Wifi { get; set; }
+    public string? Firmware { get; set; }
+    public List<AmsState> Ams { get; set; } = [];
+    public List<TrayState> External { get; set; } = [];
+    public string? ActiveSlot { get; set; }
+    public List<HmsEntry> Hms { get; set; } = [];
+    public int PrintError { get; set; }
+    public string CameraKind { get; set; } = "none";
+    public bool CameraEnabled { get; set; }
+}
+
+/// <summary>
+/// Verbindung zu einem Bambu-Lab-Drucker im LAN-Modus (Entwicklermodus): MQTT über TLS auf Port 8883,
+/// Benutzer "bblp", Passwort = LAN-Zugangscode.
+/// </summary>
+public sealed class BambuPrinter : IAsyncDisposable
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    private readonly IMqttClient _client;
+    private readonly CancellationTokenSource _cts = new();
+    private readonly object _gate = new();
+    private JsonObject _raw = new();
+    private long _seq;
+    private Task? _loop;
+    private DateTime _lastPushall = DateTime.MinValue;
+
+    public PrinterConfig Config { get; private set; }
+    public string Link { get; private set; } = "off";
+    public string? LinkError { get; private set; }
+    public DateTime? LastSeen { get; private set; }
+    public event Action<BambuPrinter>? Updated;
+
+    public BambuPrinter(PrinterConfig cfg)
+    {
+        Config = cfg;
+        _client = new MqttClientFactory().CreateMqttClient();
+        _client.ApplicationMessageReceivedAsync += e =>
+        {
+            try { OnMessage(e.ApplicationMessage.Payload); }
+            catch (Exception ex) { Log.Error("MQTT", ex); }
+            return Task.CompletedTask;
+        };
+    }
+
+    public void Start()
+    {
+        if (!Config.Enabled || string.IsNullOrWhiteSpace(Config.Host) || string.IsNullOrWhiteSpace(Config.Serial) || string.IsNullOrWhiteSpace(Config.AccessCode))
+        {
+            SetLink("off", string.IsNullOrWhiteSpace(Config.Host) ? null : "Zugangsdaten unvollständig");
+            return;
+        }
+        _loop ??= Task.Run(() => Loop(_cts.Token));
+    }
+
+    private string ReportTopic => $"device/{Config.Serial}/report";
+    private string RequestTopic => $"device/{Config.Serial}/request";
+
+    private async Task Loop(CancellationToken ct)
+    {
+        int delay = 2;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (!_client.IsConnected)
+                {
+                    SetLink("connecting", null);
+                    var opts = new MqttClientOptionsBuilder()
+                        .WithTcpServer(Config.Host.Trim(), 8883)
+                        .WithCredentials("bblp", Config.AccessCode.Trim())
+                        .WithClientId("materialmanager-" + Guid.NewGuid().ToString("N")[..8])
+                        .WithProtocolVersion(MqttProtocolVersion.V311)
+                        .WithTimeout(TimeSpan.FromSeconds(8))
+                        .WithKeepAlivePeriod(TimeSpan.FromSeconds(30))
+                        .WithCleanSession()
+                        .WithTlsOptions(o => o
+                            .UseTls()
+                            .WithAllowUntrustedCertificates()
+                            .WithIgnoreCertificateChainErrors()
+                            .WithIgnoreCertificateRevocationErrors()
+                            .WithCertificateValidationHandler(_ => true))
+                        .Build();
+                    await _client.ConnectAsync(opts, ct);
+                    await _client.SubscribeAsync(ReportTopic, MqttQualityOfServiceLevel.AtMostOnce, ct);
+                    SetLink("online", null);
+                    delay = 2;
+                    await Send(new JsonObject { ["info"] = new JsonObject { ["command"] = "get_version" } });
+                    await PushAll();
+                }
+                else if (DateTime.UtcNow - _lastPushall > TimeSpan.FromMinutes(5))
+                {
+                    await PushAll();
+                }
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                SetLink("error", Friendly(ex));
+                try { if (_client.IsConnected) await _client.DisconnectAsync(); } catch { }
+                try { await Task.Delay(TimeSpan.FromSeconds(delay), ct); } catch { break; }
+                delay = Math.Min(delay * 2, 60);
+            }
+        }
+    }
+
+    private static string Friendly(Exception ex)
+    {
+        var m = ex.Message;
+        if (ex is MQTTnet.Adapter.MqttConnectingFailedException || m.Contains("NotAuthorized") || m.Contains("BadUserNameOrPassword"))
+            return "Anmeldung abgelehnt: Zugangscode prüfen und am Drucker LAN-Modus mit Entwicklermodus einschalten.";
+        if (m.Contains("timed out", StringComparison.OrdinalIgnoreCase) || ex is TimeoutException || ex is OperationCanceledException)
+            return "Keine Antwort vom Drucker. IP-Adresse prüfen und ob der Drucker eingeschaltet ist.";
+        if (m.Contains("refused", StringComparison.OrdinalIgnoreCase))
+            return "Der Drucker lehnt die Verbindung ab. Ist der Entwicklermodus im LAN-Modus eingeschaltet?";
+        return m;
+    }
+
+    private void SetLink(string link, string? err)
+    {
+        if (Link == link && LinkError == err) return;
+        Link = link;
+        LinkError = err;
+        Updated?.Invoke(this);
+    }
+
+    // ---------------------------------------------------------------- Empfang
+
+    private void OnMessage(ReadOnlySequence<byte> payload)
+    {
+        var text = Encoding.UTF8.GetString(payload.ToArray());
+        if (JsonNode.Parse(text) is not JsonObject msg) return;
+        lock (_gate)
+        {
+            foreach (var kv in msg.ToList())
+            {
+                if (kv.Value is not JsonObject part) continue;
+                if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
+                else _raw[kv.Key] = part.DeepClone();
+            }
+        }
+        LastSeen = DateTime.Now;
+        if (Link != "online") SetLink("online", null);
+        Updated?.Invoke(this);
+    }
+
+    /// <summary>P1/A1 senden nur geänderte Felder: Arrays mit "id" werden je Eintrag zusammengeführt.</summary>
+    private static void Merge(JsonObject target, JsonObject src)
+    {
+        foreach (var kv in src.ToList())
+        {
+            var val = kv.Value;
+            if (val is JsonObject so && target[kv.Key] is JsonObject to)
+                Merge(to, so);
+            else if (val is JsonArray sa && target[kv.Key] is JsonArray ta && sa.All(x => x is JsonObject o && o.ContainsKey("id")) && sa.Count > 0)
+            {
+                var result = new JsonArray();
+                foreach (var item in sa.OfType<JsonObject>())
+                {
+                    var id = item["id"]?.ToString();
+                    var old = ta.OfType<JsonObject>().FirstOrDefault(o => o["id"]?.ToString() == id);
+                    if (old != null)
+                    {
+                        var copy = (JsonObject)old.DeepClone();
+                        // Leeres Fach: Drucker schickt nur {"id":"x"} -> alte Werte verwerfen
+                        if (item.Count == 1 && kv.Key == "tray") copy = new JsonObject { ["id"] = id };
+                        else Merge(copy, item);
+                        result.Add(copy);
+                    }
+                    else result.Add(item.DeepClone());
+                }
+                target[kv.Key] = result;
+            }
+            else target[kv.Key] = val?.DeepClone();
+        }
+    }
+
+    public JsonObject RawSnapshot()
+    {
+        lock (_gate) return (JsonObject)_raw.DeepClone();
+    }
+
+    // ---------------------------------------------------------------- Zustand aufbereiten
+
+    public PrinterStatus Status()
+    {
+        JsonObject raw;
+        lock (_gate) raw = (JsonObject)_raw.DeepClone();
+        var p = raw["print"] as JsonObject ?? new JsonObject();
+        var s = new PrinterStatus
+        {
+            Id = Config.Id,
+            Name = Config.Name,
+            Model = Config.Model,
+            Link = Link,
+            LinkError = LinkError,
+            LastSeen = LastSeen?.ToString("s"),
+            Stage = Str(p, "gcode_state") ?? "UNKNOWN",
+            Percent = Int(p, "mc_percent") ?? 0,
+            RemainingMin = Int(p, "mc_remaining_time") ?? 0,
+            Layer = Int(p, "layer_num") ?? 0,
+            TotalLayers = Int(p, "total_layer_num") ?? 0,
+            File = Str(p, "subtask_name") ?? "",
+            GcodeFile = Str(p, "gcode_file") ?? "",
+            Nozzle = Dbl(p, "nozzle_temper"),
+            NozzleTarget = Dbl(p, "nozzle_target_temper"),
+            Bed = Dbl(p, "bed_temper"),
+            BedTarget = Dbl(p, "bed_target_temper"),
+            Chamber = Dbl(p, "chamber_temper"),
+            SpeedLevel = Int(p, "spd_lvl") ?? 0,
+            PartFan = Int(p, "cooling_fan_speed") is int fan ? (int)Math.Round(fan / 15.0 * 100) : null,
+            Wifi = Str(p, "wifi_signal"),
+            PrintError = Int(p, "print_error") ?? 0,
+        };
+
+        // Mehrere Düsen (H2D/H2C/H3C): device.extruder.info[] – Feldnamen best effort
+        if (p["device"] is JsonObject dev && dev["extruder"] is JsonObject ex && ex["info"] is JsonArray exInfo)
+        {
+            foreach (var e in exInfo.OfType<JsonObject>())
+            {
+                var n = new NozzleState { Id = Int(e, "id") ?? s.Nozzles.Count };
+                // "temp" ist bei H2D als gepackter Wert (aktuell | Ziel << 16) übertragen
+                if (Int(e, "temp") is int packed)
+                {
+                    n.Temp = packed & 0xFFFF;
+                    n.Target = packed >> 16;
+                }
+                n.Diameter = Str(e, "diameter") ?? Str(e, "nozzle_diameter");
+                s.Nozzles.Add(n);
+            }
+        }
+        if (s.Chamber is null && p["device"] is JsonObject dev2 && dev2["ctc"] is JsonObject ctc && ctc["info"] is JsonObject ci && Int(ci, "temp") is int ct)
+            s.Chamber = ct & 0xFFFF;
+
+        if (p["lights_report"] is JsonArray lights)
+        {
+            var ch = lights.OfType<JsonObject>().FirstOrDefault(l => Str(l, "node") == "chamber_light");
+            if (ch != null) s.Light = Str(ch, "mode") == "on";
+        }
+
+        if (p["hms"] is JsonArray hms)
+        {
+            foreach (var h in hms.OfType<JsonObject>())
+            {
+                var attr = (long)(Dbl(h, "attr") ?? 0);
+                var code = (long)(Dbl(h, "code") ?? 0);
+                var full = $"{attr >> 16:X4}_{attr & 0xFFFF:X4}_{code >> 16:X4}_{code & 0xFFFF:X4}";
+                s.Hms.Add(new HmsEntry { Code = full, Url = $"https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{full}" });
+            }
+        }
+
+        // AMS
+        string? trayNow = null;
+        if (p["ams"] is JsonObject ams)
+        {
+            trayNow = Str(ams, "tray_now");
+            if (ams["ams"] is JsonArray units)
+            {
+                foreach (var u in units.OfType<JsonObject>())
+                {
+                    var a = new AmsState
+                    {
+                        Id = Int(u, "id") ?? s.Ams.Count,
+                        Temp = Dbl(u, "temp"),
+                        DryRemainingMin = Int(u, "dry_time"),
+                    };
+                    var hRaw = Int(u, "humidity_raw");
+                    var hIdx = Int(u, "humidity");
+                    if (hRaw is int hr && hr > 0) a.Humidity = hr;
+                    if (hIdx is int hi && hi is >= 1 and <= 5) a.HumidityLevel = hi;
+                    else if (hIdx is int hp && hp > 5) a.Humidity ??= hp;
+                    a.Name = a.Id >= 128 ? $"AMS HT {a.Id - 127}" : $"AMS {a.Id + 1}";
+                    if (u["tray"] is JsonArray trays)
+                        foreach (var t in trays.OfType<JsonObject>())
+                            a.Trays.Add(ParseTray(t, $"ams:{a.Id}:{Int(t, "id") ?? a.Trays.Count}", a.Id, Int(t, "id") ?? a.Trays.Count));
+                    s.Ams.Add(a);
+                }
+            }
+        }
+        if (p["vt_tray"] is JsonObject vt)
+            s.External.Add(ParseTray(vt, $"ext:{Int(vt, "id") ?? 254}", 255, Int(vt, "id") ?? 254));
+        if (p["vir_slot"] is JsonArray vir)
+            foreach (var v in vir.OfType<JsonObject>())
+            {
+                var id = Int(v, "id") ?? 254;
+                if (s.External.All(e => e.TrayId != id)) s.External.Add(ParseTray(v, $"ext:{id}", 255, id));
+            }
+
+        if (trayNow != null && int.TryParse(trayNow, out var tn) && tn != 255)
+        {
+            if (tn is 254 or 255 || tn >= 254) s.ActiveSlot = $"ext:{tn}";
+            else
+            {
+                // Klassisch: 4 Fächer je AMS -> id*4+fach; AMS HT/AMS 3H: eigene Kennung
+                var unit = s.Ams.FirstOrDefault(a => a.Trays.Count <= 4 && a.Id == tn / 4 && a.Id < 128);
+                if (unit != null) s.ActiveSlot = $"ams:{unit.Id}:{tn % 4}";
+                else
+                {
+                    var ht = s.Ams.FirstOrDefault(a => a.Id == tn);
+                    if (ht != null) s.ActiveSlot = $"ams:{ht.Id}:0";
+                    else
+                    {
+                        // Fortlaufende Nummerierung über alle Fächer (z. B. AMS mit 9 Plätzen)
+                        int idx = 0;
+                        foreach (var a in s.Ams)
+                            foreach (var t in a.Trays)
+                                if (idx++ == tn) s.ActiveSlot = t.Slot;
+                    }
+                }
+            }
+        }
+        foreach (var t in s.Ams.SelectMany(a => a.Trays).Concat(s.External))
+            t.Active = t.Slot == s.ActiveSlot && s.Stage is "RUNNING" or "PREPARE" or "PAUSE";
+
+        if (raw["info"] is JsonObject info && info["module"] is JsonArray mods)
+        {
+            var ota = mods.OfType<JsonObject>().FirstOrDefault(m => Str(m, "name") == "ota");
+            s.Firmware = ota != null ? Str(ota, "sw_ver") : null;
+        }
+
+        s.CameraKind = CameraKindFor(Config, p);
+        s.CameraEnabled = Config.Camera != "off";
+        return s;
+    }
+
+    public static string CameraKindFor(PrinterConfig cfg, JsonObject? print = null)
+    {
+        if (cfg.Camera is "rtsp" or "jpeg") return cfg.Camera;
+        if (cfg.Camera == "off") return "none";
+        if (print?["ipcam"] is JsonObject ip && Str(ip, "rtsp_url") is string url && url.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase))
+            return "rtsp";
+        var m = cfg.Model.ToUpperInvariant();
+        if (m.StartsWith("P1") || m.StartsWith("A1")) return "jpeg";
+        return "rtsp";
+    }
+
+    private static TrayState ParseTray(JsonObject t, string slot, int amsId, int trayId)
+    {
+        var type = Str(t, "tray_type") ?? "";
+        var tr = new TrayState
+        {
+            Slot = slot,
+            AmsId = amsId,
+            TrayId = trayId,
+            Type = type,
+            Empty = string.IsNullOrWhiteSpace(type),
+            SubBrand = Str(t, "tray_sub_brands") ?? "",
+            Remain = Int(t, "remain") ?? -1,
+            Uuid = NonZero(Str(t, "tray_uuid")),
+            TagUid = NonZero(Str(t, "tag_uid")),
+            InfoIdx = Str(t, "tray_info_idx"),
+            NozzleMin = Int(t, "nozzle_temp_min"),
+            NozzleMax = Int(t, "nozzle_temp_max"),
+            Weight = Dbl(t, "tray_weight"),
+            Diameter = Dbl(t, "tray_diameter"),
+        };
+        var col = Str(t, "tray_color");
+        if (!string.IsNullOrEmpty(col) && col.Length >= 6) tr.Color = "#" + col[..6].ToUpperInvariant();
+        if (t["cols"] is JsonArray cols)
+            tr.Colors = cols.Select(c => c?.ToString() ?? "").Where(c => c.Length >= 6).Select(c => "#" + c[..6].ToUpperInvariant()).ToList();
+        if (tr.Colors.Count == 0 && tr.Color.Length > 0) tr.Colors.Add(tr.Color);
+        tr.Rfid = tr.Uuid != null;
+        if (tr.Empty) tr.Remain = -1;
+        return tr;
+    }
+
+    private static string? NonZero(string? s) => string.IsNullOrWhiteSpace(s) || s.All(c => c == '0') ? null : s;
+
+    private static string? Str(JsonObject o, string k) => o[k] switch
+    {
+        null => null,
+        JsonValue v when v.TryGetValue<string>(out var s) => s,
+        var n => n.ToJsonString().Trim('"'),
+    };
+
+    private static double? Dbl(JsonObject o, string k)
+    {
+        var s = Str(o, k);
+        return double.TryParse(s, NumberStyles.Float, Inv, out var d) ? d : null;
+    }
+
+    private static int? Int(JsonObject o, string k) => Dbl(o, k) is double d ? (int)Math.Round(d) : null;
+
+    // ---------------------------------------------------------------- Befehle
+
+    private async Task Send(JsonObject msg)
+    {
+        if (!_client.IsConnected) throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
+        foreach (var kv in msg)
+            if (kv.Value is JsonObject inner && !inner.ContainsKey("sequence_id"))
+                inner["sequence_id"] = Interlocked.Increment(ref _seq).ToString(Inv);
+        var payload = msg.ToJsonString();
+        await _client.PublishStringAsync(RequestTopic, payload, MqttQualityOfServiceLevel.AtLeastOnce);
+    }
+
+    public Task PushAll()
+    {
+        _lastPushall = DateTime.UtcNow;
+        return Send(new JsonObject { ["pushing"] = new JsonObject { ["command"] = "pushall", ["version"] = 1, ["push_target"] = 1 } });
+    }
+
+    public Task Pause() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "pause", ["param"] = "" } });
+    public Task Resume() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "resume", ["param"] = "" } });
+    public Task Stop() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "stop", ["param"] = "" } });
+
+    public Task Speed(int level) =>
+        Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "print_speed", ["param"] = Math.Clamp(level, 1, 4).ToString(Inv) } });
+
+    public Task SetLight(bool on) =>
+        Send(new JsonObject
+        {
+            ["system"] = new JsonObject
+            {
+                ["command"] = "ledctrl", ["led_node"] = "chamber_light", ["led_mode"] = on ? "on" : "off",
+                ["led_on_time"] = 500, ["led_off_time"] = 500, ["loop_times"] = 0, ["interval_time"] = 0,
+            },
+        });
+
+    public Task SetTray(int amsId, int trayId, string infoIdx, string colorHex, int nozzleMin, int nozzleMax, string type) =>
+        Send(new JsonObject
+        {
+            ["print"] = new JsonObject
+            {
+                ["command"] = "ams_filament_setting",
+                ["ams_id"] = amsId,
+                ["tray_id"] = trayId,
+                ["slot_id"] = trayId,
+                ["tray_info_idx"] = infoIdx,
+                ["tray_color"] = colorHex.TrimStart('#').ToUpperInvariant().PadRight(6, '0')[..6] + "FF",
+                ["nozzle_temp_min"] = nozzleMin,
+                ["nozzle_temp_max"] = nozzleMax,
+                ["tray_type"] = type,
+                ["setting_id"] = "",
+            },
+        });
+
+    /// <summary>Startet eine bereits auf den Drucker geladene 3MF-Datei.</summary>
+    public Task StartProject(string remoteName, int plate, List<(int amsId, int slotId)> mapping, bool useAms,
+        bool bedLeveling, bool flowCali, bool vibrationCali, bool timelapse)
+    {
+        var legacy = new JsonArray();
+        var mapping2 = new JsonArray();
+        foreach (var (amsId, slotId) in mapping)
+        {
+            if (amsId < 0) { legacy.Add(-1); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 255 }); continue; }
+            if (amsId == 255) { legacy.Add(254); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 0 }); continue; }
+            legacy.Add(amsId >= 128 ? amsId : amsId * 4 + slotId);
+            mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = slotId });
+        }
+        var name = Path.GetFileName(remoteName);
+        return Send(new JsonObject
+        {
+            ["print"] = new JsonObject
+            {
+                ["command"] = "project_file",
+                ["param"] = $"Metadata/plate_{plate}.gcode",
+                ["project_id"] = "0",
+                ["profile_id"] = "0",
+                ["task_id"] = "0",
+                ["subtask_id"] = "0",
+                ["subtask_name"] = Files.Library.StripExt(name),
+                ["file"] = name,
+                ["url"] = "ftp:///" + remoteName.TrimStart('/'),
+                ["md5"] = "",
+                ["timelapse"] = timelapse,
+                ["bed_type"] = "auto",
+                ["bed_levelling"] = bedLeveling,
+                ["bed_leveling"] = bedLeveling,
+                ["flow_cali"] = flowCali,
+                ["vibration_cali"] = vibrationCali,
+                ["layer_inspect"] = false,
+                ["use_ams"] = useAms,
+                ["ams_mapping"] = legacy,
+                ["ams_mapping2"] = mapping2,
+            },
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts.Cancel();
+        try { if (_loop != null) await _loop.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+        try { if (_client.IsConnected) await _client.DisconnectAsync(); } catch { }
+        _client.Dispose();
+    }
+}

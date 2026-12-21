@@ -1,0 +1,441 @@
+<script lang="ts">
+  import { app } from '../lib/state.svelte'
+  import { call } from '../lib/api'
+  import Modal from '../lib/components/Modal.svelte'
+  import Icon from '../lib/components/Icon.svelte'
+  import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
+  import FilamentPicker from '../lib/components/FilamentPicker.svelte'
+  import { shopUrlFor, BRAND_NAMES, type CatalogEntry } from '../lib/filaments'
+  import type { Spool } from '../lib/types'
+  import { NAMED_COLORS, colorName, grams, meters } from '../lib/util'
+
+  const ed = app.spoolEditor!
+  let s = $state<Spool>($state.snapshot(ed.spool) as Spool)
+  let count = $state(1)
+  let nameTouched = $state(!!ed.spool.colorName)
+  let weighMode = $state(false)
+  let gross = $state<number | null>(null)
+  let tags = $state(ed.spool.tags.join(', '))
+  let activeColor = $state(0)
+  let saving = $state(false)
+  let tab = $state<'basis' | 'details'>('basis')
+  let picking = $state(ed.isNew && !ed.spool.brand && !ed.spool.colorName)
+
+  function pick(e: CatalogEntry) {
+    s.brand = e.brand
+    s.material = e.material
+    s.variant = e.variant
+    s.colorName = e.colorName
+    s.colors = [...e.colors]
+    s.netWeight = e.netWeight
+    s.remaining = e.netWeight
+    s.spoolWeight = app.data.settings.brandSpoolWeights[e.brand] ?? e.spoolWeight
+    nameTouched = true
+    activeColor = 0
+    picking = false
+  }
+
+  const catalog = $derived(app.info?.catalog)
+  const mat = $derived(catalog?.materials.find((m) => m.name.toLowerCase() === s.material.trim().toLowerCase())
+    ?? catalog?.materials.find((m) => s.material.toUpperCase().replace(/[\s-]/g, '').startsWith(m.name.toUpperCase().replace(/[\s-]/g, ''))))
+  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.spools.map((x) => x.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
+  const variants = $derived([...new Set(['Basic', 'Matte', 'Silk', 'Silk+', 'HF', 'Tough', 'Translucent', 'Galaxy', 'Sparkle', 'Metal', 'Marble', 'Wood', 'Glow', 'CF', 'GF', 'Pro', ...app.data.spools.map((x) => x.variant).filter(Boolean)])])
+  const locations = $derived([...new Set([...app.data.settings.locations, ...app.data.spools.map((x) => x.location).filter(Boolean)])])
+
+  $effect(() => {
+    if (!nameTouched) s.colorName = colorName(s.colors[0])
+  })
+
+  $effect(() => {
+    if (weighMode && gross != null) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
+  })
+
+  function brandChanged() {
+    const w = app.data.settings.brandSpoolWeights[s.brand.trim()]
+    if (w && ed.isNew) s.spoolWeight = w
+  }
+
+  function setColor(hex: string) {
+    s.colors[activeColor] = hex.toUpperCase()
+  }
+
+  function addColor() {
+    if (s.colors.length >= 6) return
+    s.colors.push(s.colors[s.colors.length - 1])
+    activeColor = s.colors.length - 1
+  }
+
+  function removeColor(i: number) {
+    if (s.colors.length <= 1) return
+    s.colors.splice(i, 1)
+    activeColor = Math.min(activeColor, s.colors.length - 1)
+  }
+
+  const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0)
+
+  async function save() {
+    if (!valid || saving) return
+    saving = true
+    try {
+      s.tags = tags.split(',').map((t) => t.trim()).filter(Boolean)
+      // baseRemaining: Restmenge beim Öffnen. Unverändert = zwischenzeitlich gebuchten Verbrauch behalten.
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining })
+      if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
+      app.toast(ed.isNew ? (count > 1 ? `${count} Spulen angelegt` : 'Spule angelegt') : 'Gespeichert', 'ok')
+      app.spoolEditor = null
+    } catch (e) {
+      app.error(e)
+    } finally {
+      saving = false
+    }
+  }
+
+  const length = $derived(meters(s.remaining, s.diameter, s.density ?? mat?.density ?? 1.24))
+</script>
+
+<Modal title={ed.isNew ? 'Spule anlegen' : `Spule #${s.number} bearbeiten`} width={760} onclose={() => (app.spoolEditor = null)}>
+  {#if picking}
+    <FilamentPicker onpick={pick} onskip={() => (picking = false)} />
+  {:else}
+  <form id="spool-form" class="layout" onsubmit={(e) => { e.preventDefault(); save() }}>
+    <div class="preview">
+      <SpoolGraphic colors={s.colors} pct={s.netWeight ? s.remaining / s.netWeight : 0} size={170} variant={s.variant} />
+      <strong class="pname">{s.colorName || 'Farbe'}</strong>
+      <span class="muted small">{[s.brand, s.material, s.variant].filter(Boolean).join(' ') || 'Material'}</span>
+      <span class="muted small num">{grams(s.remaining)} ≈ {Math.round(length)} m</span>
+
+      <div class="colors">
+        {#each s.colors as c, i}
+          <span class="cslot" class:on={activeColor === i}>
+            <button type="button" class="cbtn" style:background={c} onclick={() => (activeColor = i)} aria-label="Farbe {i + 1}"></button>
+            {#if s.colors.length > 1}
+              <button type="button" class="cx" onclick={() => removeColor(i)} aria-label="Farbe entfernen"><Icon name="close" size={10} stroke={2.4} /></button>
+            {/if}
+          </span>
+        {/each}
+        {#if s.colors.length < 6}
+          <button type="button" class="cadd" onclick={addColor} title="Weitere Farbe (mehrfarbiges Filament)"><Icon name="plus" size={14} /></button>
+        {/if}
+      </div>
+      <div class="hexrow">
+        <input type="color" value={s.colors[activeColor]} oninput={(e) => setColor((e.target as HTMLInputElement).value)} aria-label="Farbe wählen" />
+        <input class="input hex num" value={s.colors[activeColor]} onchange={(e) => {
+          let v = (e.target as HTMLInputElement).value.trim()
+          if (!v.startsWith('#')) v = '#' + v
+          if (/^#[0-9a-f]{6}$/i.test(v)) setColor(v)
+        }} aria-label="Hex-Wert" />
+      </div>
+      <div class="palette">
+        {#each NAMED_COLORS as [n, h]}
+          <button type="button" class="pal" style:background={h} title={n} aria-label={n} onclick={() => setColor(h)}></button>
+        {/each}
+      </div>
+    </div>
+
+    <div class="fields">
+      <div class="row between">
+        <div class="seg tabs">
+          <button type="button" class:on={tab === 'basis'} onclick={() => (tab = 'basis')}>Grunddaten</button>
+          <button type="button" class:on={tab === 'details'} onclick={() => (tab = 'details')}>Einkauf und Druck</button>
+        </div>
+        <button type="button" class="linkbtn" onclick={() => (picking = true)}><Icon name="list" size={14} /> Aus der Filament-Liste</button>
+      </div>
+
+      {#if tab === 'basis'}
+        <div class="grid2">
+          <label class="field">
+            <span>Material</span>
+            <input class="input" list="mm-materials" bind:value={s.material} required />
+          </label>
+          <label class="field">
+            <span>Variante</span>
+            <input class="input" list="mm-variants" bind:value={s.variant} placeholder="z. B. Matte, Silk, HF" />
+          </label>
+          <label class="field">
+            <span>Marke</span>
+            <input class="input" list="mm-brands" bind:value={s.brand} onchange={brandChanged} placeholder="z. B. Bambu Lab" />
+          </label>
+          <label class="field">
+            <span>Farbname</span>
+            <input class="input" bind:value={s.colorName} oninput={() => (nameTouched = true)} />
+          </label>
+          <label class="field">
+            <span>Filament netto</span>
+            <div class="input-group"><input class="input num" type="number" min="1" step="1" bind:value={s.netWeight} /><span class="unit">g</span></div>
+          </label>
+          <label class="field">
+            <span>Leere Spule</span>
+            <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
+          </label>
+
+          <div class="field span2">
+            <span class="row between">
+              <span>{weighMode ? 'Gewicht auf der Waage (mit Spule)' : 'Restmenge'}</span>
+              <button type="button" class="linkbtn" onclick={() => { weighMode = !weighMode; gross = weighMode ? Math.round(s.remaining + s.spoolWeight) : null }}>
+                <Icon name="scale" size={14} /> {weighMode ? 'Restmenge direkt eingeben' : 'Lieber wiegen'}
+              </button>
+            </span>
+            {#if weighMode}
+              <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={gross} /><span class="unit">g</span></div>
+              <small>Restmenge = {grams(s.remaining)} (Waage minus {grams(s.spoolWeight)} Leerspule)</small>
+            {:else}
+              <div class="rest">
+                <input type="range" min="0" max={s.netWeight} step="1" bind:value={s.remaining} aria-label="Restmenge" />
+                <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={s.remaining} /><span class="unit">g</span></div>
+              </div>
+            {/if}
+          </div>
+
+          <label class="field">
+            <span>Ort</span>
+            <input class="input" list="mm-locations" bind:value={s.location} placeholder="z. B. Regal oben, Trockenbox" />
+          </label>
+          <label class="field">
+            <span>Durchmesser</span>
+            <select class="input" bind:value={s.diameter}>
+              <option value={1.75}>1,75 mm</option>
+              <option value={2.85}>2,85 mm</option>
+            </select>
+          </label>
+          {#if ed.isNew}
+            <label class="field">
+              <span>Anzahl gleicher Spulen</span>
+              <input class="input num" type="number" min="1" max="50" bind:value={count} />
+            </label>
+          {/if}
+        </div>
+      {:else}
+        <div class="grid2">
+          <label class="field">
+            <span>Preis je Spule</span>
+            <div class="input-group"><input class="input num" type="number" min="0" step="0.01" bind:value={s.price} /><span class="unit">{app.data.settings.currency === 'EUR' ? '€' : app.data.settings.currency}</span></div>
+          </label>
+          <label class="field">
+            <span>Gekauft am</span>
+            <input class="input" type="date" bind:value={s.purchaseDate} />
+          </label>
+          <label class="field">
+            <span>Shop</span>
+            <input class="input" bind:value={s.shop} />
+          </label>
+          <label class="field span2">
+            <span>Shop-Link zum Nachkaufen</span>
+            <input class="input" type="url" bind:value={s.shopUrl} placeholder={shopUrlFor({ ...s, shopUrl: '' }).url} />
+            <small>Leer lassen, dann sucht der Knopf „Nachkaufen“ im Shop der Marke.</small>
+          </label>
+          <label class="field">
+            <span>Charge</span>
+            <input class="input" bind:value={s.lot} />
+          </label>
+          <label class="field">
+            <span>Düse min.</span>
+            <div class="input-group"><input class="input num" type="number" bind:value={s.nozzleMin} placeholder={mat ? String(mat.nozzleMin) : ''} /><span class="unit">°C</span></div>
+          </label>
+          <label class="field">
+            <span>Düse max.</span>
+            <div class="input-group"><input class="input num" type="number" bind:value={s.nozzleMax} placeholder={mat ? String(mat.nozzleMax) : ''} /><span class="unit">°C</span></div>
+          </label>
+          <label class="field">
+            <span>Druckbett</span>
+            <div class="input-group"><input class="input num" type="number" bind:value={s.bedTemp} placeholder={mat ? `${mat.bedMin}–${mat.bedMax}` : ''} /><span class="unit">°C</span></div>
+          </label>
+          <label class="field">
+            <span>Dichte</span>
+            <div class="input-group"><input class="input num" type="number" step="0.01" bind:value={s.density} placeholder={mat ? String(mat.density) : '1,24'} /><span class="unit">g/cm³</span></div>
+          </label>
+          <label class="field">
+            <span>Geöffnet am</span>
+            <input class="input" type="date" bind:value={s.openedAt} />
+          </label>
+          <label class="field">
+            <span>Zuletzt getrocknet</span>
+            <input class="input" type="date" bind:value={s.driedAt} />
+          </label>
+          <label class="field">
+            <span>Eigene Warngrenze</span>
+            <div class="input-group"><input class="input num" type="number" min="0" step="10" bind:value={s.lowStock} placeholder={String(app.data.settings.lowStockGrams)} /><span class="unit">g</span></div>
+            <small>Leer lassen für die allgemeine Grenze.</small>
+          </label>
+          <label class="field span2">
+            <span>Schlagwörter</span>
+            <input class="input" bind:value={tags} placeholder="mit Komma trennen, z. B. Geschenk, Projekt Lampe" />
+          </label>
+          <label class="field span2">
+            <span>Notizen</span>
+            <textarea class="input" bind:value={s.notes} rows="3"></textarea>
+          </label>
+          {#if mat?.note}
+            <p class="hint span2"><Icon name="info" size={15} /> {mat.name}: {mat.note}. Trocknen bei {mat.dryTemp} °C für {mat.dryHours} Std.</p>
+          {/if}
+          {#if s.rfidUuid}
+            <p class="hint span2"><Icon name="link" size={15} /> Bambu-RFID: <span class="num">{s.rfidUuid}</span></p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </form>
+  {/if}
+
+  <datalist id="mm-materials">{#each catalog?.materials ?? [] as m}<option value={m.name}></option>{/each}</datalist>
+  <datalist id="mm-brands">{#each brands as b}<option value={b}></option>{/each}</datalist>
+  <datalist id="mm-variants">{#each variants as v}<option value={v}></option>{/each}</datalist>
+  <datalist id="mm-locations">{#each locations as l}<option value={l}></option>{/each}</datalist>
+
+  {#snippet footer()}
+    <button class="btn ghost" onclick={() => (app.spoolEditor = null)}>Abbrechen</button>
+    {#if !picking}
+    <button class="btn primary" type="submit" form="spool-form" disabled={!valid || saving}>
+      {ed.isNew ? (count > 1 ? `${count} Spulen anlegen` : 'Spule anlegen') : 'Speichern'}
+    </button>
+    {/if}
+  {/snippet}
+</Modal>
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    gap: 26px;
+  }
+  .preview {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    text-align: center;
+    padding: 10px 14px 14px;
+    border-radius: var(--r-md);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    align-self: start;
+  }
+  .pname {
+    font-family: var(--font-display);
+    font-size: 17px;
+    margin-top: 10px;
+  }
+  .colors {
+    display: flex;
+    gap: 7px;
+    margin: 14px 0 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .cslot {
+    position: relative;
+  }
+  .cbtn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid var(--line-2);
+    cursor: pointer;
+  }
+  .cslot.on .cbtn {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .cx {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 0;
+    display: grid;
+    place-items: center;
+    background: var(--raised);
+    color: var(--muted);
+    cursor: pointer;
+    box-shadow: 0 0 0 1px var(--line-2);
+  }
+  .cadd {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1.5px dashed var(--line-2);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .hexrow {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+  }
+  .hexrow input[type='color'] {
+    width: 38px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-sm);
+    background: none;
+    cursor: pointer;
+  }
+  .hex {
+    text-transform: uppercase;
+  }
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 5px;
+    margin-top: 10px;
+    width: 100%;
+  }
+  .pal {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid rgb(127 127 127 / 0.35);
+    cursor: pointer;
+  }
+  .pal:hover {
+    transform: scale(1.15);
+  }
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .tabs {
+    align-self: flex-start;
+  }
+  .between {
+    justify-content: space-between;
+  }
+  .linkbtn {
+    border: 0;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .rest {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .rest input[type='range'] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+  .w {
+    width: 120px;
+    flex: none;
+  }
+  .hint {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+</style>

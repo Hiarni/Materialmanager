@@ -1,0 +1,149 @@
+using System.IO.Compression;
+using Materialmanager.Data;
+using Materialmanager.Files;
+using Materialmanager.Printer;
+using Xunit;
+
+namespace Materialmanager.Tests;
+
+public sealed class ModelReaderTests : IDisposable
+{
+    private readonly string _file = Path.Combine(Path.GetTempPath(), $"mm-test-{Guid.NewGuid():N}.gcode.3mf");
+
+    public ModelReaderTests()
+    {
+        // Aufbau wie eine von Bambu Studio geslicte Datei: zwei Filamente auf Platte 1
+        using var zip = ZipFile.Open(_file, ZipArchiveMode.Create);
+        Write(zip, "3D/3dmodel.model",
+            """<?xml version="1.0" encoding="UTF-8"?><model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">Testwuerfel</metadata><resources/></model>""");
+        Write(zip, "Metadata/slice_info.config",
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <config><plate>
+              <metadata key="index" value="1"/><metadata key="printer_model_id" value="H3C"/>
+              <metadata key="prediction" value="2580"/><metadata key="weight" value="25.5"/>
+              <filament id="1" type="PLA" color="#F2A33A" used_m="7.0" used_g="21.37"/>
+              <filament id="3" type="PETG" color="#000000" used_m="1.4" used_g="4.13"/>
+            </plate></config>
+            """);
+        Write(zip, "Metadata/project_settings.config", """{"filament_colour":["#F2A33A","#FFFFFF","#000000"],"filament_type":["PLA","PLA","PETG"]}""");
+    }
+
+    private static void Write(ZipArchive zip, string name, string text)
+    {
+        using var w = new StreamWriter(zip.CreateEntry(name).Open());
+        w.Write(text);
+    }
+
+    [Fact]
+    public void ReadsTimeAndGramsPerFilament()
+    {
+        var info = ModelReader.Read(_file);
+        Assert.Null(info.Error);
+        Assert.True(info.Sliced);
+        Assert.Equal(2580, info.PrintSec);
+        Assert.Equal("H3C", info.PrinterModel);
+        var plate = Assert.Single(info.Plates);
+        Assert.Equal([21.37, 4.13], plate.Filaments.Select(f => f.Grams));
+        Assert.Equal([1, 3], plate.Filaments.Select(f => f.Id));
+    }
+
+    [Fact]
+    public void SummaryKeepsFilamentsPerPlate()
+    {
+        // Die Warteschlange prüft den Bestand anhand der Kurzfassung; ohne Gramm je Platte bleibt die Prüfung leer.
+        var summary = Library.Summary(ModelReader.Read(_file));
+        Assert.Equal(25.5, summary.Plates[0].Filaments.Sum(f => f.Grams), 2);
+    }
+
+    public void Dispose()
+    {
+        try { File.Delete(_file); } catch { }
+    }
+}
+
+public sealed class BookingTests
+{
+    private static AppData Data(out Spool a, out Spool b)
+    {
+        a = new Spool { Material = "PLA", NetWeight = 1000, Remaining = 500 };
+        b = new Spool { Material = "PETG", NetWeight = 1000, Remaining = 10 };
+        var d = new AppData();
+        d.Spools.AddRange([a, b]);
+        return d;
+    }
+
+    [Fact]
+    public void ConsumeStopsAtZeroAndRecordsRealAmount()
+    {
+        var d = Data(out _, out var b);
+        Inventory.ConsumeIn(d, b.Id, 25, "print", "Test");
+        Assert.Equal(0, b.Remaining);
+        Assert.Equal("empty", b.Status);
+        Assert.Equal(10, Assert.Single(d.Usage).Grams);
+    }
+
+    [Fact]
+    public void BookingIsAllOrNothing()
+    {
+        var d = Data(out var a, out _);
+        var job = new PrintJob { Name = "Zwei Farben" };
+        d.Jobs.Add(job);
+        var filaments = new List<JobFilament>
+        {
+            new() { SpoolId = a.Id, Grams = 40 },
+            new() { SpoolId = "gelöscht", Grams = 5 },
+        };
+
+        Assert.Throws<InvalidOperationException>(() => PrinterManager.BookIn(d, job.Id, filaments));
+        Assert.Equal(500, a.Remaining);
+        Assert.Empty(d.Usage);
+        Assert.False(job.Booked);
+    }
+
+    [Fact]
+    public void BookingTwiceIsRefused()
+    {
+        var d = Data(out var a, out _);
+        var job = new PrintJob { Name = "Einmal" };
+        d.Jobs.Add(job);
+        var filaments = new List<JobFilament> { new() { SpoolId = a.Id, Grams = 40 } };
+
+        PrinterManager.BookIn(d, job.Id, filaments);
+        Assert.Throws<InvalidOperationException>(() => PrinterManager.BookIn(d, job.Id, filaments));
+        Assert.Equal(460, a.Remaining);
+    }
+}
+
+public sealed class MovePathTests
+{
+    [Fact]
+    public void FolderMoveTakesNotesJobsAndQueueAlong()
+    {
+        var d = new AppData();
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\CNC\Fräse.3mf" });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\CNC2\Anders.3mf" });
+        d.Jobs.Add(new PrintJob { FilePath = @"C:\Druck\CNC\Teil\Halter.3mf" });
+        d.Settings.QueueOrder.Add(@"C:\Druck\CNC\Fräse.3mf");
+
+        Library.MovePaths(d, @"C:\Druck\CNC", @"D:\Archiv\CNC");
+
+        Assert.Equal(@"D:\Archiv\CNC\Fräse.3mf", d.FileNotes[0].Path);
+        Assert.Equal(@"C:\Druck\CNC2\Anders.3mf", d.FileNotes[1].Path);
+        Assert.Equal(@"D:\Archiv\CNC\Teil\Halter.3mf", d.Jobs[0].FilePath);
+        Assert.Equal(@"D:\Archiv\CNC\Fräse.3mf", d.Settings.QueueOrder[0]);
+    }
+
+    [Fact]
+    public void FileMoveChangesOnlyThatFile()
+    {
+        var d = new AppData();
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\a.3mf" });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\a.3mf.bak" });
+
+        Library.MovePaths(d, @"C:\Druck\a.3mf", @"C:\Druck\b.3mf");
+
+        Assert.Equal(@"C:\Druck\b.3mf", d.FileNotes[0].Path);
+        Assert.Equal(@"C:\Druck\a.3mf.bak", d.FileNotes[1].Path);
+    }
+}

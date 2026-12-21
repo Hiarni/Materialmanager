@@ -1,0 +1,51 @@
+<div align="center">
+
+<b>Deutsch</b> &nbsp;·&nbsp; <a href="CHANGELOG.en.md">English</a>
+
+# Änderungen
+
+[README](README.md)
+
+</div>
+
+## 0.2.0
+
+- Programm-Update mit Changelog in den Einstellungen: Automatisch, Nur Hinweis oder Aus; installiert nur signierte Pakete
+- Symbol im Infobereich mit eigenem Menü und Druckstatus, Schließen und Minimieren in den Infobereich
+- Start mit Windows, auf Wunsch still im Hintergrund
+- Seitenleiste lässt sich einklappen (Strg+B) und bleibt so; Fenstergröße wird gespeichert und lässt sich zurücksetzen
+- Eigene Hinweiskarten bei fertigem oder fehlgeschlagenem Druck, knappen Spulen, fälliger Wartung und Updates, mit Ruhezeit
+- Trocknen: Protokoll je Spule und Erinnerung nach offenen Tagen, je nach Material
+- Verlauf je Spule: Verbrauch, Trocknen und Bestandsänderungen in einer Liste
+- Eigene Warngrenze je Spule und Einkaufsliste mit Shop-Links zum Kopieren
+- Wartungsplan je Drucker nach Druckstunden oder Tagen, mit Vorschlägen
+- Drucke bewerten (Ausschuss zählt als Fehldruck) und Stromkosten je Druck
+- Etikett scannen: ein Barcode-Scanner öffnet die Spule direkt
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-14.svg" alt="14 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Die Warteschlange zeigt bei 3MF-Dateien wieder Filament und prüft den Bestand |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Eine Sicherung lässt sich auch direkt nach der Installation einspielen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Große Ordner und Kopieraktionen blockieren das Fenster nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Beim Bearbeiten einer Spule bleibt zwischenzeitlich gebuchter Verbrauch erhalten |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Buchen eines Drucks geschieht ganz oder gar nicht, nie doppelt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Bambu-Spulen mit RFID werden nicht mehr doppelt angelegt |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Unlesbare Datendatei: Hinweis mit Weg zur Sicherung statt stiller Neustart |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Scheitert das Speichern, versucht die App es erneut, auch beim Beenden |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Notizen und Favoriten bleiben beim Verschieben und Umbenennen von Ordnern erhalten |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | CSV-Import liest Zahlen mit Einheit und Tausenderpunkt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Vom Drucker geholte Dateien bleiben nicht mehr liegen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Abgebrochene Downloads hinterlassen keine halben Dateien |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Kamera-Fehlermeldungen zeigen den Zugangscode nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Shop-Links ohne https:// funktionieren |
+
+</details>
+
+## 0.1.0
+
+- Erste Version: Spulen, Filament-Katalog mit Shop-Links, Dateien mit Vorschau, Warteschlange und Archiv, Drucker im LAN, Verlauf und Statistik

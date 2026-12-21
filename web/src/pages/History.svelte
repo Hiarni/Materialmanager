@@ -1,0 +1,462 @@
+<script lang="ts">
+  import { app } from '../lib/state.svelte'
+  import Icon from '../lib/components/Icon.svelte'
+  import type { PrintJob } from '../lib/types'
+  import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH } from '../lib/util'
+
+  let tab = $state<'jobs' | 'stats' | 'usage'>('jobs')
+  let filter = $state<'all' | 'finished' | 'failed' | 'open'>('all')
+  let range = $state<30 | 90 | 365 | 0>(90)
+
+  const resultLabel: Record<string, string> = { finished: 'Fertig', failed: 'Fehlgeschlagen', cancelled: 'Abgebrochen', running: 'Läuft' }
+  const kindLabel: Record<string, string> = { print: 'Druck', manual: 'Von Hand', weigh: 'Gewogen', rfid: 'AMS (RFID)' }
+
+  const inRange = (iso: string) => range === 0 || Date.now() - new Date(iso).getTime() < range * 86400000
+
+  const jobs = $derived(
+    [...app.data.jobs]
+      .filter((j) => inRange(j.startedAt))
+      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? j.result !== 'finished' && j.result !== 'running' : j.result === filter))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+  )
+
+  const usage = $derived(app.data.usage.filter((u) => inRange(u.at)).sort((a, b) => b.at.localeCompare(a.at)))
+
+  const stats = $derived.by(() => {
+    const done = app.data.jobs.filter((j) => j.result !== 'running' && inRange(j.startedAt))
+    // Ein fertiger, aber als „Ausschuss“ bewerteter Druck zählt nicht als Erfolg
+    const ok = done.filter((j) => j.result === 'finished' && j.rating !== 'bad').length
+    const rejected = done.filter((j) => j.result === 'finished' && j.rating === 'bad').length
+    const hours = done.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
+    const consumed = usage.filter((u) => u.kind !== 'weigh' && u.grams > 0)
+    const g = consumed.reduce((a, u) => a + u.grams, 0)
+    let cost = 0
+    const byMat = new Map<string, number>()
+    const byFam = new Map<string, number>()
+    const byMonth = new Map<string, number>()
+    for (const u of consumed) {
+      const s = app.spoolsById.get(u.spoolId)
+      if (s?.price != null && s.netWeight) cost += (s.price / s.netWeight) * u.grams
+      const m = s?.material ?? '?'
+      byMat.set(m, (byMat.get(m) ?? 0) + u.grams)
+      if (s) {
+        const f = colorFamily(s.colors[0])
+        byFam.set(f, (byFam.get(f) ?? 0) + u.grams)
+      }
+      const mo = u.at.slice(0, 7)
+      byMonth.set(mo, (byMonth.get(mo) ?? 0) + u.grams)
+    }
+    const failedG = app.data.jobs.filter((j) => j.result === 'failed' && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
+    const months = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
+    return {
+      count: done.length, ok, rejected, rate: done.length ? Math.round((ok / done.length) * 100) : null, hours, g, cost, failedG,
+      energy: energyCost(hours * 3600),
+      byMat: [...byMat.entries()].sort((a, b) => b[1] - a[1]),
+      byFam: [...byFam.entries()].sort((a, b) => b[1] - a[1]),
+      months,
+      top: Object.entries(app.data.jobs.filter((j) => j.result === 'finished' && inRange(j.startedAt)).reduce((m, j) => ((m[j.name] = (m[j.name] ?? 0) + 1), m), {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 6),
+    }
+  })
+  const maxMonth = $derived(Math.max(1, ...stats.months.map((m) => m[1])))
+  const maxMat = $derived(Math.max(1, ...stats.byMat.map((m) => m[1])))
+
+  function jobGrams(j: PrintJob) {
+    return j.filaments.reduce((a, f) => a + f.grams, 0)
+  }
+
+  /** Strom für eine Druckdauer: Leistung × Zeit × Preis. 0, wenn kein Strompreis eingestellt ist. */
+  function energyCost(sec: number) {
+    const st = app.data.settings
+    return st.energyPrice > 0 ? (st.printWatts / 1000) * (sec / 3600) * st.energyPrice : 0
+  }
+
+  /** Material (aus den Spulenpreisen) und Strom eines Drucks. */
+  function jobCost(j: PrintJob) {
+    let m = 0
+    for (const f of j.filaments) {
+      const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null
+      if (s?.price != null && s.netWeight) m += (s.price / s.netWeight) * f.grams
+    }
+    return m + energyCost(j.durationSec ?? 0)
+  }
+
+  async function rate(j: PrintJob, r: 'good' | 'bad') {
+    await app.run('jobs.rate', { id: j.id, rating: j.rating === r ? null : r })
+  }
+
+  async function del(j: PrintJob) {
+    const ok = await app.confirm('Eintrag löschen?', 'Der Druck verschwindet aus dem Verlauf. Bereits gebuchter Verbrauch bleibt auf den Spulen abgezogen.', 'Löschen', true)
+    if (ok) await app.run('jobs.delete', { id: j.id })
+  }
+
+  async function exportCsv() {
+    const rows = [
+      ['Start', 'Ende', 'Name', 'Ergebnis', 'Bewertung', 'Dauer (min)', 'Filament (g)', 'Kosten', 'Gebucht', 'Spulen'],
+      ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, resultLabel[j.result], j.rating === 'good' ? 'gut' : j.rating === 'bad' ? 'Ausschuss' : '',
+        j.durationSec ? Math.round(j.durationSec / 60) : '', jobGrams(j).toFixed(1), jobCost(j).toFixed(2), j.booked ? 'ja' : 'nein',
+        j.filaments.map((f) => (f.spoolId ? `#${app.spoolsById.get(f.spoolId)?.number ?? '?'}` : '-') + ` ${f.grams}g`).join(', ')]),
+    ]
+    await app.run('data.saveText', { title: 'Druckverlauf speichern', filter: 'CSV|*.csv', name: `Druckverlauf-${today()}.csv`, content: toCsv(rows) })
+  }
+
+  const monthName = (k: string) => new Date(k + '-01').toLocaleDateString('de-DE', { month: 'short' })
+</script>
+
+<section class="page">
+  <header class="page-head">
+    <h1>Verlauf</h1>
+    <div class="seg">
+      <button class:on={tab === 'jobs'} onclick={() => (tab = 'jobs')}>Drucke</button>
+      <button class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>Statistik</button>
+      <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>Buchungen</button>
+    </div>
+    <select class="input sel" bind:value={range}>
+      <option value={30}>30 Tage</option>
+      <option value={90}>90 Tage</option>
+      <option value={365}>12 Monate</option>
+      <option value={0}>Gesamt</option>
+    </select>
+    <button class="btn icon" title="Als CSV exportieren" onclick={exportCsv}><Icon name="download" size={17} /></button>
+  </header>
+
+  {#if tab === 'jobs'}
+    <div class="page-tools">
+      <button class="chip" class:on={filter === 'all'} onclick={() => (filter = 'all')}>Alle</button>
+      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>Nicht gebucht <span class="count">{app.pendingReviews.length}</span></button>
+      <button class="chip" class:on={filter === 'finished'} onclick={() => (filter = 'finished')}>Fertig</button>
+      <button class="chip" class:on={filter === 'failed'} onclick={() => (filter = 'failed')}>Fehlgeschlagen</button>
+    </div>
+  {/if}
+
+  <div class="page-body">
+    {#if tab === 'jobs'}
+      {#if jobs.length === 0}
+        <div class="empty">
+          <Icon name="history" size={30} />
+          <h3>Noch keine Drucke in diesem Zeitraum</h3>
+          <p>Mit verbundenem Drucker erscheinen Drucke hier von selbst. Sonst in der Warteschlange auf „Gedruckt“ klicken.</p>
+        </div>
+      {:else}
+        <ul class="jobs">
+          {#each jobs as j (j.id)}
+            <li class="job panel">
+              <div class="th">{#if j.thumb}<img src={j.thumb} alt="" />{:else}<Icon name="cube" size={26} stroke={1.3} />{/if}</div>
+              <div class="grow main">
+                <strong class="ellipsis">{j.name}</strong>
+                <span class="muted small">{date(j.startedAt, true)}{j.durationSec ? `, ${duration(j.durationSec)}` : ''}{j.printerId ? `, ${app.data.printers.find((p) => p.id === j.printerId)?.name ?? ''}` : ''}</span>
+                <div class="fil">
+                  {#each j.filaments as f}
+                    {@const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null}
+                    <button class="fchip" onclick={() => s && app.openSpool(s.id)} disabled={!s}>
+                      <span class="swatch" style:background={s?.colors[0] ?? f.color}></span>{s ? `#${s.number} ${s.colorName}` : f.type || 'Filament'} <span class="num muted">{grams(f.grams, 1)}</span>
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              {#if j.result === 'finished'}
+                <div class="rate" role="group" aria-label="Ergebnis bewerten">
+                  <button class:on={j.rating === 'good'} class="good" title="Gut geworden" onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
+                  <button class:on={j.rating === 'bad'} class="bad" title="Ausschuss (zählt in der Statistik als Fehldruck)" onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
+                </div>
+              {/if}
+              <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? 'Ausschuss' : resultLabel[j.result]}</span>
+              <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
+              {#if !j.booked && j.result !== 'running' && jobGrams(j) > 0}
+                <button class="btn sm primary" onclick={() => (app.bookDialog = { jobId: j.id })}>Buchen</button>
+              {:else if j.booked}
+                <span class="faint small booked"><Icon name="check" size={14} /> gebucht</span>
+              {:else}
+                <span class="booked"></span>
+              {/if}
+              <button class="btn ghost icon sm" title="Löschen" onclick={() => del(j)}><Icon name="trash" size={15} /></button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if tab === 'stats'}
+      <div class="kpis">
+        <div class="panel kpi"><span class="muted small">Verdruckt</span><strong class="display-num">{kg(stats.g)} <small>kg</small></strong></div>
+        <div class="panel kpi"><span class="muted small">Materialkosten</span><strong class="display-num">{money(stats.cost, app.data.settings.currency)}</strong></div>
+        <div class="panel kpi"><span class="muted small">Drucke</span><strong class="display-num">{stats.count}</strong></div>
+        <div class="panel kpi"><span class="muted small">Erfolgsquote</span><strong class="display-num">{stats.rate ?? '–'}{#if stats.rate != null}<small> %</small>{/if}</strong></div>
+        <div class="panel kpi"><span class="muted small">Druckstunden</span><strong class="display-num">{Math.round(stats.hours)}</strong></div>
+        <div class="panel kpi"><span class="muted small">Fehldrucke</span><strong class="display-num">{grams(stats.failedG)}</strong>{#if stats.rejected}<span class="faint small">dazu {stats.rejected} als Ausschuss bewertet</span>{/if}</div>
+        {#if app.data.settings.energyPrice > 0}
+          <div class="panel kpi"><span class="muted small">Stromkosten</span><strong class="display-num">{money(stats.energy, app.data.settings.currency)}</strong><span class="faint small">{app.data.settings.printWatts} W geschätzt</span></div>
+        {/if}
+      </div>
+      <div class="charts">
+        <div class="panel card">
+          <h2>Verbrauch je Monat</h2>
+          {#if stats.months.length === 0}<p class="muted">Noch keine Buchungen.</p>{:else}
+            <div class="mchart">
+              {#each stats.months as [m, g]}
+                <div class="mc" title="{m}: {grams(g)}">
+                  <span class="num faint small">{g >= 1000 ? kg(g) + ' kg' : Math.round(g)}</span>
+                  <i style:height="{(g / maxMonth) * 100}%"></i>
+                  <span class="small muted">{monthName(m)}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <div class="panel card">
+          <h2>Nach Material</h2>
+          <ul class="hb">
+            {#each stats.byMat as [m, g]}
+              <li><span class="mn">{m}</span><span class="grow bar"><i style:width="{(g / maxMat) * 100}%"></i></span><span class="num muted">{grams(g)}</span></li>
+            {:else}<li class="muted">Noch keine Daten.</li>{/each}
+          </ul>
+        </div>
+        <div class="panel card">
+          <h2>Nach Farbe</h2>
+          {#if stats.byFam.length}
+            <div class="famstrip">
+              {#each stats.byFam as [f, g]}<span style:flex-grow={g} style:background={FAMILY_SWATCH[f]} title="{f}: {grams(g)}"></span>{/each}
+            </div>
+            <ul class="famlist">
+              {#each stats.byFam as [f, g]}<li><span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}<span class="grow"></span><span class="num muted">{grams(g)}</span></li>{/each}
+            </ul>
+          {:else}<p class="muted">Noch keine Daten.</p>{/if}
+        </div>
+        <div class="panel card">
+          <h2>Am häufigsten gedruckt</h2>
+          <ul class="hb">
+            {#each stats.top as [n, c]}
+              <li><span class="grow ellipsis">{n}</span><span class="num muted">{c}×</span></li>
+            {:else}<li class="muted">Noch keine Drucke.</li>{/each}
+          </ul>
+        </div>
+      </div>
+    {:else}
+      <table class="table">
+        <thead><tr><th>Zeit</th><th>Spule</th><th>Art</th><th>Notiz</th><th style="text-align:right">Menge</th><th></th></tr></thead>
+        <tbody>
+          {#each usage.slice(0, 600) as u (u.id)}
+            {@const s = app.spoolsById.get(u.spoolId)}
+            <tr>
+              <td class="muted num">{date(u.at, true)}</td>
+              <td>{#if s}<button class="lnk" onclick={() => app.openSpool(s.id)}><span class="swatch" style:background={s.colors[0]}></span> #{s.number} {s.colorName}</button>{:else}<span class="faint">gelöscht</span>{/if}</td>
+              <td>{kindLabel[u.kind] ?? u.kind}</td>
+              <td class="muted ellipsis" style="max-width:320px">{u.note}</td>
+              <td class="num" style="text-align:right" class:plus={u.grams < 0}>{u.grams > 0 ? '−' : '+'}{grams(Math.abs(u.grams), 1)}</td>
+              <td style="width:40px"><button class="btn ghost icon sm" title="Zurücknehmen" onclick={async () => { if (await app.confirm('Buchung zurücknehmen?', 'Die Menge wird der Spule wieder gutgeschrieben.', 'Zurücknehmen')) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
+            </tr>
+          {:else}
+            <tr><td colspan="6" class="muted">Keine Buchungen in diesem Zeitraum.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .rate {
+    display: flex;
+    gap: 2px;
+  }
+  .rate button {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--faint);
+    cursor: pointer;
+  }
+  .rate button:hover {
+    color: var(--text);
+  }
+  .rate .good.on {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: #fff;
+  }
+  .rate .bad.on {
+    background: var(--bad);
+    border-color: var(--bad);
+    color: #fff;
+  }
+  .kpi .faint {
+    display: block;
+  }
+  .sel {
+    width: auto;
+  }
+  .jobs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .job {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 14px 10px 10px;
+    border-radius: var(--r-md);
+  }
+  .th {
+    width: 64px;
+    height: 64px;
+    border-radius: var(--r-sm);
+    background: var(--bg-2);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    color: var(--faint);
+    flex: none;
+  }
+  .th img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .fil {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 3px;
+  }
+  .fchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px 0 5px;
+    border-radius: 99px;
+    font-size: 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .fchip:disabled {
+    cursor: default;
+  }
+  .job > .badge {
+    width: 112px;
+    flex: none;
+    justify-content: center;
+  }
+  .g {
+    width: 70px;
+    text-align: right;
+    font-weight: 650;
+  }
+  .booked {
+    width: 78px;
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .kpi {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .kpi strong {
+    font-size: 28px;
+  }
+  .kpi small {
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .charts {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 16px;
+  }
+  .card {
+    padding: 16px 18px;
+  }
+  .card h2 {
+    margin-bottom: 14px;
+  }
+  .mchart {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    height: 200px;
+  }
+  .mc {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px;
+  }
+  .mc i {
+    display: block;
+    width: 100%;
+    max-width: 42px;
+    min-height: 2px;
+    border-radius: 4px 4px 0 0;
+    background: var(--accent);
+  }
+  .hb,
+  .famlist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .hb li,
+  .famlist li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mn {
+    width: 80px;
+    flex: none;
+    font-weight: 600;
+  }
+  .hb .bar {
+    height: 8px;
+  }
+  .famstrip {
+    display: flex;
+    height: 26px;
+    border-radius: 6px;
+    overflow: hidden;
+    gap: 2px;
+    margin-bottom: 14px;
+  }
+  .famstrip span {
+    flex-basis: 0;
+    min-width: 3px;
+  }
+  .lnk {
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .plus {
+    color: var(--ok);
+  }
+</style>

@@ -1,0 +1,181 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Materialmanager.Data;
+
+/// <summary>
+/// Hält alle Daten im Speicher und schreibt sie verzögert und atomar nach %APPDATA%\Materialmanager\daten.json.
+/// Jeder Zugriff läuft über <see cref="Read{T}"/> oder <see cref="Write{T}"/>.
+/// </summary>
+public sealed class Store : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    private readonly string _file = Path.Combine(AppPaths.Data, "daten.json");
+    private readonly object _gate = new();
+    private readonly object _fileGate = new();
+    private readonly System.Threading.Timer _timer;
+    private AppData _data;
+    private bool _dirty;
+
+    public event Action? Changed;
+
+    public Store()
+    {
+        _data = Load();
+        Migrate(_data);
+        _timer = new System.Threading.Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+        DailyBackup();
+    }
+
+    public string FilePath => _file;
+
+    /// <summary>Gesetzt, wenn daten.json beim Start nicht lesbar war; die App zeigt dann einen Hinweis.</summary>
+    public string? LoadProblem { get; private set; }
+
+    public T Read<T>(Func<AppData, T> f)
+    {
+        lock (_gate) return f(_data);
+    }
+
+    public T Write<T>(Func<AppData, T> f)
+    {
+        T r;
+        lock (_gate)
+        {
+            r = f(_data);
+            _dirty = true;
+        }
+        _timer.Change(400, Timeout.Infinite);
+        Changed?.Invoke();
+        return r;
+    }
+
+    public void Write(Action<AppData> f) => Write(d => { f(d); return 0; });
+
+    /// <summary>Tiefe Kopie, damit die Oberfläche nie mit den Live-Objekten arbeitet.</summary>
+    public T Snapshot<T>(Func<AppData, T> f)
+    {
+        lock (_gate)
+        {
+            var obj = f(_data);
+            var s = JsonSerializer.Serialize(obj, Json);
+            return JsonSerializer.Deserialize<T>(s, Json)!;
+        }
+    }
+
+    public void Replace(AppData data)
+    {
+        Migrate(data);
+        lock (_gate) { _data = data; _dirty = true; }
+        Flush();
+        Changed?.Invoke();
+    }
+
+    public string ExportJson()
+    {
+        lock (_gate) return JsonSerializer.Serialize(_data, Json);
+    }
+
+    /// <summary>Schreibt ungespeicherte Änderungen. Gibt false zurück, wenn das Schreiben scheiterte.</summary>
+    public bool Flush()
+    {
+        lock (_fileGate)
+        {
+            string json;
+            lock (_gate)
+            {
+                if (!_dirty) return true;
+                json = JsonSerializer.Serialize(_data, Json);
+                _dirty = false;
+            }
+            try
+            {
+                var tmp = _file + ".tmp";
+                File.WriteAllText(tmp, json);
+                if (File.Exists(_file)) File.Replace(tmp, _file, null);
+                else File.Move(tmp, _file);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // z. B. hält ein Sicherungsprogramm die Datei gerade offen: später erneut versuchen
+                Log.Error("Store", ex);
+                lock (_gate) _dirty = true;
+                try { _timer.Change(3000, Timeout.Infinite); } catch (ObjectDisposedException) { }
+                return false;
+            }
+        }
+    }
+
+    private AppData Load()
+    {
+        try
+        {
+            if (File.Exists(_file))
+                return JsonSerializer.Deserialize<AppData>(File.ReadAllText(_file), Json) ?? new AppData();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Store.Load", ex);
+            // Defekte Datei nicht überschreiben, sondern beiseitelegen.
+            var aside = _file + $".defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Copy(_file, aside, true); } catch { }
+            LoadProblem = "Die gespeicherten Daten ließen sich nicht lesen, deshalb startet der Materialmanager mit leerem Bestand.\n\n" +
+                          $"Die alte Datei liegt unverändert als\n{aside}\n\n" +
+                          $"Tägliche Sicherungen findest du in\n{AppPaths.Backups}\n\nEine davon lässt sich unter Einstellungen → Daten → Sicherung einspielen.";
+        }
+        return new AppData();
+    }
+
+    private static void Migrate(AppData d)
+    {
+        d.Settings ??= new Settings();
+        d.Settings.BrandSpoolWeights = new Dictionary<string, double>(d.Settings.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
+        if (d.Settings.Libraries.Count == 0)
+        {
+            var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var root = Path.Combine(docs, "3D-Druck");
+            d.Settings.Libraries.Add(new LibraryFolder { Name = "3D-Druck", Path = root });
+        }
+        var first = d.Settings.Libraries[0].Path;
+        if (string.IsNullOrWhiteSpace(d.Settings.QueueFolder)) d.Settings.QueueFolder = Path.Combine(first, "Warteschlange");
+        if (string.IsNullOrWhiteSpace(d.Settings.ArchiveFolder)) d.Settings.ArchiveFolder = Path.Combine(first, "Archiv");
+        foreach (var s in d.Spools)
+        {
+            s.Colors ??= ["#FFFFFF"];
+            if (s.Colors.Count == 0) s.Colors.Add("#FFFFFF");
+            s.Tags ??= [];
+            if (s.Number <= 0) s.Number = d.NextSpoolNumber++;
+        }
+        if (d.Spools.Count > 0) d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, d.Spools.Max(s => s.Number) + 1);
+    }
+
+    private void DailyBackup()
+    {
+        try
+        {
+            if (!File.Exists(_file)) return;
+            var target = Path.Combine(AppPaths.Backups, $"daten-{DateTime.Now:yyyy-MM-dd}.json");
+            if (!File.Exists(target)) File.Copy(_file, target);
+            foreach (var old in new DirectoryInfo(AppPaths.Backups).GetFiles("daten-*.json")
+                         .OrderByDescending(f => f.Name).Skip(14))
+                old.Delete();
+        }
+        catch (Exception ex) { Log.Error("Backup", ex); }
+    }
+
+    public void Dispose()
+    {
+        _timer.Dispose();
+        for (int i = 0; i < 3 && !Flush(); i++) Thread.Sleep(400);
+    }
+}

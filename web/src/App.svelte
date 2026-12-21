@@ -1,0 +1,491 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { call, callWithFiles } from './lib/api'
+  import { app, type Page } from './lib/state.svelte'
+  import Icon from './lib/components/Icon.svelte'
+  import Overlays from './lib/components/Overlays.svelte'
+  import SpoolGraphic from './lib/components/SpoolGraphic.svelte'
+  import Home from './pages/Home.svelte'
+  import Spools from './pages/Spools.svelte'
+  import Files from './pages/Files.svelte'
+  import Queue from './pages/Queue.svelte'
+  import Printers from './pages/Printers.svelte'
+  import History from './pages/History.svelte'
+  import SettingsPage from './pages/Settings.svelte'
+  import SpoolEditor from './dialogs/SpoolEditor.svelte'
+  import SpoolDrawer from './dialogs/SpoolDrawer.svelte'
+  import PrintDialog from './dialogs/PrintDialog.svelte'
+  import BookDialog from './dialogs/BookDialog.svelte'
+  import WeighDialog from './dialogs/WeighDialog.svelte'
+  import DryDialog from './dialogs/DryDialog.svelte'
+  import LabelPrint from './dialogs/LabelPrint.svelte'
+  import { stageLabel } from './lib/util'
+
+  let failed = $state('')
+
+  onMount(() => {
+    app.init().catch((e) => (failed = e?.message ?? String(e)))
+  })
+
+  // Darstellung anwenden und die Titelleiste von Windows angleichen
+  $effect(() => {
+    const s = app.data.settings
+    const root = document.documentElement
+    const dark = s.theme === 'dark' || (s.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    root.dataset.theme = dark ? 'dark' : 'light'
+    root.dataset.density = s.density
+    root.style.setProperty('--accent', s.accent || '#F2A33A')
+    requestAnimationFrame(() => {
+      const cs = getComputedStyle(root)
+      call('window.theme', { dark, bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--text').trim() }).catch(() => {})
+    })
+  })
+
+  const nav: { id: Page; label: string; icon: string }[] = [
+    { id: 'home', label: 'Übersicht', icon: 'home' },
+    { id: 'spools', label: 'Spulen', icon: 'spool' },
+    { id: 'files', label: 'Dateien', icon: 'folder' },
+    { id: 'queue', label: 'Warteschlange', icon: 'queue' },
+    { id: 'printers', label: 'Drucker', icon: 'printer' },
+    { id: 'history', label: 'Verlauf', icon: 'history' },
+  ]
+
+  const queueCount = $derived(app.roots.find((r) => r.kind === 'queue')?.count ?? 0)
+
+  function count(id: Page): number | null {
+    if (id === 'spools') return app.activeSpools.length || null
+    if (id === 'queue') return queueCount || null
+    if (id === 'history') return app.pendingReviews.length || null
+    return null
+  }
+
+  const collapsed = $derived(app.data.settings.sidebarCollapsed)
+  const toggleSidebar = () => app.saveSettings({ sidebarCollapsed: !collapsed })
+
+  // Barcodescanner: tippt den QR-Inhalt eines Etiketts („MM#12 …“) sehr schnell und schließt mit Enter ab.
+  // Ein Scanner mit US-Tastenbelegung liefert auf deutschem Windows statt „#“ oft „§“ oder „'“.
+  let scanBuf = ''
+  let scanStart = 0
+  let scanLast = 0
+  function scanner(e: KeyboardEvent) {
+    if (!app.data.settings.scannerInput) return false
+    const t = e.target as HTMLElement | null
+    if (t && (t.closest('input, textarea, select, [contenteditable]'))) return false
+    const now = performance.now()
+    if (now - scanLast > 80) {
+      scanBuf = ''
+      scanStart = now
+    }
+    scanLast = now
+    if (e.key === 'Enter') {
+      const m = /^\s*MM\W?(\d{1,6})\b/i.exec(scanBuf)
+      const fast = scanBuf.length >= 4 && (now - scanStart) / scanBuf.length < 40
+      scanBuf = ''
+      if (!m || !fast) return false
+      const s = app.data.spools.find((x) => x.number === Number(m[1]))
+      if (s) app.openSpool(s.id)
+      else app.toast(`Spule #${m[1]} gibt es nicht (mehr)`, 'warn')
+      e.preventDefault()
+      return true
+    }
+    if (e.key.length === 1 && !e.ctrlKey && !e.altKey) scanBuf += e.key
+    return false
+  }
+
+  // Tastenkürzel Strg+1..7, Strg+B klappt die Seitenleiste
+  function keys(e: KeyboardEvent) {
+    if (scanner(e)) return
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+      toggleSidebar()
+      e.preventDefault()
+      return
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+      const pages: Page[] = ['home', 'spools', 'files', 'queue', 'printers', 'history', 'settings']
+      app.go(pages[Number(e.key) - 1])
+      e.preventDefault()
+    }
+  }
+
+  // Dateien aus dem Explorer, die irgendwo außerhalb einer Ablagefläche landen, nicht im Fenster öffnen
+  function blockDrop(e: DragEvent) {
+    e.preventDefault()
+  }
+
+  let dropActive = $state(false)
+  let dragDepth = 0
+  function dragEnter(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    dragDepth++
+    dropActive = true
+  }
+  function dragLeave() {
+    dragDepth = Math.max(0, dragDepth - 1)
+    if (dragDepth === 0) dropActive = false
+  }
+  async function dropAnywhere(e: DragEvent) {
+    e.preventDefault()
+    dragDepth = 0
+    dropActive = false
+    if (e.defaultPrevented && (e as any)._handled) return
+    const files = Array.from(e.dataTransfer?.files ?? [])
+    if (!files.length || (e as any)._handled) return
+    // Standard: in die Warteschlange legen
+    try {
+      const r = await callWithFiles<string[]>('files.import', { queue: true }, files)
+      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} in die Warteschlange gelegt`, 'ok')
+    } catch (err) {
+      app.error(err)
+    }
+  }
+</script>
+
+<svelte:window onkeydown={keys} ondragover={blockDrop} ondragenter={dragEnter} ondragleave={dragLeave} ondrop={dropAnywhere} />
+
+{#if failed}
+  <div class="boot empty">
+    <Icon name="alert" size={30} />
+    <h3>Die Daten konnten nicht geladen werden</h3>
+    <p>{failed}</p>
+  </div>
+{:else if !app.ready}
+  <div class="boot">
+    <div class="spin"><SpoolGraphic colors={['#F2A33A']} pct={0.7} size={64} /></div>
+  </div>
+{:else}
+  <div class="shell" class:folded={collapsed}>
+    <nav class="side">
+      <div class="brand">
+        <SpoolGraphic colors={[app.data.settings.accent]} pct={0.75} size={30} />
+        {#if !collapsed}
+          <div class="grow">
+            <strong>Materialmanager</strong>
+            <span class="faint small">lokal, ohne Konto</span>
+          </div>
+        {/if}
+      </div>
+
+      <div class="links">
+        {#each nav as n}
+          {@const c = count(n.id)}
+          <button class="link" class:on={app.page === n.id} onclick={() => app.go(n.id)} title={collapsed ? `${n.label} (Strg+${nav.indexOf(n) + 1})` : undefined}>
+            <Icon name={n.icon} size={19} />
+            {#if !collapsed}<span class="grow">{n.label}</span>{/if}
+            {#if c}<span class="count" class:attn={n.id === 'history'} class:pip={collapsed}>{c}</span>{/if}
+          </button>
+        {/each}
+      </div>
+
+      <div class="printers">
+        {#each app.printerList as p (p.id)}
+          {@const busy = p.link === 'online' && (p.stage === 'RUNNING' || p.stage === 'PAUSE')}
+          {@const line = p.link !== 'online' ? (p.link === 'connecting' ? 'Verbinde …' : p.link === 'error' ? 'Keine Verbindung' : 'Nicht verbunden') : busy ? `${stageLabel(p.stage)}, ${p.percent} %` : stageLabel(p.stage)}
+          {#if collapsed}
+            <button class="mini-ring" title="{p.name}: {line}" onclick={() => { app.printerTab = p.id; app.go('printers') }}>
+              <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3" />
+                {#if busy}<circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"
+                    stroke-dasharray="{(p.percent / 100) * 94.2} 94.2" transform="rotate(-90 18 18)" />{/if}
+              </svg>
+              <span class="dot {p.link}" class:busy={p.stage === 'RUNNING'}></span>
+            </button>
+          {:else}
+            <button class="mini" onclick={() => { app.printerTab = p.id; app.go('printers') }}>
+              <span class="dot {p.link}" class:busy={p.stage === 'RUNNING'}></span>
+              <span class="grow ellipsis">
+                <strong class="ellipsis">{p.name}</strong>
+                <span class="faint small ellipsis">{line}</span>
+              </span>
+            </button>
+            {#if busy}
+              <div class="bar mini-bar"><i style:width="{p.percent}%"></i></div>
+            {/if}
+          {/if}
+        {/each}
+      </div>
+
+      <button class="link" class:on={app.page === 'settings'} onclick={() => app.go('settings')} title={collapsed ? 'Einstellungen (Strg+7)' : undefined}>
+        <Icon name="settings" size={19} />
+        {#if !collapsed}<span class="grow">Einstellungen</span>{/if}
+        {#if app.update && (app.update.state === 'available' || app.update.state === 'ready')}<span class="upd-dot" title="Update {app.update.latest}"></span>{/if}
+      </button>
+      <button class="link fold" onclick={toggleSidebar} title={collapsed ? 'Seitenleiste ausklappen (Strg+B)' : 'Seitenleiste einklappen (Strg+B)'}>
+        <Icon name="sidebar" size={19} />
+        {#if !collapsed}<span class="grow">Einklappen</span>{/if}
+      </button>
+    </nav>
+
+    <main class="main">
+      {#if app.page === 'home'}<Home />
+      {:else if app.page === 'spools'}<Spools />
+      {:else if app.page === 'files'}<Files />
+      {:else if app.page === 'queue'}<Queue />
+      {:else if app.page === 'printers'}<Printers />
+      {:else if app.page === 'history'}<History />
+      {:else if app.page === 'settings'}<SettingsPage />
+      {/if}
+
+      {#if app.spoolDrawer}<SpoolDrawer id={app.spoolDrawer} />{/if}
+    </main>
+  </div>
+
+  {#if dropActive && app.page !== 'files' && app.page !== 'queue'}
+    <div class="dropzone">
+      <Icon name="inbox" size={34} />
+      <strong>Loslassen, um die Dateien in die Warteschlange zu legen</strong>
+    </div>
+  {/if}
+
+  {#if app.spoolEditor}<SpoolEditor />{/if}
+  {#if app.printDialog}<PrintDialog />{/if}
+  {#if app.bookDialog}<BookDialog />{/if}
+  {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}
+  {#if app.dryDialog}<DryDialog id={app.dryDialog} />{/if}
+  {#if app.labelSpools}<LabelPrint ids={app.labelSpools} />{/if}
+{/if}
+
+<Overlays />
+
+<style>
+  .boot {
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+  .spin {
+    animation: spin 1.4s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .shell {
+    --side-w: var(--sidebar);
+    display: grid;
+    grid-template-columns: var(--side-w) 1fr;
+    height: 100%;
+    transition: grid-template-columns 0.18s ease;
+  }
+  .shell.folded {
+    --side-w: 68px;
+  }
+  .folded .side {
+    padding-inline: 10px;
+    align-items: stretch;
+  }
+  .folded .brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .folded .link {
+    justify-content: center;
+    padding: 0;
+  }
+  .folded .link.on::before {
+    left: -10px;
+  }
+  .count.pip {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    font-size: 10px;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    text-align: center;
+    border-radius: 99px;
+    padding: 0 4px;
+    background: var(--raised);
+    color: var(--text-2);
+  }
+  .count.pip.attn {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .fold {
+    color: var(--muted);
+  }
+  .upd-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    flex: none;
+  }
+  .folded .upd-dot {
+    position: absolute;
+    top: 7px;
+    right: 12px;
+  }
+  .mini-ring {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+  }
+  .mini-ring:hover {
+    background: var(--hover);
+  }
+  .mini-ring .dot {
+    position: absolute;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 12px 12px;
+    background: var(--bg-2);
+    border-right: 1px solid var(--line);
+    min-height: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 6px 8px 18px;
+  }
+  .brand div {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+  }
+  .brand strong {
+    font-family: var(--font-display);
+    font-size: 16px;
+    font-weight: 680;
+    letter-spacing: -0.01em;
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: calc(38px * var(--sp) + 2px);
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font-weight: 560;
+    cursor: pointer;
+    text-align: left;
+    position: relative;
+  }
+  .link:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .link.on {
+    background: var(--raised);
+    color: var(--text);
+  }
+  .link.on::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  .link.on :global(.icon) {
+    color: var(--accent);
+  }
+  .count {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .count.attn {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-radius: 99px;
+    padding: 0 7px;
+    font-weight: 700;
+  }
+  .printers {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 8px;
+  }
+  .mini {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--panel);
+    cursor: pointer;
+    text-align: left;
+  }
+  .mini:hover {
+    border-color: var(--line-2);
+  }
+  .mini > span {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .mini-bar {
+    height: 3px;
+    margin: -2px 6px 2px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--faint);
+    flex: none;
+  }
+  .dot.online {
+    background: var(--ok);
+  }
+  .dot.online.busy {
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .dot.connecting {
+    background: var(--warn);
+  }
+  .dot.error {
+    background: var(--bad);
+  }
+  .main {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .dropzone {
+    position: fixed;
+    inset: 12px 12px 12px calc(var(--side-w, var(--sidebar)) + 12px);
+    z-index: 90;
+    border: 2px dashed var(--accent);
+    border-radius: var(--r-lg);
+    background: color-mix(in oklab, var(--bg) 82%, transparent);
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    pointer-events: none;
+    color: var(--accent);
+  }
+  .dropzone strong {
+    color: var(--text);
+    font-size: 16px;
+  }
+</style>

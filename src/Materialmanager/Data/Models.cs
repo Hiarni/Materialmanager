@@ -1,0 +1,248 @@
+namespace Materialmanager.Data;
+
+public static class Now
+{
+    public static string Iso() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+    public static string Id() => Guid.NewGuid().ToString("N")[..12];
+}
+
+public sealed class Spool
+{
+    public string Id { get; set; } = Now.Id();
+    public int Number { get; set; }
+    public string Brand { get; set; } = "";
+    public string Material { get; set; } = "PLA";
+    public string Variant { get; set; } = "";
+    public string ColorName { get; set; } = "";
+    public List<string> Colors { get; set; } = ["#FFFFFF"];
+    public double Diameter { get; set; } = 1.75;
+    public double NetWeight { get; set; } = 1000;
+    public double SpoolWeight { get; set; } = 250;
+    public double Remaining { get; set; } = 1000;
+    public double? Price { get; set; }
+    public string? PurchaseDate { get; set; }
+    public string Shop { get; set; } = "";
+    public string ShopUrl { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string Lot { get; set; } = "";
+    public int? NozzleMin { get; set; }
+    public int? NozzleMax { get; set; }
+    public int? BedTemp { get; set; }
+    public double? Density { get; set; }
+    public string Notes { get; set; } = "";
+    /// <summary>active | empty | archived</summary>
+    public string Status { get; set; } = "active";
+    public bool Favorite { get; set; }
+    public string? RfidUuid { get; set; }
+    public string? TrayInfoIdx { get; set; }
+    public string? OpenedAt { get; set; }
+    public string? DriedAt { get; set; }
+    public List<string> Tags { get; set; } = [];
+    public string CreatedAt { get; set; } = Now.Iso();
+    public string UpdatedAt { get; set; } = Now.Iso();
+    public string? LastUsedAt { get; set; }
+    /// <summary>Eigene Warngrenze in Gramm; null = die allgemeine aus den Einstellungen.</summary>
+    public double? LowStock { get; set; }
+    public List<DryEntry> Dryings { get; set; } = [];
+    /// <summary>Was mit der Spule passiert ist (Ort, Zustand, angelegt). Verbrauch steht in Usage.</summary>
+    public List<SpoolEvent> Log { get; set; } = [];
+}
+
+public sealed class DryEntry
+{
+    public string At { get; set; } = Now.Iso();
+    public int? Temp { get; set; }
+    public double? Hours { get; set; }
+    public string Note { get; set; } = "";
+}
+
+public sealed class SpoolEvent
+{
+    public string At { get; set; } = Now.Iso();
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Wiederkehrende Pflege am Drucker, fällig nach Druckstunden oder Tagen.</summary>
+public sealed class MaintTask
+{
+    public string Id { get; set; } = Now.Id();
+    public string PrinterId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public double? EveryHours { get; set; }
+    public int? EveryDays { get; set; }
+    public string DoneAt { get; set; } = Now.Iso();
+    /// <summary>Druckstunden des Druckers beim letzten Erledigen.</summary>
+    public double DoneHours { get; set; }
+    public bool Notified { get; set; }
+}
+
+public sealed class UsageEntry
+{
+    public string Id { get; set; } = Now.Id();
+    public string SpoolId { get; set; } = "";
+    public string At { get; set; } = Now.Iso();
+    /// <summary>Verbrauch in Gramm (positiv = verbraucht, negativ = Korrektur nach oben).</summary>
+    public double Grams { get; set; }
+    /// <summary>print | manual | weigh | rfid</summary>
+    public string Kind { get; set; } = "manual";
+    public string? JobId { get; set; }
+    public string Note { get; set; } = "";
+}
+
+public sealed class JobFilament
+{
+    public int Index { get; set; }
+    public string Type { get; set; } = "";
+    public string Color { get; set; } = "";
+    public double Grams { get; set; }
+    public string? SpoolId { get; set; }
+    public string? Slot { get; set; }
+}
+
+public sealed class PrintJob
+{
+    public string Id { get; set; } = Now.Id();
+    public string Name { get; set; } = "";
+    public string? FilePath { get; set; }
+    public string? PrinterId { get; set; }
+    public string StartedAt { get; set; } = Now.Iso();
+    public string? EndedAt { get; set; }
+    public int? DurationSec { get; set; }
+    /// <summary>running | finished | failed | cancelled</summary>
+    public string Result { get; set; } = "running";
+    public int Plate { get; set; } = 1;
+    public string? Thumb { get; set; }
+    public List<JobFilament> Filaments { get; set; } = [];
+    /// <summary>Verbrauch auf die Spulen gebucht.</summary>
+    public bool Booked { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>good | bad | null (nicht bewertet)</summary>
+    public string? Rating { get; set; }
+}
+
+public sealed class PrinterConfig
+{
+    public string Id { get; set; } = Now.Id();
+    public string Name { get; set; } = "Mein Drucker";
+    public string Model { get; set; } = "H3C";
+    public string Host { get; set; } = "";
+    public string Serial { get; set; } = "";
+    public string AccessCode { get; set; } = "";
+    /// <summary>auto | rtsp | jpeg | off</summary>
+    public string Camera { get; set; } = "auto";
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class SlotLink
+{
+    public string PrinterId { get; set; } = "";
+    public string Slot { get; set; } = "";   // "ams:0:1" oder "ext:254"
+    public string SpoolId { get; set; } = "";
+    /// <summary>Typ und Farbe des Fachs beim Verknüpfen; ändert sich das, wurde die Spule getauscht.</summary>
+    public string Fingerprint { get; set; } = "";
+}
+
+public sealed class LibraryFolder
+{
+    public string Id { get; set; } = Now.Id();
+    public string Name { get; set; } = "";
+    public string Path { get; set; } = "";
+}
+
+public sealed class FileNote
+{
+    public string Path { get; set; } = "";
+    public List<string> Tags { get; set; } = [];
+    public string Note { get; set; } = "";
+    public bool Favorite { get; set; }
+    public int Printed { get; set; }
+    public string? LastPrinted { get; set; }
+}
+
+public sealed class Settings
+{
+    /// <summary>dark | light | system</summary>
+    public string Theme { get; set; } = "dark";
+    public string Accent { get; set; } = "#F2A33A";
+    public string Density { get; set; } = "comfortable";
+    public string Currency { get; set; } = "EUR";
+    public double LowStockGrams { get; set; } = 200;
+    public double DefaultNetWeight { get; set; } = 1000;
+    public double DefaultSpoolWeight { get; set; } = 250;
+    public Dictionary<string, double> BrandSpoolWeights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> Locations { get; set; } = ["Regal", "Trockenbox", "AMS"];
+    public List<LibraryFolder> Libraries { get; set; } = [];
+    public string QueueFolder { get; set; } = "";
+    public string ArchiveFolder { get; set; } = "";
+    public bool ArchiveByMonth { get; set; } = true;
+    /// <summary>move | copy</summary>
+    public string QueueMode { get; set; } = "move";
+    public List<string> QueueOrder { get; set; } = [];
+    /// <summary>ask | auto | off</summary>
+    public string UsageBooking { get; set; } = "ask";
+    public bool UseRfidRemain { get; set; } = true;
+    public bool AutoCreateRfidSpools { get; set; } = false;
+    public bool ArchiveAfterPrint { get; set; } = false;
+    public bool ConfirmDelete { get; set; } = true;
+    public string SlicerPath { get; set; } = "";
+    public string FfmpegPath { get; set; } = "";
+    public string FileView { get; set; } = "grid";
+    public string SpoolView { get; set; } = "shelf";
+    public int ThumbSize { get; set; } = 180;
+    public bool PrintBedLeveling { get; set; } = true;
+    public bool PrintFlowCali { get; set; } = true;
+    public bool PrintVibrationCali { get; set; } = true;
+    public bool PrintTimelapse { get; set; } = false;
+    public int[]? WindowBounds { get; set; }
+    public bool WindowMaximized { get; set; }
+    public bool Onboarded { get; set; }
+
+    // Fenster, Start und Infobereich
+    public bool SidebarCollapsed { get; set; }
+    public bool TrayIcon { get; set; } = true;
+    public bool MinimizeToTray { get; set; }
+    public bool CloseToTray { get; set; }
+    public bool Autostart { get; set; }
+    public bool StartMinimized { get; set; } = true;
+
+    // Hinweise von Windows (über das Symbol im Infobereich)
+    public bool NotifyPrintDone { get; set; } = true;
+    public bool NotifyPrintError { get; set; } = true;
+    public bool NotifyLowStock { get; set; } = true;
+    public bool NotifyUpdate { get; set; } = true;
+
+    public bool NotifyMaintenance { get; set; } = true;
+    public bool QuietHours { get; set; }
+    public string QuietFrom { get; set; } = "22:00";
+    public string QuietTo { get; set; } = "07:00";
+
+    // Trocknen: nach so vielen Tagen offen oder seit dem letzten Trocknen wird Trocknen empfohlen
+    public bool DryReminder { get; set; } = true;
+    public int DryDaysLow { get; set; } = 90;
+    public int DryDaysMid { get; set; } = 30;
+    public int DryDaysHigh { get; set; } = 7;
+
+    // Strom: 0 = nicht rechnen
+    public double EnergyPrice { get; set; }
+    public double PrintWatts { get; set; } = 150;
+
+    public bool ScannerInput { get; set; } = true;
+
+    /// <summary>auto | notify | off</summary>
+    public string UpdateMode { get; set; } = "notify";
+    public DateTime? UpdateCheckedAt { get; set; }
+}
+
+public sealed class AppData
+{
+    public int Version { get; set; } = 1;
+    public Settings Settings { get; set; } = new();
+    public List<Spool> Spools { get; set; } = [];
+    public List<UsageEntry> Usage { get; set; } = [];
+    public List<PrintJob> Jobs { get; set; } = [];
+    public List<PrinterConfig> Printers { get; set; } = [];
+    public List<SlotLink> SlotLinks { get; set; } = [];
+    public List<FileNote> FileNotes { get; set; } = [];
+    public List<MaintTask> Maintenance { get; set; } = [];
+    public int NextSpoolNumber { get; set; } = 1;
+}

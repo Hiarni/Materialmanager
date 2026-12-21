@@ -1,0 +1,352 @@
+// Attrappe für die Entwicklung im Browser (ohne WebView2). Liefert Beispieldaten,
+// damit sich die Oberfläche ohne Windows-App und ohne Drucker ansehen lässt.
+import type { AppInfo, AppState, FileEntry, Listing, ModelInfo, PrinterStatus, PrintJob, RootInfo, Spool, TrayState, UpdateInfo, UsageEntry } from './types'
+
+type Dispatch = (ev: string, data: any) => void
+
+const DAY = 86400000
+const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
+let idc = 1
+const id = () => 'm' + (idc++).toString(16).padStart(6, '0')
+
+function modelSvg(color: string, shape: number): string {
+  const c = color
+  const shapes = [
+    // Vase
+    `<path d="M70 40 Q60 90 78 130 L122 130 Q140 90 130 40 Z" fill="${c}"/><ellipse cx="100" cy="40" rx="30" ry="8" fill="${c}" opacity=".7"/><path d="M84 52 Q76 90 88 122" stroke="#fff" stroke-opacity=".25" stroke-width="5" fill="none"/>`,
+    // Box mit Deckel
+    `<path d="M50 70 L100 48 L150 70 L150 120 L100 142 L50 120 Z" fill="${c}"/><path d="M50 70 L100 92 L150 70 L100 48 Z" fill="#fff" fill-opacity=".25"/><path d="M100 92 L100 142" stroke="#000" stroke-opacity=".2" stroke-width="2"/>`,
+    // Zahnrad
+    `<g transform="translate(100 92)"><circle r="40" fill="${c}"/>${Array.from({ length: 10 }, (_, i) => `<rect x="-7" y="-52" width="14" height="16" rx="2" fill="${c}" transform="rotate(${i * 36})"/>`).join('')}<circle r="14" fill="#1b2029"/></g>`,
+    // Figur
+    `<circle cx="100" cy="52" r="20" fill="${c}"/><path d="M72 140 Q70 90 100 78 Q130 90 128 140 Z" fill="${c}"/><circle cx="93" cy="48" r="3" fill="#000" opacity=".5"/><circle cx="107" cy="48" r="3" fill="#000" opacity=".5"/>`,
+    // Halterung
+    `<path d="M45 120 L155 120 L155 132 L45 132 Z" fill="${c}"/><path d="M60 120 L60 60 Q60 48 72 48 L84 48 L84 120 Z" fill="${c}" opacity=".85"/><path d="M116 120 L116 80 L140 80 L140 120 Z" fill="${c}" opacity=".7"/>`,
+    // Gewindeteil
+    `<rect x="78" y="40" width="44" height="100" rx="6" fill="${c}"/>${Array.from({ length: 8 }, (_, i) => `<path d="M78 ${50 + i * 11} L122 ${56 + i * 11}" stroke="#000" stroke-opacity=".22" stroke-width="3"/>`).join('')}<rect x="62" y="30" width="76" height="16" rx="4" fill="${c}"/>`,
+  ]
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 170"><defs><radialGradient id="g" cx=".5" cy=".9" r=".6"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs><ellipse cx="100" cy="146" rx="70" ry="12" fill="url(#g)"/>${shapes[shape % shapes.length]}</svg>`
+  return 'data:image/svg+xml,' + encodeURIComponent(svg) + '#'
+}
+
+// ---------------------------------------------------------------- Spulen
+
+const SPOOLS: [string, string, string, string, string[], number, number, string][] = [
+  // Marke, Material, Variante, Farbname, Farben, Netto, Rest, Ort
+  ['Bambu Lab', 'PLA', 'Basic', 'Schwarz', ['#161616'], 1000, 640, 'AMS'],
+  ['Bambu Lab', 'PLA', 'Basic', 'Jade-Weiß', ['#F2F1EC'], 1000, 820, 'AMS'],
+  ['Bambu Lab', 'PLA', 'Matte', 'Ziegelrot', ['#B5452F'], 1000, 155, 'AMS'],
+  ['Bambu Lab', 'PLA', 'Matte', 'Ozeanblau', ['#1F4E8C'], 1000, 905, 'AMS'],
+  ['Bambu Lab', 'PETG', 'HF', 'Orange', ['#F47A20'], 1000, 470, 'AMS'],
+  ['Bambu Lab', 'PLA', 'Silk+', 'Gold', ['#D8A94A'], 1000, 310, 'AMS'],
+  ['Bambu Lab', 'PLA', 'Basic Gradient', 'Arktis', ['#7FD3E6', '#3A6FD8', '#9B6AD9'], 1000, 720, 'AMS'],
+  ['Bambu Lab', 'PETG-CF', '', 'Schwarz', ['#202224'], 1000, 980, 'AMS'],
+  ['Bambu Lab', 'TPU', '95A HF', 'Grau', ['#8E9089'], 1000, 610, 'AMS'],
+  ['Sunlu', 'PLA', 'Meta', 'Mintgrün', ['#91E3B5'], 1000, 1000, 'Trockenbox 1'],
+  ['Sunlu', 'PETG', '', 'Transparent', ['#E8EEF2'], 1000, 85, 'Trockenbox 1'],
+  ['Polymaker', 'PLA', 'PolyTerra', 'Sand', ['#D4B98C'], 1000, 540, 'Regal oben'],
+  ['Polymaker', 'ASA', '', 'Weiß', ['#F4F4F2'], 1000, 760, 'Trockenbox 2'],
+  ['eSun', 'PLA+', '', 'Hellgrau', ['#C8C8C8'], 1000, 120, 'Regal oben'],
+  ['eSun', 'PLA+', '', 'Feuerrot', ['#D3261C'], 1000, 930, 'Regal oben'],
+  ['Elegoo', 'PLA', '', 'Violett', ['#5E43B7'], 1000, 430, 'Regal unten'],
+  ['Prusament', 'PETG', '', 'Jet Black', ['#121212'], 1000, 255, 'Regal unten'],
+  ['Prusament', 'PLA', 'Blend', 'Lipstick Red', ['#C21E3A'], 1000, 690, 'Regal unten'],
+  ['Geeetech', 'PLA', 'Silk', 'Kupfer-Bronze', ['#B87333', '#847D48'], 1000, 40, 'Regal unten'],
+  ['Extrudr', 'PETG', '', 'Petrol', ['#1F6F78'], 1100, 880, 'Trockenbox 2'],
+  ['Bambu Lab', 'PLA', 'Basic', 'Pink', ['#F55A74'], 1000, 1000, 'Regal oben'],
+  ['Bambu Lab', 'PA6-CF', '', 'Schwarz', ['#1A1A1A'], 500, 0, 'Archiv'],
+]
+
+function makeSpools(): Spool[] {
+  return SPOOLS.map(([brand, material, variant, colorName, colors, net, rem, loc], i) => ({
+    id: 'sp' + i, number: i + 1, brand, material, variant, colorName, colors, diameter: 1.75, netWeight: net,
+    spoolWeight: brand === 'Bambu Lab' ? 250 : brand === 'Sunlu' ? 165 : 220, remaining: rem,
+    price: brand === 'Prusament' ? 29.99 : brand === 'Bambu Lab' ? (material.includes('CF') ? 34.99 : 19.99) : 17.49,
+    purchaseDate: iso((40 + i * 9) * DAY).slice(0, 10), shop: brand === 'Bambu Lab' ? 'Bambu Lab Store' : 'Amazon', shopUrl: '',
+    location: loc, lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null,
+    notes: i === 2 ? 'Für die Ziegelhäuser. Leicht spröde, trocknen!' : '', status: rem <= 0 ? 'archived' : 'active',
+    favorite: i === 0 || i === 6, rfidUuid: brand === 'Bambu Lab' ? 'RF' + i : null, trayInfoIdx: null,
+    openedAt: iso((30 + i) * DAY), driedAt: null, tags: [], createdAt: iso((40 + i * 9) * DAY), updatedAt: iso(i * DAY),
+    lastUsedAt: i < 9 ? iso(i * 0.7 * DAY) : null,
+  }))
+}
+
+// ---------------------------------------------------------------- Dateien
+
+const MODELS: [string, string, number, number, number][] = [
+  // Name, Ordner, Form, Gramm, Minuten
+  ['Spiralvase Welle.3mf', '3d Druck', 0, 64, 142],
+  ['Gridfinity Box 2x3.3mf', '3d Druck', 1, 38, 71],
+  ['Zahnrad Satz M2.3mf', 'CNC', 2, 22, 48],
+  ['Drache v2.3mf', '3d Druck', 3, 118, 395],
+  ['Wandhalter Akkuschrauber.3mf', '3d Druck', 4, 86, 210],
+  ['Spindel-Adapter ER11.3mf', 'CNC', 5, 31, 66],
+  ['Kabelclips 10er.3mf', '3d Druck', 4, 12, 25],
+  ['Fräsen-Absaugung Schuh.3mf', 'CNC', 1, 154, 460],
+  ['Topfuntersetzer Hexagon.stl', '3d Druck', 2, 0, 0],
+  ['Figur Ritter.3mf', '3d Druck', 3, 74, 260],
+]
+const QUEUE = ['Drache v2.3mf', 'Gridfinity Box 2x3.3mf', 'Fräsen-Absaugung Schuh.3mf', 'Kabelclips 10er.3mf']
+const LIB = 'C:\\Users\\Benutzer\\Documents\\3D-Druck'
+const QDIR = LIB + '\\Warteschlange'
+const ADIR = LIB + '\\Archiv'
+const COLORS = ['#F47A20', '#1F4E8C', '#D8A94A', '#B5452F', '#91E3B5', '#8E9089', '#F2F1EC', '#5E43B7', '#3A6FD8', '#C21E3A']
+
+function info(name: string, i: number): ModelInfo | null {
+  const m = MODELS.find((x) => x[0] === name)!
+  if (name.endsWith('.stl')) return null
+  const [, , , g, min] = m
+  const multi = i % 3 === 0
+  const fil = (multi ? [0, 1] : [0]).map((k) => ({
+    id: k + 1, type: k ? 'PLA' : i % 4 === 2 ? 'PETG' : 'PLA', color: COLORS[(i + k * 3) % COLORS.length],
+    grams: multi ? (k ? g * 0.3 : g * 0.7) : g, meters: g / 3, trayInfoIdx: null,
+  }))
+  return {
+    kind: '3mf', title: name.replace('.3mf', ''), designer: i % 2 ? 'Eigenes Modell' : 'MakerWorld', application: 'BambuStudio-02.04.00.70',
+    printerModel: 'Bambu Lab H3C', nozzle: '0.4', layerHeight: '0.2', sliced: true, printSec: min * 60, grams: g, hasThumb: true,
+    plates: [
+      { index: 1, name: null, thumb: true, sliced: true, printSec: min * 60, grams: g, objects: 1 + (i % 4), filaments: fil },
+      ...(i % 4 === 1 ? [{ index: 2, name: 'Deckel', thumb: true, sliced: true, printSec: 1800, grams: 9, objects: 1, filaments: fil.slice(0, 1) }] : []),
+    ],
+    filaments: fil, error: null,
+  }
+}
+
+function entry(name: string, dir: string, location: FileEntry['location']): FileEntry {
+  const i = MODELS.findIndex((x) => x[0] === name)
+  const ext = name.split('.').pop()!
+  return {
+    path: dir + '\\' + name, name, ext, kind: ext, isDir: false, size: 380000 + i * 91000,
+    modified: iso(i * 2.3 * DAY), count: null, thumb: modelSvg(COLORS[i % COLORS.length], MODELS[i][2]),
+    needsRender: false, location, info: info(name, i),
+    note: i === 3 ? { path: '', tags: ['Geschenk'], note: 'Für Leon, in Grün drucken', favorite: true, printed: 2, lastPrinted: iso(12 * DAY) } : null,
+  }
+}
+
+function folder(name: string, dir: string, count: number): FileEntry {
+  return { path: dir + '\\' + name, name, ext: '', kind: 'folder', isDir: true, size: 0, modified: iso(DAY), count, thumb: null, needsRender: false, location: 'library', info: null, note: null }
+}
+
+// ---------------------------------------------------------------- Drucker
+
+function trays(): TrayState[] {
+  const sp = makeSpools()
+  return Array.from({ length: 9 }, (_, t) => {
+    const s = sp[t]
+    const empty = t === 7 && false
+    return {
+      slot: `ams:0:${t}`, amsId: 0, trayId: t, empty, type: s.material, subBrand: s.variant, color: s.colors[0], colors: s.colors,
+      remain: Math.round((s.remaining / s.netWeight) * 100), uuid: s.rfidUuid, tagUid: null, infoIdx: null, nozzleMin: 190, nozzleMax: 230,
+      weight: 1000, diameter: 1.75, rfid: s.brand === 'Bambu Lab', active: t === 4, spoolId: s.id,
+    }
+  })
+}
+
+function printer(pct: number): PrinterStatus {
+  const t = trays()
+  return {
+    id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', link: 'online', linkError: null, lastSeen: new Date().toISOString(), stage: 'RUNNING',
+    percent: Math.round(pct), remainingMin: Math.max(1, Math.round(395 * (1 - pct / 100))), layer: Math.round(pct * 3.1), totalLayers: 310,
+    file: 'Drache v2', gcodeFile: 'Metadata/plate_1.gcode', nozzle: 219.6, nozzleTarget: 220, bed: 64.8, bedTarget: 65, chamber: 38,
+    nozzles: [{ id: 0, temp: 219.6, target: 220, diameter: '0.4' }], speedLevel: 2, light: true, partFan: 80, wifi: '-48dBm',
+    firmware: '01.00.02.00',
+    ams: [
+      { id: 0, name: 'AMS 3H', humidity: 18, humidityLevel: 4, temp: 27.5, dryRemainingMin: null, trays: t.slice(0, 9) },
+    ],
+    external: [{ ...t[0], slot: 'ext:254:0', amsId: 254, trayId: 0, empty: true, type: '', color: '#000000', colors: [], spoolId: null, active: false, rfid: false, remain: 0 }],
+    activeSlot: 'ams:0:4', hms: [], printError: 0, cameraKind: 'rtsp', cameraEnabled: true,
+  }
+}
+
+// ---------------------------------------------------------------- Aufträge und Verbrauch
+
+function history(spools: Spool[]): { jobs: PrintJob[]; usage: UsageEntry[] } {
+  const jobs: PrintJob[] = []
+  const usage: UsageEntry[] = []
+  for (let k = 0; k < 38; k++) {
+    const m = MODELS[(k * 7) % MODELS.length]
+    if (m[0].endsWith('.stl')) continue
+    const ago = k * 2.6 * DAY + (k % 3) * 3600000
+    const result: PrintJob['result'] = k % 11 === 5 ? 'failed' : k % 13 === 7 ? 'cancelled' : 'finished'
+    const s = spools[(k * 5) % 9]
+    const g = result === 'finished' ? m[3] : Math.round(m[3] * 0.4)
+    const j: PrintJob = {
+      id: id(), name: m[0].replace(/\.3mf$/, ''), filePath: ADIR + '\\' + m[0], printerId: 'pr1', startedAt: iso(ago + m[4] * 60000),
+      endedAt: iso(ago), durationSec: result === 'finished' ? m[4] * 60 : m[4] * 24, result, plate: 1,
+      thumb: modelSvg(s.colors[0], m[2]), filaments: [{ index: 1, type: s.material, color: s.colors[0], grams: g, spoolId: s.id, slot: 'ams:0:' + ((k * 5) % 9) }],
+      booked: k > 1, note: '',
+    }
+    jobs.push(j)
+    if (j.booked) usage.push({ id: id(), spoolId: s.id, at: j.endedAt!, grams: g, kind: 'print', jobId: j.id, note: j.name })
+  }
+  usage.push({ id: id(), spoolId: 'sp11', at: iso(5 * DAY), grams: 22, kind: 'weigh', jobId: null, note: 'Gewogen: 250 g brutto' })
+  usage.push({ id: id(), spoolId: 'sp13', at: iso(9 * DAY), grams: 40, kind: 'manual', jobId: null, note: 'Testwürfel und Kalibrierung' })
+  // laufender Druck
+  jobs.unshift({
+    id: id(), name: 'Drache v2', filePath: QDIR + '\\Drache v2.3mf', printerId: 'pr1', startedAt: iso(3.6 * 3600000), endedAt: null,
+    durationSec: null, result: 'running', plate: 1, thumb: modelSvg('#F47A20', 3),
+    filaments: [{ index: 1, type: 'PETG', color: '#F47A20', grams: 118, spoolId: 'sp4', slot: 'ams:0:4' }], booked: false, note: '',
+  })
+  return { jobs, usage }
+}
+
+// ---------------------------------------------------------------- Attrappe
+
+export function createMock(dispatch: Dispatch) {
+  const spools = makeSpools()
+  const { jobs, usage } = history(spools)
+  const state: AppState = {
+    settings: {
+      theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200, defaultNetWeight: 1000, defaultSpoolWeight: 250,
+      brandSpoolWeights: { 'Bambu Lab': 250, Sunlu: 165, Polymaker: 220, eSun: 224 }, locations: ['AMS', 'Trockenbox 1', 'Trockenbox 2', 'Regal oben', 'Regal unten', 'Archiv'],
+      libraries: [{ id: 'lib1', name: '3D-Druck', path: LIB }], queueFolder: QDIR, archiveFolder: ADIR, archiveByMonth: true, queueMode: 'move',
+      queueOrder: QUEUE.map((n) => QDIR + '\\' + n), usageBooking: 'ask', useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: true,
+      confirmDelete: true, slicerPath: '', ffmpegPath: '', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true,
+      printFlowCali: true, printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: true,
+      sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
+    },
+    spools, usage, jobs,
+    printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', camera: 'auto', enabled: true }],
+    slotLinks: Array.from({ length: 9 }, (_, t) => ({ printerId: 'pr1', slot: `ams:0:${t}`, spoolId: 'sp' + t, fingerprint: '' })),
+    maintenance: [
+      { id: 'mt1', printerId: 'pr1', name: 'Druckplatte reinigen', everyHours: 50, everyDays: null, doneAt: iso(DAY * 12), hoursSince: 54.5, daysSince: 12, ratio: 1.09, due: true },
+      { id: 'mt2', printerId: 'pr1', name: 'Düse prüfen und reinigen', everyHours: 200, everyDays: null, doneAt: iso(DAY * 30), hoursSince: 121, daysSince: 30, ratio: 0.605, due: false },
+      { id: 'mt3', printerId: 'pr1', name: 'Trockenmittel im AMS prüfen', everyHours: null, everyDays: 30, doneAt: iso(DAY * 9), hoursSince: 40, daysSince: 9, ratio: 0.3, due: false },
+    ],
+  }
+  // Ein paar Spulen sind schon länger offen, damit „Trocknen empfohlen“ sichtbar wird
+  for (const s of state.spools.slice(0, 4)) s.openedAt = iso(DAY * (40 + s.number * 3)).slice(0, 10)
+
+  let pct = 47
+  let upd: UpdateInfo = { current: '0.2.0', state: 'current', latest: null, news: [], signed: false, canInstall: false,
+    checkedAt: new Date(Date.now() - 3600_000).toISOString(), error: null, got: 0, total: 0, page: 'https://github.com/' }
+  setInterval(() => {
+    pct = Math.min(99, pct + 0.2)
+    dispatch('printer.status', printer(pct))
+  }, 2500)
+
+  const info: AppInfo = {
+    version: '0.2.0', dataFile: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager\\daten.json', dataFolder: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager',
+    backups: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager\\Sicherungen', slicer: 'C:\\Program Files\\Bambu Studio\\bambu-studio.exe', ffmpeg: null,
+    catalog: {
+      materials: [
+        ['PLA', 'PLA', 1.24, 190, 230, 35, 65, 'GFL99', 50, 8], ['PLA+', 'PLA', 1.24, 200, 230, 50, 65, 'GFL99', 50, 8],
+        ['PETG', 'PETG', 1.27, 230, 260, 70, 80, 'GFG99', 65, 8], ['PETG-CF', 'PETG', 1.3, 240, 270, 70, 80, 'GFG99', 65, 8],
+        ['ABS', 'ABS', 1.04, 240, 270, 90, 100, 'GFB99', 80, 8], ['ASA', 'ASA', 1.07, 240, 270, 90, 100, 'GFB98', 80, 8],
+        ['TPU', 'TPU', 1.21, 220, 240, 30, 35, 'GFU99', 70, 8], ['PA6-CF', 'PA', 1.12, 260, 290, 90, 100, 'GFN99', 80, 12],
+        ['PC', 'PC', 1.2, 260, 290, 100, 110, 'GFC99', 80, 8], ['PVA', 'PVA', 1.23, 210, 230, 45, 60, 'GFS99', 50, 8],
+      ].map(([name, family, density, nozzleMin, nozzleMax, bedMin, bedMax, genericIdx, dryTemp, dryHours]) => ({
+        name, family, density, nozzleMin, nozzleMax, bedMin, bedMax, genericIdx, dryTemp, dryHours, note: '',
+      })) as AppInfo['catalog']['materials'],
+    },
+  }
+
+  const roots = (): RootInfo[] => [
+    { id: 'lib1', name: '3D-Druck', path: LIB, kind: 'library', exists: true, count: MODELS.length },
+    { id: 'queue', name: 'Warteschlange', path: QDIR, kind: 'queue', exists: true, count: QUEUE.length },
+    { id: 'archive', name: 'Archiv', path: ADIR, kind: 'archive', exists: true, count: 14 },
+  ]
+
+  function list(path: string): Listing {
+    const p = path || LIB
+    const rel = p.slice(LIB.length).replace(/^\\/, '')
+    const crumbs = [{ name: '3D-Druck', path: LIB }, ...(rel ? rel.split('\\').map((n, i, a) => ({ name: n, path: LIB + '\\' + a.slice(0, i + 1).join('\\') })) : [])]
+    if (p === QDIR) return { path: p, folders: [], files: QUEUE.map((n) => entry(n, QDIR, 'queue')), crumbs, location: 'queue' }
+    if (p === ADIR) return { path: p, folders: [folder('2026-12', ADIR, 9), folder('2026-11', ADIR, 5)], files: [], crumbs, location: 'archive' }
+    if (p.startsWith(ADIR)) return { path: p, folders: [], files: MODELS.slice(0, 6).map((m) => entry(m[0], p, 'archive')), crumbs, location: 'archive' }
+    if (rel === '') {
+      return {
+        path: p, crumbs, location: 'library',
+        folders: [folder('3d Druck', LIB, 7), folder('CNC', LIB, 3), folder('Warteschlange', LIB, QUEUE.length), folder('Archiv', LIB, 14)],
+        files: [entry('Topfuntersetzer Hexagon.stl', LIB, 'library'), entry('Figur Ritter.3mf', LIB, 'library')],
+      }
+    }
+    return { path: p, crumbs, location: 'library', folders: [], files: MODELS.filter((m) => m[1] === rel).map((m) => entry(m[0], p, 'library')) }
+  }
+
+  const handlers: Record<string, (p: any) => any> = {
+    'state.get': () => structuredClone(state),
+    'app.info': () => info,
+    'printers.status': () => [printer(pct)],
+    'files.roots': roots,
+    'files.list': (p) => list(p.path),
+    'files.search': (p) => MODELS.filter((m) => m[0].toLowerCase().includes(String(p.query).toLowerCase())).map((m) => entry(m[0], LIB + '\\' + m[1], 'library')),
+    'files.details': (p) => {
+      const name = String(p.path).split('\\').pop()!
+      const e = entry(name, String(p.path).replace(/\\[^\\]+$/, ''), 'library')
+      return { entry: e, info: e.info, jobs: jobs.filter((j) => j.name === name.replace(/\.3mf$/, '')).slice(0, 5), plateUrl: e.thumb }
+    },
+    'queue.list': () => QUEUE.map((n) => entry(n, QDIR, 'queue')),
+    'printer.files': () => [
+      { path: '/cache', name: 'cache', isDir: true, size: 0, modified: null },
+      { path: '/timelapse', name: 'timelapse', isDir: true, size: 0, modified: null },
+      { path: '/Drache v2.3mf', name: 'Drache v2.3mf', isDir: false, size: 4200000, modified: iso(3600000 * 4) },
+      { path: '/Gridfinity Box 2x3.3mf', name: 'Gridfinity Box 2x3.3mf', isDir: false, size: 820000, modified: iso(DAY * 3) },
+    ],
+    'settings.save': (p) => {
+      state.settings = p
+      return null
+    },
+    'spools.save': (p: Spool) => {
+      const i = state.spools.findIndex((s) => s.id === p.id)
+      if (i >= 0) state.spools[i] = p
+      else state.spools.push({ ...p, number: Math.max(0, ...state.spools.map((s) => s.number)) + 1 })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return p
+    },
+    'spools.dry': (p) => {
+      const s = state.spools.find((x) => x.id === p.id)!
+      s.dryings = [...(s.dryings ?? []), { at: new Date().toISOString().slice(0, 19), temp: p.temp, hours: p.hours, note: p.note }]
+      s.driedAt = new Date().toISOString().slice(0, 10)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return s
+    },
+    'jobs.rate': (p) => {
+      const j = state.jobs.find((x) => x.id === p.id)
+      if (j) j.rating = p.rating
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'maint.done': (p) => {
+      const m = state.maintenance!.find((x) => x.id === p.id)!
+      Object.assign(m, { doneAt: new Date().toISOString(), hoursSince: 0, daysSince: 0, ratio: 0, due: false })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'spools.delete': (p) => {
+      state.spools = state.spools.filter((s) => !p.ids.includes(s.id))
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'update.status': () => upd,
+    'update.check': async () => {
+      upd = { ...upd, state: 'checking' }
+      dispatch('update.changed', upd)
+      await new Promise((r) => setTimeout(r, 900))
+      upd = { ...upd, state: 'available', latest: '0.3.0', checkedAt: new Date().toISOString(), signed: true,
+        news: ['Trocknungsprotokoll je Spule mit Erinnerung', 'Etiketten mit QR-Code direkt aus der Spulenliste', 'Kosten je Druck inklusive Strom'] }
+      return upd
+    },
+    'update.install': () => ({ restarting: false, openedPage: true }),
+    'app.changelog': () => [
+      { version: '0.2.0', points: ['Programm-Update mit Changelog in den Einstellungen: Automatisch, Nur Hinweis oder Aus', 'Symbol im Infobereich mit Druckstatus, dazu Schließen und Minimieren in den Infobereich', 'Start mit Windows, auf Wunsch still im Hintergrund', 'Seitenleiste lässt sich einklappen und bleibt so'], fixes: [] },
+      { version: '0.1.0', points: ['Erste Version: Spulen, Filament-Katalog mit Shop-Links, Dateien mit Vorschau, Warteschlange und Archiv, Drucker im LAN, Verlauf und Statistik'], fixes: [] },
+    ],
+    'window.reset': () => null,
+    'app.quit': () => null,
+    'autostart.state': () => ({ on: state.settings.autostart }),
+    'dialog.folder': () => null,
+    'dialog.file': () => null,
+    'data.saveText': () => null,
+    'data.readText': () => null,
+    'data.exportJson': () => null,
+  }
+
+  return async (method: string, params: any) => {
+    await new Promise((r) => setTimeout(r, 60))
+    const h = handlers[method]
+    if (h) return h(params)
+    console.info('[Attrappe] ohne Wirkung:', method, params)
+    return null
+  }
+}

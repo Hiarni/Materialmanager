@@ -1,0 +1,382 @@
+export interface Spool {
+  id: string
+  number: number
+  brand: string
+  material: string
+  variant: string
+  colorName: string
+  colors: string[]
+  diameter: number
+  netWeight: number
+  spoolWeight: number
+  remaining: number
+  price: number | null
+  purchaseDate: string | null
+  shop: string
+  shopUrl: string
+  location: string
+  lot: string
+  nozzleMin: number | null
+  nozzleMax: number | null
+  bedTemp: number | null
+  density: number | null
+  notes: string
+  status: 'active' | 'empty' | 'archived'
+  favorite: boolean
+  rfidUuid: string | null
+  trayInfoIdx: string | null
+  openedAt: string | null
+  driedAt: string | null
+  tags: string[]
+  createdAt: string
+  updatedAt: string
+  lastUsedAt: string | null
+  lowStock?: number | null
+  dryings?: DryEntry[]
+  log?: { at: string; text: string }[]
+}
+
+export interface DryEntry {
+  at: string
+  temp: number | null
+  hours: number | null
+  note: string
+}
+
+export interface MaintView {
+  id: string
+  printerId: string
+  name: string
+  everyHours: number | null
+  everyDays: number | null
+  doneAt: string
+  hoursSince: number
+  daysSince: number
+  ratio: number
+  due: boolean
+}
+
+export interface UsageEntry {
+  id: string
+  spoolId: string
+  at: string
+  grams: number
+  kind: 'print' | 'manual' | 'weigh' | 'rfid'
+  jobId: string | null
+  note: string
+}
+
+export interface JobFilament {
+  index: number
+  type: string
+  color: string
+  grams: number
+  spoolId: string | null
+  slot: string | null
+}
+
+export interface PrintJob {
+  id: string
+  name: string
+  filePath: string | null
+  printerId: string | null
+  startedAt: string
+  endedAt: string | null
+  durationSec: number | null
+  result: 'running' | 'finished' | 'failed' | 'cancelled'
+  plate: number
+  thumb: string | null
+  filaments: JobFilament[]
+  booked: boolean
+  note: string
+  rating?: 'good' | 'bad' | null
+}
+
+export interface PrinterConfig {
+  id: string
+  name: string
+  model: string
+  host: string
+  serial: string
+  accessCode: string
+  camera: 'auto' | 'rtsp' | 'jpeg' | 'off'
+  enabled: boolean
+}
+
+export interface SlotLink {
+  printerId: string
+  slot: string
+  spoolId: string
+  fingerprint: string
+}
+
+export interface LibraryFolder {
+  id: string
+  name: string
+  path: string
+}
+
+export interface Settings {
+  theme: 'dark' | 'light' | 'system'
+  accent: string
+  density: 'comfortable' | 'compact'
+  currency: string
+  lowStockGrams: number
+  defaultNetWeight: number
+  defaultSpoolWeight: number
+  brandSpoolWeights: Record<string, number>
+  locations: string[]
+  libraries: LibraryFolder[]
+  queueFolder: string
+  archiveFolder: string
+  archiveByMonth: boolean
+  queueMode: 'move' | 'copy'
+  queueOrder: string[]
+  usageBooking: 'ask' | 'auto' | 'off'
+  useRfidRemain: boolean
+  autoCreateRfidSpools: boolean
+  archiveAfterPrint: boolean
+  confirmDelete: boolean
+  slicerPath: string
+  ffmpegPath: string
+  fileView: 'grid' | 'list'
+  spoolView: 'shelf' | 'table'
+  thumbSize: number
+  printBedLeveling: boolean
+  printFlowCali: boolean
+  printVibrationCali: boolean
+  printTimelapse: boolean
+  windowBounds: number[] | null
+  windowMaximized: boolean
+  onboarded: boolean
+  sidebarCollapsed: boolean
+  trayIcon: boolean
+  minimizeToTray: boolean
+  closeToTray: boolean
+  autostart: boolean
+  startMinimized: boolean
+  notifyPrintDone: boolean
+  notifyPrintError: boolean
+  notifyLowStock: boolean
+  notifyUpdate: boolean
+  updateMode: 'auto' | 'notify' | 'off'
+  updateCheckedAt: string | null
+  notifyMaintenance: boolean
+  quietHours: boolean
+  quietFrom: string
+  quietTo: string
+  dryReminder: boolean
+  dryDaysLow: number
+  dryDaysMid: number
+  dryDaysHigh: number
+  energyPrice: number
+  printWatts: number
+  scannerInput: boolean
+}
+
+export interface UpdateInfo {
+  current: string
+  state: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error'
+  latest: string | null
+  news: string[]
+  signed: boolean
+  canInstall: boolean
+  checkedAt: string | null
+  error: string | null
+  got: number
+  total: number
+  page: string
+}
+
+export interface ChangelogEntry {
+  version: string
+  points: string[]
+  fixes: string[]
+}
+
+export interface AppState {
+  settings: Settings
+  spools: Spool[]
+  usage: UsageEntry[]
+  jobs: PrintJob[]
+  printers: PrinterConfig[]
+  slotLinks: SlotLink[]
+  maintenance?: MaintView[]
+}
+
+export interface MaterialInfo {
+  name: string
+  family: string
+  density: number
+  nozzleMin: number
+  nozzleMax: number
+  bedMin: number
+  bedMax: number
+  genericIdx: string
+  dryTemp: number
+  dryHours: number
+  note: string
+}
+
+export interface AppInfo {
+  version: string
+  dataFile: string
+  dataFolder: string
+  backups: string
+  slicer: string | null
+  ffmpeg: string | null
+  catalog: { materials: MaterialInfo[] }
+}
+
+export interface FilamentUse {
+  id: number
+  type: string
+  color: string
+  grams: number
+  meters: number
+  trayInfoIdx: string | null
+}
+
+export interface PlateInfo {
+  index: number
+  name: string | null
+  thumb: boolean
+  sliced: boolean
+  printSec: number | null
+  grams: number | null
+  objects: number
+  filaments: FilamentUse[]
+}
+
+export interface ModelInfo {
+  kind: string
+  title: string | null
+  designer: string | null
+  application: string | null
+  printerModel: string | null
+  nozzle: string | null
+  layerHeight: string | null
+  sliced: boolean
+  printSec: number | null
+  grams: number | null
+  hasThumb: boolean
+  plates: PlateInfo[]
+  filaments: FilamentUse[]
+  error: string | null
+}
+
+export interface FileNote {
+  path: string
+  tags: string[]
+  note: string
+  favorite: boolean
+  printed: number
+  lastPrinted: string | null
+}
+
+export interface FileEntry {
+  path: string
+  name: string
+  ext: string
+  kind: string
+  isDir: boolean
+  size: number
+  modified: string
+  count: number | null
+  thumb: string | null
+  needsRender: boolean
+  location: 'library' | 'queue' | 'archive' | null
+  info: ModelInfo | null
+  note: FileNote | null
+}
+
+export interface RootInfo {
+  id: string
+  name: string
+  path: string
+  kind: 'library' | 'queue' | 'archive'
+  exists: boolean
+  count: number
+}
+
+export interface Listing {
+  path: string
+  folders: FileEntry[]
+  files: FileEntry[]
+  crumbs: { name: string; path: string }[]
+  location: string
+}
+
+export interface TrayState {
+  slot: string
+  amsId: number
+  trayId: number
+  empty: boolean
+  type: string
+  subBrand: string
+  color: string
+  colors: string[]
+  remain: number
+  uuid: string | null
+  tagUid: string | null
+  infoIdx: string | null
+  nozzleMin: number | null
+  nozzleMax: number | null
+  weight: number | null
+  diameter: number | null
+  rfid: boolean
+  active: boolean
+  spoolId: string | null
+}
+
+export interface AmsState {
+  id: number
+  name: string
+  humidity: number | null
+  humidityLevel: number | null
+  temp: number | null
+  dryRemainingMin: number | null
+  trays: TrayState[]
+}
+
+export interface PrinterStatus {
+  id: string
+  name: string
+  model: string
+  link: 'off' | 'connecting' | 'online' | 'error'
+  linkError: string | null
+  lastSeen: string | null
+  stage: string
+  percent: number
+  remainingMin: number
+  layer: number
+  totalLayers: number
+  file: string
+  gcodeFile: string
+  nozzle: number | null
+  nozzleTarget: number | null
+  bed: number | null
+  bedTarget: number | null
+  chamber: number | null
+  nozzles: { id: number; temp: number | null; target: number | null; diameter: string | null }[]
+  speedLevel: number
+  light: boolean | null
+  partFan: number | null
+  wifi: string | null
+  firmware: string | null
+  ams: AmsState[]
+  external: TrayState[]
+  activeSlot: string | null
+  hms: { code: string; url: string }[]
+  printError: number
+  cameraKind: string
+  cameraEnabled: boolean
+}
+
+export interface RemoteFile {
+  path: string
+  name: string
+  isDir: boolean
+  size: number
+  modified: string | null
+}

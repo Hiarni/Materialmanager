@@ -1,0 +1,222 @@
+import { call, on, inApp } from './api'
+import { dryState, lowLimit } from './util'
+import type { AppInfo, AppState, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
+
+export type Page = 'home' | 'spools' | 'files' | 'queue' | 'printers' | 'history' | 'settings'
+
+export interface Toast {
+  id: number
+  kind: 'ok' | 'info' | 'warn' | 'bad'
+  text: string
+  action?: { label: string; run: () => void }
+}
+
+interface ConfirmReq {
+  title: string
+  text: string
+  ok: string
+  danger?: boolean
+  resolve: (v: boolean) => void
+}
+
+interface PromptReq {
+  title: string
+  label: string
+  value: string
+  ok: string
+  select?: [number, number]
+  resolve: (v: string | null) => void
+}
+
+const emptyState: AppState = {
+  settings: {
+    theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200,
+    defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
+    queueFolder: '', archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
+    useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: false, confirmDelete: true, slicerPath: '',
+    ffmpegPath: '', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true, printFlowCali: true,
+    printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: false,
+    sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
+  },
+  spools: [], usage: [], jobs: [], printers: [], slotLinks: [],
+}
+
+class AppStore {
+  ready = $state(false)
+  page = $state<Page>('home')
+  data = $state<AppState>(emptyState)
+  info = $state<AppInfo | null>(null)
+  update = $state<UpdateInfo | null>(null)
+  printers = $state<Record<string, PrinterStatus>>({})
+  roots = $state<RootInfo[]>([])
+  filesVersion = $state(0)
+  changedDirs = $state<string[]>([])
+  toasts = $state<Toast[]>([])
+  confirmReq = $state<ConfirmReq | null>(null)
+  promptReq = $state<PromptReq | null>(null)
+
+  // Dialoge
+  spoolEditor = $state<{ spool: Spool; isNew: boolean; count: number } | null>(null)
+  spoolDrawer = $state<string | null>(null)
+  printDialog = $state<{ path: string; printerId?: string } | null>(null)
+  bookDialog = $state<{ jobId?: string; path?: string } | null>(null)
+  weighDialog = $state<string | null>(null)
+  dryDialog = $state<string | null>(null)
+  labelSpools = $state<string[] | null>(null)
+  fileDrawer = $state<string | null>(null)
+  filesPath = $state<string | null>(null)
+  spoolFilter = $state<{ material?: string; location?: string; low?: boolean } | null>(null)
+  printerTab = $state<string | null>(null)
+
+  settings = $derived(this.data.settings)
+  spoolsById = $derived(new Map(this.data.spools.map((s) => [s.id, s])))
+  activeSpools = $derived(this.data.spools.filter((s) => s.status === 'active'))
+  lowStock = $derived(this.activeSpools.filter((s) => s.remaining < lowLimit(s, this.data.settings)))
+  dryDue = $derived(this.data.settings.dryReminder ? this.activeSpools.filter((s) => dryState(s, this.data.settings)?.due) : [])
+  maintDue = $derived((this.data.maintenance ?? []).filter((m) => m.due))
+  totalGrams = $derived(this.activeSpools.reduce((a, s) => a + s.remaining, 0))
+  printerList = $derived(this.data.printers.map((p) => this.printers[p.id]).filter(Boolean) as PrinterStatus[])
+  pendingReviews = $derived(this.data.jobs.filter((j) => !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0)))
+
+  /** Fach eines Druckers, in dem eine Spule steckt. */
+  slotOf(spoolId: string): { printer: string; slot: string } | null {
+    const l = this.data.slotLinks.find((x) => x.spoolId === spoolId)
+    if (!l) return null
+    const p = this.data.printers.find((x) => x.id === l.printerId)
+    return { printer: p?.name ?? '', slot: slotName(l.slot) }
+  }
+
+  async init() {
+    // Nur in der Browser-Vorschau: ?page=spools öffnet eine Seite direkt (für Screenshots)
+    if (!inApp) {
+      const p = new URLSearchParams(location.search).get('page') as Page | null
+      if (p) this.page = p
+    }
+    on('store.changed', () => this.reload())
+    on('files.changed', (dirs: string[]) => {
+      this.changedDirs = dirs
+      this.filesVersion++
+      this.loadRoots()
+    })
+    on('printer.status', (st: PrinterStatus) => {
+      this.printers[st.id] = st
+    })
+    on('toast', (t: { kind: Toast['kind']; text: string }) => this.toast(t.text, t.kind === ('error' as any) ? 'bad' : t.kind))
+    on('update.changed', (u: UpdateInfo) => (this.update = u))
+    on('app.navigate', (p: Page) => this.go(p))
+    on('job.review', (d: { id: string }) => {
+      if (!this.bookDialog) this.bookDialog = { jobId: d.id }
+    })
+    on('job.started', (d: { name: string; printer: string }) => this.toast(`${d.printer} druckt jetzt „${d.name}“`, 'info'))
+    on('job.ended', (d: { name: string; result: string; printer: string }) => {
+      const text = d.result === 'finished' ? `„${d.name}“ ist fertig` : d.result === 'failed' ? `„${d.name}“ ist fehlgeschlagen` : `„${d.name}“ wurde abgebrochen`
+      // Die Meldung von Windows kommt vom Programm selbst (Symbol im Infobereich)
+      this.toast(text, d.result === 'finished' ? 'ok' : 'warn')
+    })
+
+    const [state, info, printers] = await Promise.all([
+      call<AppState>('state.get'),
+      call<AppInfo>('app.info'),
+      call<PrinterStatus[]>('printers.status'),
+    ])
+    this.data = state
+    this.info = info
+    for (const p of printers) this.printers[p.id] = p
+    await this.loadRoots()
+    call<UpdateInfo>('update.status').then((u) => (this.update = u)).catch(() => {})
+    this.ready = true
+  }
+
+  async reload() {
+    this.data = await call<AppState>('state.get')
+  }
+
+  async loadRoots() {
+    try {
+      this.roots = await call<RootInfo[]>('files.roots')
+    } catch {}
+  }
+
+  async saveSettings(patch: Partial<Settings>) {
+    const next = { ...$state.snapshot(this.data.settings), ...patch } as Settings
+    this.data.settings = next
+    await call('settings.save', next)
+  }
+
+  toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action']) {
+    const id = Date.now() + Math.random()
+    this.toasts.push({ id, kind, text, action })
+    setTimeout(() => this.dismiss(id), kind === 'bad' ? 8000 : action ? 7000 : 4200)
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id)
+  }
+
+  error(e: unknown) {
+    this.toast(e instanceof Error ? e.message : String(e), 'bad')
+  }
+
+  /** Ruft eine Funktion der App auf und zeigt Fehler als Meldung. */
+  async run<T>(method: string, params: any = {}, okText?: string): Promise<T | undefined> {
+    try {
+      const r = await call<T>(method, params)
+      if (okText) this.toast(okText, 'ok')
+      return r
+    } catch (e) {
+      this.error(e)
+      return undefined
+    }
+  }
+
+  confirm(title: string, text: string, ok = 'OK', danger = false): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.confirmReq = { title, text, ok, danger, resolve }
+    })
+  }
+
+  prompt(title: string, label: string, value = '', ok = 'Speichern', select?: [number, number]): Promise<string | null> {
+    return new Promise((resolve) => {
+      this.promptReq = { title, label, value, ok, select, resolve }
+    })
+  }
+
+  go(page: Page) {
+    this.page = page
+  }
+
+  openSpool(id: string) {
+    this.spoolDrawer = id
+  }
+
+  newSpool(base?: Partial<Spool>) {
+    const s = this.data.settings
+    this.spoolEditor = {
+      isNew: true,
+      count: 1,
+      spool: {
+        id: Math.random().toString(16).slice(2, 14), number: 0, brand: '', material: 'PLA', variant: '', colorName: '',
+        colors: ['#FFFFFF'], diameter: 1.75, netWeight: s.defaultNetWeight, spoolWeight: s.defaultSpoolWeight,
+        remaining: s.defaultNetWeight, price: null, purchaseDate: new Date().toISOString().slice(0, 10), shop: '', shopUrl: '', location: s.locations[0] ?? '',
+        lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null, notes: '', status: 'active', favorite: false,
+        rfidUuid: null, trayInfoIdx: null, openedAt: null, driedAt: null, tags: [], createdAt: '', updatedAt: '', lastUsedAt: null,
+        ...base,
+      },
+    }
+  }
+
+  editSpool(id: string) {
+    const sp = this.spoolsById.get(id)
+    if (sp) this.spoolEditor = { isNew: false, count: 1, spool: $state.snapshot(sp) as Spool }
+  }
+}
+
+export function slotName(slot: string): string {
+  if (slot.startsWith('ext:')) return 'Externe Spule'
+  const [, ams, tray] = slot.split(':')
+  const a = Number(ams)
+  if (a >= 128) return `AMS HT ${a - 127}`
+  return `AMS ${a + 1}, Fach ${Number(tray) + 1}`
+}
+
+export const app = new AppStore()

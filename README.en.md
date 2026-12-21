@@ -1,0 +1,114 @@
+<div align="center">
+
+<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> <a href="README.md">Deutsch</a> &nbsp;·&nbsp; <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> <b>English</b>
+
+<img src="docs/icon.png" width="112" alt="Materialmanager">
+
+# Materialmanager
+
+**Filament, models and Bambu Lab printers in one place. Fully local, no account.**
+
+Spool stock with shop links · files with previews · queue and archive · printers on the home network · usage, costs and maintenance
+
+![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
+![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET_10-WebView2-512bd4?logo=dotnet&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-f5a623)
+
+[**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changes**](CHANGELOG.en.md)
+
+<sub>Windows 11 (64-bit) · one portable EXE, no installation, no admin rights · no cloud, no account · interface in German</sub>
+
+</div>
+
+![Overview with filament band, notices, printer and queue](docs/screenshots/home.png)
+
+## Quick start
+
+1. Unzip the ZIP from [Releases](../../releases/latest) and start `Materialmanager.exe`.
+2. Under **Spulen** (spools) add your first spools: pick brand and filament from the list, enter the weight.
+3. Under **Dateien** (files) add the folder with your 3D models (default: `Documents\3D-Druck`).
+4. Optionally connect your printer on the home network under **Drucker** (see below).
+
+> On a SmartScreen warning: *More info* → *Run anyway*.
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **Spools** | Stock as shelf or table, remaining grams and metres, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
+| **Filament list** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from. One shop link per spool, “Reorder” opens it |
+| **Running low** | Warning limit for all or per spool, “lasts for” forecast, shopping list with shop links to copy |
+| **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
+| **Files** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes |
+| **Queue** | Plain folders on disk, order by dragging, check whether the filament suffices, then into the archive |
+| **Printer** | Live status, temperatures, AMS slots linked to spools, pause, cancel, speed, light, camera, printer storage, start prints |
+| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; without a printer via “Printed” |
+| **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
+| **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
+| **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows |
+| **Notifications** | Cards at the bottom right for finished or failed prints, low spools, maintenance and updates, with quiet hours |
+| **Updates** | Checks for new versions, shows the changelog and installs signed packages only |
+
+<table>
+<tr>
+<td><img src="docs/screenshots/spools.png" alt="Spools by material"></td>
+<td><img src="docs/screenshots/printers.png" alt="Printer with AMS slots"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/files.png" alt="Files with previews"></td>
+<td><img src="docs/screenshots/history.png" alt="History with rating and costs"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/queue.png" alt="Queue"></td>
+<td><img src="docs/screenshots/settings.png" alt="Settings"></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Tray menu"></td>
+<td align="center"><img src="docs/screenshots/toast.png" width="368" alt="Notification card"></td>
+</tr>
+</table>
+
+## Connecting a printer
+
+Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code under **Drucker** in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
+
+- In developer mode the printer is not connected to the Bambu cloud. The phone app then only works on the same network.
+- Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
+- Without a connection everything works except live status, camera and printing directly. Usage is then booked via “Printed” in the queue.
+
+The camera of the H2 and H3 models needs `ffmpeg`:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+## What works and what doesn't
+
+- **Works:** everything locally on the PC, printers on the same network, filament from any brand, your own shop links.
+- **Doesn't:** connecting through the Bambu cloud, automatic prices from shops (the links lead to the shop or a price comparison).
+- **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, daily backup in `Sicherungen` (14 days). Previews, WebView2 data and log in `%LOCALAPPDATA%\Materialmanager`.
+- **Updates** are only installed when the release signature matches. Without internet everything keeps working except the update check.
+
+## License and legal
+
+MIT, see [LICENSE](LICENSE). Not an official Bambu Lab product. Brand and product names belong to their owners and are used for description only.
+
+## Building
+
+Requirements: .NET 10 SDK, Node.js.
+
+```powershell
+cd web
+npm ci
+npm run build
+cd ..
+dotnet test tests\Materialmanager.Tests
+dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+```
+
+Result: `dist\Materialmanager.exe`, a single file.
+
+- `src/Materialmanager`: Windows app (.NET 10, WinForms with WebView2). Data, files, Bambu connection (MQTTnet, FluentFTP), camera, tray, updates.
+- `web`: interface (Svelte 5, Vite, three.js), embedded into the EXE. `npm run dev` also runs without the app, then with sample data.
+- `MM_DEVTOOLS=1` enables the developer tools in the app, `MM_DEBUG=1` writes JavaScript errors to the log.

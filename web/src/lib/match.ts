@@ -1,0 +1,36 @@
+import type { Spool, FilamentUse } from './types'
+import { colorDistance } from './util'
+
+export interface StockMatch {
+  need: FilamentUse
+  spool: Spool | null
+  enough: boolean
+  close: boolean
+}
+
+function norm(t: string) {
+  return t.toUpperCase().replace(/[\s-]/g, '')
+}
+
+export function sameType(a: string, b: string): boolean {
+  const x = norm(a), y = norm(b)
+  if (!x || !y) return true
+  return x === y || x.startsWith(y) || y.startsWith(x)
+}
+
+/** Sucht für jedes benötigte Filament die passendste Spule im Bestand. */
+export function matchStock(needs: FilamentUse[], spools: Spool[]): StockMatch[] {
+  const active = spools.filter((s) => s.status === 'active')
+  const taken = new Map<string, number>()
+  return needs.map((need) => {
+    const candidates = active
+      .filter((s) => sameType(s.material, need.type))
+      .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, need.color))) }))
+      .sort((a, b) => a.d - b.d || b.s.remaining - a.s.remaining)
+    const best = candidates.find((c) => c.d < 40 && c.s.remaining - (taken.get(c.s.id) ?? 0) >= need.grams) ?? candidates[0]
+    if (!best) return { need, spool: null, enough: false, close: false }
+    taken.set(best.s.id, (taken.get(best.s.id) ?? 0) + need.grams)
+    const close = best.d < 40
+    return { need, spool: best.s, enough: close && best.s.remaining >= need.grams, close }
+  })
+}

@@ -1,0 +1,105 @@
+using System.Runtime.InteropServices;
+
+namespace Materialmanager;
+
+internal static class Program
+{
+    public const string AppTitle = "Materialmanager";
+
+    /// <summary>Ein zweiter Start meldet sich hierüber beim laufenden Programm (auch wenn dessen Fenster im Infobereich versteckt ist).</summary>
+    public const string ShowEventName = "Materialmanager.Show.7d1f";
+
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        using var mutex = new Mutex(true, "Materialmanager.SingleInstance.7d1f", out bool created);
+        if (!created)
+        {
+            // Nach einem Update wartet der neue Prozess, bis der alte beendet ist.
+            bool owned = false;
+            if (args.Contains("--restart"))
+            {
+                try { owned = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+                catch (AbandonedMutexException) { owned = true; }
+            }
+            if (!owned)
+            {
+                try { using var show = EventWaitHandle.OpenExisting(ShowEventName); show.Set(); }
+                catch (WaitHandleCannotBeOpenedException) { }
+                return;
+            }
+        }
+
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => Log.Error("UI", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("App", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Task", e.Exception); e.SetObserved(); };
+
+        Application.Run(new MainForm(autostarted: args.Contains(Util.Autostart.Flag)));
+    }
+}
+
+internal static class Native
+{
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int cmd);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    /// <summary>Dunkle/helle Titelleiste in der Farbe der Oberfläche (Windows 11).</summary>
+    public static void StyleTitleBar(IntPtr hwnd, bool dark, Color caption, Color text)
+    {
+        try
+        {
+            int d = dark ? 1 : 0;
+            DwmSetWindowAttribute(hwnd, 20, ref d, 4);          // DWMWA_USE_IMMERSIVE_DARK_MODE
+            int c = caption.R | caption.G << 8 | caption.B << 16;
+            DwmSetWindowAttribute(hwnd, 35, ref c, 4);          // DWMWA_CAPTION_COLOR
+            int t = text.R | text.G << 8 | text.B << 16;
+            DwmSetWindowAttribute(hwnd, 36, ref t, 4);          // DWMWA_TEXT_COLOR
+            int round = 2;
+            DwmSetWindowAttribute(hwnd, 33, ref round, 4);      // DWMWA_WINDOW_CORNER_PREFERENCE = round
+        }
+        catch { /* ältere Windows-Versionen: Standard-Titelleiste */ }
+    }
+}
+
+internal static class AppPaths
+{
+    public static readonly string Data = Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Materialmanager"));
+    public static readonly string Local = Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Materialmanager"));
+    public static readonly string Thumbs = Ensure(Path.Combine(Local, "thumbs"));
+    public static readonly string WebView = Ensure(Path.Combine(Local, "WebView2"));
+    public static readonly string Backups = Ensure(Path.Combine(Data, "Sicherungen"));
+    public static readonly string LogFile = Path.Combine(Local, "log.txt");
+
+    private static string Ensure(string p) { Directory.CreateDirectory(p); return p; }
+}
+
+internal static class Log
+{
+    private static readonly object Gate = new();
+
+    public static void Info(string area, string msg) => Write($"INFO  [{area}] {msg}");
+
+    public static void Error(string area, Exception? ex) => Write($"ERROR [{area}] {ex}");
+
+    private static void Write(string line)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                var fi = new FileInfo(AppPaths.LogFile);
+                if (fi.Exists && fi.Length > 2_000_000) fi.Delete();
+                File.AppendAllText(AppPaths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+            }
+        }
+        catch { }
+    }
+}

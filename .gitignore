@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+web/node_modules/
+src/Materialmanager/wwwroot/
+.vs/
+*.user
+publish/
+node_modules/

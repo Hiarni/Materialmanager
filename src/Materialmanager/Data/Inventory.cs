@@ -1,0 +1,238 @@
+namespace Materialmanager.Data;
+
+/// <summary>Spulenbestand: Anlegen, Ändern, Verbrauch buchen, Wiegen.</summary>
+public sealed class Inventory
+{
+    private readonly Store _store;
+
+    public Inventory(Store store) => _store = store;
+
+    /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
+    /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
+    public Spool Save(Spool input, double? baseRemaining = null)
+    {
+        return _store.Write(d =>
+        {
+            var existing = d.Spools.FirstOrDefault(s => s.Id == input.Id);
+            if (existing != null && baseRemaining is double b && Math.Abs(input.Remaining - b) < 0.05)
+            {
+                input.Remaining = existing.Remaining;
+                input.LastUsedAt = existing.LastUsedAt;
+            }
+            Normalize(input);
+            input.UpdatedAt = Now.Iso();
+            if (existing == null)
+            {
+                if (input.Number <= 0 || d.Spools.Any(s => s.Number == input.Number)) input.Number = d.NextSpoolNumber++;
+                else d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, input.Number + 1);
+                input.CreatedAt = Now.Iso();
+                input.Log = [new SpoolEvent { Text = "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
+                d.Spools.Add(input);
+                LearnBrandWeight(d, input);
+                return input;
+            }
+            var idx = d.Spools.IndexOf(existing);
+            input.CreatedAt = existing.CreatedAt;
+            input.Number = existing.Number;
+            // Trocknungen und Verlauf schreibt nur das Programm; die Oberfläche kann einen älteren Stand schicken
+            input.Dryings = existing.Dryings;
+            input.Log = existing.Log;
+            if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
+            if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
+            {
+                d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = "manual", Note = "Restmenge geändert" });
+                input.LastUsedAt = Now.Iso();
+            }
+            if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
+            AutoStatus(input);
+            d.Spools[idx] = input;
+            LearnBrandWeight(d, input);
+            return input;
+        });
+    }
+
+    private static void LearnBrandWeight(AppData d, Spool s)
+    {
+        if (!string.IsNullOrWhiteSpace(s.Brand) && s.SpoolWeight > 0 && !d.Settings.BrandSpoolWeights.ContainsKey(s.Brand))
+            d.Settings.BrandSpoolWeights[s.Brand.Trim()] = s.SpoolWeight;
+    }
+
+    private static void Normalize(Spool s)
+    {
+        s.Brand = s.Brand.Trim();
+        s.Material = s.Material.Trim();
+        s.Variant = s.Variant.Trim();
+        s.ColorName = s.ColorName.Trim();
+        s.Colors = s.Colors.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim().ToUpperInvariant()).Take(6).ToList();
+        if (s.Colors.Count == 0) s.Colors.Add("#FFFFFF");
+        if (s.NetWeight <= 0) s.NetWeight = 1000;
+        s.Remaining = Math.Round(Math.Clamp(s.Remaining, 0, s.NetWeight * 1.5), 1);
+        s.Tags = s.Tags.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static void AutoStatus(Spool s)
+    {
+        if (s.Status == "archived") return;
+        var next = s.Remaining <= 0.5 ? "empty" : "active";
+        if (next == s.Status) return;
+        AddLog(s, StatusText(next));
+        s.Status = next;
+    }
+
+    public List<Spool> Duplicate(string id, int count)
+    {
+        return _store.Write(d =>
+        {
+            var src = d.Spools.First(s => s.Id == id);
+            var list = new List<Spool>();
+            for (int i = 0; i < Math.Clamp(count, 1, 50); i++)
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(src, Store.Json);
+                var c = System.Text.Json.JsonSerializer.Deserialize<Spool>(json, Store.Json)!;
+                c.Id = Now.Id();
+                c.Number = d.NextSpoolNumber++;
+                c.Remaining = c.NetWeight;
+                c.Status = "active";
+                c.RfidUuid = null;
+                c.OpenedAt = null;
+                c.LastUsedAt = null;
+                c.DriedAt = null;
+                c.Dryings = [];
+                c.Log = [new SpoolEvent { Text = $"Angelegt als Kopie von #{src.Number}" }];
+                c.CreatedAt = c.UpdatedAt = Now.Iso();
+                d.Spools.Add(c);
+                list.Add(c);
+            }
+            return list;
+        });
+    }
+
+    public void Delete(IEnumerable<string> ids)
+    {
+        var set = ids.ToHashSet();
+        _store.Write(d =>
+        {
+            d.Spools.RemoveAll(s => set.Contains(s.Id));
+            d.Usage.RemoveAll(u => set.Contains(u.SpoolId));
+            d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
+        });
+    }
+
+    public void SetStatus(IEnumerable<string> ids, string status)
+    {
+        var set = ids.ToHashSet();
+        _store.Write(d =>
+        {
+            foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
+            {
+                if (s.Status != status) AddLog(s, StatusText(status));
+                s.Status = status;
+                s.UpdatedAt = Now.Iso();
+            }
+            if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
+        });
+    }
+
+    public void SetLocation(IEnumerable<string> ids, string location)
+    {
+        var set = ids.ToHashSet();
+        _store.Write(d =>
+        {
+            foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
+            {
+                if (s.Location != location) AddLog(s, LocationText(location));
+                s.Location = location;
+                s.UpdatedAt = Now.Iso();
+            }
+            if (!string.IsNullOrWhiteSpace(location) && !d.Settings.Locations.Contains(location, StringComparer.OrdinalIgnoreCase))
+                d.Settings.Locations.Add(location);
+        });
+    }
+
+    /// <summary>Trocknen festhalten: Datum, Temperatur, Dauer.</summary>
+    public Spool Dry(string id, int? temp, double? hours, string note) => _store.Write(d =>
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        var e = new DryEntry { Temp = temp is > 0 and < 200 ? temp : null, Hours = hours is > 0 and < 200 ? hours : null, Note = note.Trim() };
+        s.Dryings.Add(e);
+        if (s.Dryings.Count > 100) s.Dryings.RemoveAt(0);
+        s.DriedAt = e.At[..10];
+        s.UpdatedAt = Now.Iso();
+        return s;
+    });
+
+    public void DeleteDrying(string id, string at) => _store.Write(d =>
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == id);
+        if (s == null) return;
+        s.Dryings.RemoveAll(x => x.At == at);
+        s.DriedAt = s.Dryings.Count > 0 ? s.Dryings[^1].At[..10] : null;
+    });
+
+    internal static void AddLog(Spool s, string text)
+    {
+        s.Log.Add(new SpoolEvent { Text = text });
+        if (s.Log.Count > 200) s.Log.RemoveAt(0);
+    }
+
+    private static string LocationText(string location) => location.Length > 0 ? $"Ort: {location}" : "Ort entfernt";
+
+    private static string StatusText(string status) => status switch
+    {
+        "empty" => "Als leer markiert",
+        "archived" => "Archiviert",
+        _ => "Wieder im Bestand",
+    };
+
+    /// <summary>Verbrauch buchen (Gramm). Negativ = Menge zurückbuchen.</summary>
+    public Spool Consume(string spoolId, double grams, string kind, string note, string? jobId = null) =>
+        _store.Write(d => ConsumeIn(d, spoolId, grams, kind, note, jobId));
+
+    /// <summary>Bucht innerhalb eines laufenden Schreibvorgangs.</summary>
+    public static Spool ConsumeIn(AppData d, string spoolId, double grams, string kind, string note, string? jobId = null)
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        var before = s.Remaining;
+        s.Remaining = Math.Round(Math.Clamp(s.Remaining - grams, 0, s.NetWeight * 1.5), 1);
+        s.LastUsedAt = s.UpdatedAt = Now.Iso();
+        s.OpenedAt ??= Now.Iso()[..10];
+        AutoStatus(s);
+        d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = kind, Note = note, JobId = jobId });
+        return s;
+    }
+
+    /// <summary>Spule mit Spulenkörper gewogen: Restmenge = Brutto – Leergewicht.</summary>
+    public Spool Weigh(string spoolId, double gross, double? tare)
+    {
+        return _store.Write(d =>
+        {
+            var s = d.Spools.First(x => x.Id == spoolId);
+            if (tare is > 0) s.SpoolWeight = tare.Value;
+            var before = s.Remaining;
+            s.Remaining = Math.Round(Math.Max(0, gross - s.SpoolWeight), 1);
+            s.UpdatedAt = Now.Iso();
+            AutoStatus(s);
+            d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = "weigh", Note = $"Gewogen: {gross:0} g brutto" });
+            return s;
+        });
+    }
+
+    public void DeleteUsage(string usageId, bool revert)
+    {
+        _store.Write(d =>
+        {
+            var u = d.Usage.FirstOrDefault(x => x.Id == usageId);
+            if (u == null) return;
+            if (revert)
+            {
+                var s = d.Spools.FirstOrDefault(x => x.Id == u.SpoolId);
+                if (s != null)
+                {
+                    s.Remaining = Math.Round(Math.Clamp(s.Remaining + u.Grams, 0, s.NetWeight * 1.5), 1);
+                    AutoStatus(s);
+                }
+            }
+            d.Usage.Remove(u);
+        });
+    }
+}

@@ -1,0 +1,645 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Materialmanager.Data;
+using Materialmanager.Files;
+using Materialmanager.Printer;
+using Materialmanager.Util;
+using Microsoft.Web.WebView2.Core;
+
+namespace Materialmanager.Bridge;
+
+/// <summary>
+/// Brücke zwischen Oberfläche (WebView2) und Programmlogik.
+/// Die Oberfläche schickt {id, method, params}, die Antwort ist {id, ok, result|error}.
+/// Ereignisse gehen als {event, data} an die Oberfläche.
+/// </summary>
+public sealed class AppHost : IAsyncDisposable
+{
+    private readonly MainForm _form;
+    private readonly Dictionary<string, Func<JsonElement, CoreWebView2WebMessageReceivedEventArgs, Task<object?>>> _h = new();
+    private readonly System.Threading.Timer _storeTimer;
+
+    public Store Store { get; }
+    public Inventory Inventory { get; }
+    public Library Library { get; }
+    public PrinterManager Printers { get; }
+    public Updater Updater { get; }
+    private readonly HashSet<string> _lowNotified = new();
+    private string _trayText = "";
+
+    public AppHost(MainForm form)
+    {
+        _form = form;
+        Store = new Store();
+        Inventory = new Inventory(Store);
+        Library = new Library(Store);
+        Printers = new PrinterManager(Store, Inventory, Library);
+        Updater = new Updater(Store);
+        Updater.Changed += OnUpdateChanged;
+        // Spulen, die beim Start schon knapp sind, nicht gleich melden
+        foreach (var id in LowSpools()) _lowNotified.Add(id);
+
+        _storeTimer = new System.Threading.Timer(_ => { Emit("store.changed", null); CheckLowStock(); }, null, Timeout.Infinite, Timeout.Infinite);
+        Store.Changed += () => _storeTimer.Change(120, Timeout.Infinite);
+        Library.Changed += dirs => Emit("files.changed", dirs);
+        Printers.StatusChanged += st => { Emit("printer.status", st); UpdateTray(); };
+        Printers.Notify += (ev, data) => { Emit(ev, data); NotifyWindows(ev, data); };
+        Printers.CameraFrame += (id, jpeg) => Emit("camera.frame", new { id, data = Convert.ToBase64String(jpeg) });
+        Printers.CameraFailed += (id, msg) => Emit("camera.error", new { id, message = msg });
+
+        Register();
+    }
+
+    public void Start()
+    {
+        Printers.ApplyConfigs();
+        UpdateTray();
+        _ = Task.Delay(8000).ContinueWith(_ => CheckMaintenance());
+    }
+
+    // ---------------------------------------------------------------- Infobereich und Hinweise
+
+    private void UpdateTray()
+    {
+        string text;
+        var all = Printers.All();
+        if (all.Count == 0) text = "Kein Drucker eingerichtet";
+        else
+        {
+            var p = all.FirstOrDefault(x => x.Link == "online" && x.Stage is "RUNNING" or "PAUSE")
+                    ?? all.FirstOrDefault(x => x.Link == "online") ?? all[0];
+            text = p.Link != "online" ? $"{p.Name}: nicht verbunden"
+                : p.Stage == "RUNNING" ? $"{p.Name}: druckt, {p.Percent} %, noch {p.RemainingMin / 60}:{p.RemainingMin % 60:00} h"
+                : p.Stage == "PAUSE" ? $"{p.Name}: pausiert bei {p.Percent} %"
+                : $"{p.Name}: bereit";
+        }
+        var ver = Updater.State is "available" or "ready" ? Updater.Latest : null;
+        var key = text + "|" + ver;
+        if (key == _trayText) return;
+        _trayText = key;
+        _form.TrayStatus(text, ver);
+    }
+
+    private string? _updateNotified;
+
+    private void OnUpdateChanged()
+    {
+        Emit("update.changed", Updater.Snapshot());
+        UpdateTray();
+        if (Updater.State is "available" or "ready" && Store.Read(d => d.Settings.NotifyUpdate))
+        {
+            var ver = Updater.Latest;
+            if (ver != null && _updateNotified != ver + Updater.State)
+            {
+                _updateNotified = ver + Updater.State;
+                NotifyUser(Updater.State == "ready" ? $"Update {ver} ist bereit" : $"Materialmanager {ver} ist da",
+                    Updater.State == "ready" ? "Wird beim Beenden installiert." : "In den Einstellungen unter „Programm-Update“ installieren.", "update", "settings");
+            }
+        }
+    }
+
+    /// <summary>Hinweis von Windows, außer in der Ruhezeit.</summary>
+    private void NotifyUser(string title, string text, string kind = "info", string? page = null)
+    {
+        var (quiet, from, to) = Store.Read(d => (d.Settings.QuietHours, d.Settings.QuietFrom, d.Settings.QuietTo));
+        if (quiet && InQuietTime(DateTime.Now.TimeOfDay, from, to)) return;
+        _form.Notify(title, text, kind, page);
+    }
+
+    public static bool InQuietTime(TimeSpan now, string from, string to)
+    {
+        if (!TimeSpan.TryParse(from, out var a) || !TimeSpan.TryParse(to, out var b) || a == b) return false;
+        return a < b ? now >= a && now < b : now >= a || now < b;   // über Mitternacht
+    }
+
+    /// <summary>Meldet fällige Pflege einmal (bis sie erledigt ist).</summary>
+    private void CheckMaintenance()
+    {
+        var due = Store.Write(d =>
+        {
+            var list = new List<string>();
+            foreach (var m in d.Maintenance)
+            {
+                if (m.Notified || !Data.Maintenance.Evaluate(d, m).Due) continue;
+                m.Notified = true;
+                var printer = d.Printers.FirstOrDefault(p => p.Id == m.PrinterId)?.Name;
+                list.Add(printer is null ? m.Name : $"{m.Name} ({printer})");
+            }
+            return list;
+        });
+        if (due.Count > 0 && Store.Read(d => d.Settings.NotifyMaintenance))
+            NotifyUser(due.Count == 1 ? "Wartung fällig" : $"{due.Count} Wartungen fällig", string.Join("\n", due.Take(3)), "maint", "printers");
+    }
+
+    private void NotifyWindows(string ev, object data)
+    {
+        if (ev != "job.ended") return;
+        CheckMaintenance();
+        var el = JsonSerializer.SerializeToElement(data, Store.Json);
+        var name = S(el, "name");
+        var printer = S(el, "printer");
+        var result = S(el, "result");
+        var (done, err) = Store.Read(d => (d.Settings.NotifyPrintDone, d.Settings.NotifyPrintError));
+        if (result == "finished" && done) NotifyUser("Druck fertig", $"{name} auf {printer}", "ok", "printers");
+        else if (result != "finished" && err) NotifyUser(result == "failed" ? "Druck fehlgeschlagen" : "Druck abgebrochen", $"{name} auf {printer}", "error", "printers");
+    }
+
+    private List<string> LowSpools() => Store.Read(d =>
+        d.Spools.Where(s => s.Status == "active" && s.Remaining > 0 && s.Remaining <= (s.LowStock ?? d.Settings.LowStockGrams)).Select(s => s.Id).ToList());
+
+    /// <summary>Meldet eine Spule einmal, sobald sie unter die Warngrenze fällt.</summary>
+    private void CheckLowStock()
+    {
+        var low = LowSpools();
+        _lowNotified.IntersectWith(low);   // wieder aufgefüllt: darf später erneut melden
+        var fresh = low.Where(id => !_lowNotified.Contains(id)).ToList();
+        if (fresh.Count == 0) return;
+        foreach (var id in fresh) _lowNotified.Add(id);
+        if (!Store.Read(d => d.Settings.NotifyLowStock)) return;
+        var names = Store.Read(d => d.Spools.Where(s => fresh.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
+        NotifyUser(fresh.Count == 1 ? "Spule wird knapp" : $"{fresh.Count} Spulen werden knapp", string.Join("\n", names.Take(3)), "low", "spools");
+    }
+
+    public async Task InstallUpdateAndRestartAsync()
+    {
+        try
+        {
+            if (await Updater.InstallNowAsync()) _form.RestartAfterUpdate();
+        }
+        catch (Exception ex)
+        {
+            Emit("toast", new { kind = "error", text = ex.Message });
+        }
+    }
+
+    // ---------------------------------------------------------------- Nachrichten
+
+    public async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string? id = null, method = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            id = root.TryGetProperty("id", out var idEl) ? idEl.ToString() : null;
+            method = root.GetProperty("method").GetString() ?? "";
+            var prms = root.TryGetProperty("params", out var pe) ? pe.Clone() : default;
+            if (!_h.TryGetValue(method, out var handler)) throw new InvalidOperationException($"Unbekannte Funktion: {method}");
+            var result = await handler(prms, e);
+            if (id != null) Post(new { id, ok = true, result });
+        }
+        catch (Exception ex)
+        {
+            if (ex is not InvalidOperationException and not IOException and not UnauthorizedAccessException) Log.Error("RPC " + method, ex);
+            if (id != null) Post(new { id, ok = false, error = Friendly(ex) });
+        }
+    }
+
+    private static string Friendly(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException => "Zugriff verweigert. Die Datei ist schreibgeschützt oder von einem anderen Programm geöffnet.",
+        FileNotFoundException or DirectoryNotFoundException => ex.Message.Contains("nicht") ? ex.Message : "Datei oder Ordner wurde nicht gefunden.",
+        IOException io when io.HResult == unchecked((int)0x80070020) => "Die Datei ist gerade in einem anderen Programm geöffnet.",
+        AggregateException ag when ag.InnerException != null => Friendly(ag.InnerException),
+        _ => ex.Message,
+    };
+
+    public void Emit(string ev, object? data) => Post(new { @event = ev, data });
+
+    private void Post(object msg)
+    {
+        var json = JsonSerializer.Serialize(msg, Store.Json);
+        _form.PostToWeb(json);
+    }
+
+    // ---------------------------------------------------------------- Funktionen
+
+    // Eine Lambda mit „return null“ passt auf beide Überladungen; ein null-Task wird hier abgefangen.
+    private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => f(p) ?? Task.FromResult<object?>(null);
+    // Synchrone Funktionen laufen im Hintergrund, damit lange Dateiaktionen das Fenster nicht blockieren.
+    // Dialoge gehen über _form.Ui() zurück auf den Fenster-Thread.
+    private void On(string name, Func<JsonElement, object?> f) => _h[name] = (p, _) => Task.Run(() => f(p));
+
+    private static string S(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
+    private static string? SN(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
+    private static double D(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.TryParse(S(p, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+    private static bool B(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+    private static T O<T>(JsonElement p, string k) => p.GetProperty(k).Deserialize<T>(Store.Json)!;
+    private static List<string> L(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.ToString()).ToList() : [];
+
+    private void Register()
+    {
+        // ---- Gesamtzustand
+        On("state.get", _ => Store.Snapshot(d => new
+        {
+            settings = d.Settings,
+            spools = d.Spools,
+            usage = d.Usage.Count > 5000 ? d.Usage.Skip(d.Usage.Count - 5000).ToList() : d.Usage,
+            jobs = d.Jobs.Count > 1500 ? d.Jobs.Skip(d.Jobs.Count - 1500).ToList() : d.Jobs,
+            printers = d.Printers,
+            slotLinks = d.SlotLinks,
+            maintenance = Data.Maintenance.View(d),
+        }));
+        On("app.info", _ => new
+        {
+            version = typeof(AppHost).Assembly.GetName().Version?.ToString(3),
+            dataFile = Store.FilePath,
+            dataFolder = AppPaths.Data,
+            backups = AppPaths.Backups,
+            slicer = Library.FindSlicer(),
+            ffmpeg = CameraStream.FindFfmpeg(Store.Read(d => d.Settings.FfmpegPath)),
+            catalog = new { materials = Catalog.Materials },
+        });
+        On("settings.save", p =>
+        {
+            var s = p.Deserialize<Settings>(Store.Json)!;
+            s.BrandSpoolWeights = new Dictionary<string, double>(s.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
+            var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path))));
+            var autostartBefore = Store.Read(d => d.Settings.Autostart);
+            Store.Write(d =>
+            {
+                // Was nur das Programm selbst schreibt, bleibt erhalten (die Oberfläche kann einen älteren Stand haben)
+                s.WindowBounds = d.Settings.WindowBounds;
+                s.WindowMaximized = d.Settings.WindowMaximized;
+                s.UpdateCheckedAt = d.Settings.UpdateCheckedAt;
+                d.Settings = s;
+            });
+            if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
+            _form.ApplyShellSettings();
+            var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)));
+            if (old != now)
+            {
+                Library.EnsureFolders();
+                Library.RestartWatchers();
+            }
+            _form.ApplyTheme(s.Theme);
+            return null;
+        });
+        On("window.theme", p => { _form.ApplyChrome(B(p, "dark"), S(p, "bg"), S(p, "fg")); return null; });
+        On("window.reset", _ => { _form.ResetWindow(); return null; });
+        On("app.quit", _ => { _form.ExitApp(); return null; });
+
+        // ---- Programm-Update und Changelog
+        On("update.status", _ => Updater.Snapshot());
+        On("update.check", async _ => { await Updater.CheckAsync(manual: true); return Updater.Snapshot(); });
+        On("update.install", async _ =>
+        {
+            if (!AppUpdate.CanSelfUpdate)
+            {
+                Process.Start(new ProcessStartInfo(AppUpdate.ReleasesPage.ToString()) { UseShellExecute = true });
+                return new { restarting = false, openedPage = true };
+            }
+            var ok = await Updater.InstallNowAsync();
+            if (ok) _form.RestartAfterUpdate();
+            return new { restarting = ok, openedPage = false };
+        });
+        On("app.changelog", _ => Changelog.Load());
+        On("autostart.state", _ => new { on = Util.Autostart.IsOn() });
+
+        // ---- Spulen
+        On("spools.save", p => Inventory.Save(p.Deserialize<Spool>(Store.Json)!, p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null));
+        On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count")));
+        On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
+        On("spools.status", p => { Inventory.SetStatus(L(p, "ids"), S(p, "status")); return null; });
+        On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });
+        On("spools.consume", p => Inventory.Consume(S(p, "id"), D(p, "grams"), "manual", S(p, "note")));
+        On("spools.weigh", p => Inventory.Weigh(S(p, "id"), D(p, "gross"), p.TryGetProperty("tare", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null));
+        On("spools.dry", p => Inventory.Dry(S(p, "id"), p.TryGetProperty("temp", out var te) && te.ValueKind == JsonValueKind.Number ? (int)te.GetDouble() : null,
+            p.TryGetProperty("hours", out var ho) && ho.ValueKind == JsonValueKind.Number ? ho.GetDouble() : null, S(p, "note")));
+        On("spools.dryDelete", p => { Inventory.DeleteDrying(S(p, "id"), S(p, "at")); return null; });
+        On("usage.delete", p => { Inventory.DeleteUsage(S(p, "id"), B(p, "revert")); return null; });
+
+        // ---- Druckaufträge
+        On("jobs.book", p => { Printers.Book(S(p, "id"), O<List<JobFilament>>(p, "filaments")); return null; });
+        On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Booked = true; }); return null; });
+        On("jobs.rate", p =>
+        {
+            var r = SN(p, "rating");
+            if (r is not (null or "good" or "bad")) throw new InvalidOperationException("Unbekannte Bewertung.");
+            Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Rating = r; });
+            return null;
+        });
+
+        // ---- Wartung
+        On("maint.save", p =>
+        {
+            var m = p.Deserialize<MaintTask>(Store.Json)!;
+            if (string.IsNullOrWhiteSpace(m.Name)) throw new InvalidOperationException("Bitte einen Namen eingeben.");
+            if (m.EveryHours is not > 0 && m.EveryDays is not > 0) throw new InvalidOperationException("Bitte Stunden oder Tage angeben.");
+            Store.Write(d =>
+            {
+                var old = d.Maintenance.FirstOrDefault(x => x.Id == m.Id);
+                if (old == null)
+                {
+                    m.Id = Now.Id();
+                    m.DoneAt = Now.Iso();
+                    m.DoneHours = Data.Maintenance.PrinterHours(d, m.PrinterId);
+                    d.Maintenance.Add(m);
+                }
+                else
+                {
+                    old.Name = m.Name.Trim();
+                    old.EveryHours = m.EveryHours is > 0 ? m.EveryHours : null;
+                    old.EveryDays = m.EveryDays is > 0 ? m.EveryDays : null;
+                    old.Notified = Data.Maintenance.Evaluate(d, old).Due && old.Notified;
+                }
+            });
+            return null;
+        });
+        On("maint.delete", p => { Store.Write(d => d.Maintenance.RemoveAll(x => x.Id == S(p, "id"))); return null; });
+        On("maint.done", p =>
+        {
+            Store.Write(d =>
+            {
+                var m = d.Maintenance.FirstOrDefault(x => x.Id == S(p, "id")) ?? throw new InvalidOperationException("Diese Aufgabe gibt es nicht mehr.");
+                m.DoneAt = Now.Iso();
+                m.DoneHours = Data.Maintenance.PrinterHours(d, m.PrinterId);
+                m.Notified = false;
+            });
+            return null;
+        });
+        On("maint.suggest", p =>
+        {
+            var printerId = S(p, "printerId");
+            Store.Write(d =>
+            {
+                var hours = Data.Maintenance.PrinterHours(d, printerId);
+                (string name, double? h, int? days)[] defaults =
+                [
+                    ("Druckplatte reinigen", 50, null),
+                    ("Düse prüfen und reinigen", 200, null),
+                    ("Führungen reinigen und schmieren", 300, null),
+                    ("Trockenmittel im AMS prüfen", null, 30),
+                ];
+                foreach (var (name, h, days) in defaults)
+                    if (!d.Maintenance.Any(x => x.PrinterId == printerId && x.Name == name))
+                        d.Maintenance.Add(new MaintTask { PrinterId = printerId, Name = name, EveryHours = h, EveryDays = days, DoneHours = hours });
+            });
+            return null;
+        });
+        On("jobs.delete", p => { Store.Write(d => d.Jobs.RemoveAll(j => j.Id == S(p, "id"))); return null; });
+        On("jobs.note", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Note = S(p, "note"); }); return null; });
+        On("jobs.add", p =>
+        {
+            // Manuell erfasster Druck (z. B. Drucker ohne Verbindung)
+            var job = p.Deserialize<PrintJob>(Store.Json)!;
+            job.Id = Now.Id();
+            job.Booked = false;
+            if (job.FilePath != null && File.Exists(job.FilePath)) job.Thumb ??= Library.ThumbUrlFor(job.FilePath);
+            Store.Write(d => d.Jobs.Add(job));
+            var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
+            if (book.Count > 0) Printers.Book(job.Id, job.Filaments);
+            return job;
+        });
+
+        // ---- Drucker
+        On("printers.status", _ => Printers.All());
+        On("printers.save", p =>
+        {
+            var cfg = p.Deserialize<PrinterConfig>(Store.Json)!;
+            Store.Write(d =>
+            {
+                var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
+                if (i >= 0) d.Printers[i] = cfg; else d.Printers.Add(cfg);
+            });
+            Printers.ApplyConfigs();
+            return cfg;
+        });
+        On("printers.delete", p =>
+        {
+            var id = S(p, "id");
+            Store.Write(d => { d.Printers.RemoveAll(x => x.Id == id); d.SlotLinks.RemoveAll(l => l.PrinterId == id); d.Maintenance.RemoveAll(m => m.PrinterId == id); });
+            Printers.ApplyConfigs();
+            return null;
+        });
+        On("printers.test", async p =>
+        {
+            var cfg = p.Deserialize<PrinterConfig>(Store.Json)!;
+            return await TestPrinter(cfg);
+        });
+        On("printer.cmd", async p =>
+        {
+            var pr = Printers.Get(S(p, "id"));
+            switch (S(p, "cmd"))
+            {
+                case "pause": await pr.Pause(); break;
+                case "resume": await pr.Resume(); break;
+                case "stop": await pr.Stop(); break;
+                case "light": await pr.SetLight(B(p, "on")); break;
+                case "speed": await pr.Speed((int)D(p, "level")); break;
+                case "refresh": await pr.PushAll(); break;
+                default: throw new InvalidOperationException("Unbekannter Befehl.");
+            }
+            return null;
+        });
+        On("printer.raw", p => Printers.Get(S(p, "id")).RawSnapshot().ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        On("printer.linkTray", async p =>
+        {
+            var printerId = S(p, "id");
+            var slot = S(p, "slot");
+            var spoolId = SN(p, "spoolId");
+            var pushToAms = B(p, "push");
+            var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
+            var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == slot);
+            Spool? spool = spoolId == null ? null : Store.Snapshot(d => d.Spools.FirstOrDefault(s => s.Id == spoolId));
+            if (spool != null && pushToAms && tray != null && !tray.Rfid)
+            {
+                var mat = Catalog.Find(spool.Material);
+                var idx = !string.IsNullOrWhiteSpace(spool.TrayInfoIdx) ? spool.TrayInfoIdx! : Catalog.GenericIdx(spool.Material);
+                await Printers.Get(printerId).SetTray(tray.AmsId, tray.TrayId, idx, spool.Colors[0],
+                    spool.NozzleMin ?? mat?.NozzleMin ?? 190, spool.NozzleMax ?? mat?.NozzleMax ?? 230, AmsType(spool));
+            }
+            // Fingerabdruck: Typ/Farbe, die der Drucker für dieses Fach meldet (nach dem Senden die neuen Werte)
+            var fp = spool != null && pushToAms && tray is { Rfid: false }
+                ? $"{AmsType(spool)}|{spool.Colors[0]}".ToUpperInvariant()
+                : tray?.Fingerprint ?? "";
+            Store.Write(d =>
+            {
+                d.SlotLinks.RemoveAll(l => l.PrinterId == printerId && (l.Slot == slot || (spoolId != null && l.SpoolId == spoolId)));
+                if (spoolId != null)
+                {
+                    d.SlotLinks.Add(new SlotLink { PrinterId = printerId, Slot = slot, SpoolId = spoolId, Fingerprint = fp });
+                    var s = d.Spools.FirstOrDefault(x => x.Id == spoolId);
+                    if (s != null) { s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }
+                }
+            });
+            return null;
+        });
+        On("printer.files", async p => await PrinterStorage.List(Printers.Get(S(p, "id")).Config, S(p, "path") is { Length: > 0 } path ? path : "/"));
+        On("printer.fileDelete", async p => { await PrinterStorage.Delete(Printers.Get(S(p, "id")).Config, S(p, "path")); return null; });
+        On("printer.fileDownload", async p =>
+        {
+            var cfg = Printers.Get(S(p, "id")).Config;
+            var remote = S(p, "path");
+            var targetDir = S(p, "target") is { Length: > 0 } t ? t : Store.Read(d => d.Settings.QueueFolder);
+            Library.Guard(targetDir);
+            var local = Library.Unique(Path.Combine(targetDir, Path.GetFileName(remote)));
+            // Erst unter .part laden, damit ein abgebrochener Download keine halbe Datei in der Warteschlange hinterlässt.
+            var part = local + ".part";
+            try
+            {
+                await PrinterStorage.Download(cfg, remote, part);
+                File.Move(part, local);
+            }
+            catch
+            {
+                try { File.Delete(part); } catch { }
+                throw;
+            }
+            return local;
+        });
+        On("printer.print", async p =>
+        {
+            var id = S(p, "id");
+            var path = S(p, "path");
+            Library.Guard(path);
+            var slots = p.TryGetProperty("slots", out var sl) ? sl.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Null ? null : x.ToString()).ToList() : [];
+            await Printers.StartPrint(id, path, Math.Max(1, (int)D(p, "plate")), slots, B(p, "bedLeveling"), B(p, "flowCali"), B(p, "vibrationCali"), B(p, "timelapse"),
+                pct => Emit("print.progress", new { id, percent = Math.Round(pct, 1) }));
+            return null;
+        });
+        On("camera.start", p => { Printers.StartCamera(S(p, "id")); return null; });
+        On("camera.stop", p => { Printers.StopCamera(S(p, "id")); return null; });
+
+        // ---- Dateien
+        On("files.roots", _ => Library.Roots());
+        On("files.list", p => Library.List(S(p, "path")));
+        On("files.search", p => Library.Search(S(p, "query"), SN(p, "kind")));
+        On("files.details", p => Library.Details(S(p, "path")));
+        On("files.rename", p => Library.Rename(S(p, "path"), S(p, "name")));
+        On("files.move", p => Library.Move(L(p, "paths"), S(p, "target")));
+        On("files.copy", p => Library.Move(L(p, "paths"), S(p, "target"), copy: true));
+        On("files.delete", p => { Library.Delete(L(p, "paths")); return null; });
+        On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
+        On("files.open", p => { var x = S(p, "path"); Library.Guard(x); Library.Open(x); return null; });
+        On("files.reveal", p => { var x = S(p, "path"); Library.Guard(x); Library.Reveal(x); return null; });
+        On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); Library.OpenInSlicer(x); return null; });
+        On("files.saveThumb", p => Library.SaveRenderedThumb(S(p, "path"), S(p, "data")));
+        On("files.note", p => Library.SetNote(S(p, "path"), n =>
+        {
+            if (p.TryGetProperty("tags", out _)) n.Tags = L(p, "tags");
+            if (p.TryGetProperty("note", out _)) n.Note = S(p, "note");
+            if (p.TryGetProperty("favorite", out _)) n.Favorite = B(p, "favorite");
+        }));
+        _h["files.import"] = (p, e) =>
+        {
+            var target = S(p, "target");
+            var paths = new List<string>();
+            if (e.AdditionalObjects != null)
+                foreach (var o in e.AdditionalObjects)
+                    if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) paths.Add(f.Path);
+            paths.AddRange(L(p, "paths"));
+            if (paths.Count == 0) throw new InvalidOperationException("Es wurden keine Dateien übergeben.");
+            // Die Pfade müssen auf dem Fenster-Thread gelesen werden, das Kopieren läuft im Hintergrund.
+            var queue = B(p, "queue");
+            return Task.Run<object?>(() => queue
+                ? Library.Enqueue(paths.Select(x => Library.IsAllowed(x) ? x : Library.Import([x], Library.S.QueueFolder)[0]).ToList())
+                : Library.Import(paths, target));
+        };
+        On("queue.list", _ => Library.Queue());
+        On("queue.add", p => Library.Enqueue(L(p, "paths")));
+        On("queue.reorder", p => { Library.Reorder(L(p, "paths")); return null; });
+        On("queue.remove", p => Library.Dequeue(S(p, "path"), SN(p, "target")));
+        On("queue.archive", p => Library.Archive(S(p, "path")));
+        On("cache.clear", _ => { Library.ClearThumbCache(); return null; });
+
+        // ---- Dialoge und System
+        On("dialog.folder", p => _form.Ui(() =>
+        {
+            using var dlg = new FolderBrowserDialog { Description = S(p, "title"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
+            if (S(p, "start") is { Length: > 0 } start && Directory.Exists(start)) dlg.InitialDirectory = start;
+            return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.SelectedPath : null;
+        }));
+        On("dialog.file", p => _form.Ui(() =>
+        {
+            using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") is { Length: > 0 } f ? f : "Alle Dateien|*.*", Multiselect = B(p, "multi") };
+            if (dlg.ShowDialog(_form) != DialogResult.OK) return (object?)null;
+            return B(p, "multi") ? dlg.FileNames : dlg.FileName;
+        }));
+        On("data.exportJson", _ => _form.Ui(() =>
+        {
+            using var dlg = new SaveFileDialog { Title = "Sicherung speichern", Filter = "JSON|*.json", FileName = $"Materialmanager-Sicherung-{DateTime.Now:yyyy-MM-dd}.json" };
+            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            File.WriteAllText(dlg.FileName, Store.ExportJson());
+            return dlg.FileName;
+        }));
+        On("data.saveText", p => _form.Ui(() =>
+        {
+            using var dlg = new SaveFileDialog { Title = S(p, "title"), Filter = S(p, "filter"), FileName = S(p, "name") };
+            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            File.WriteAllText(dlg.FileName, S(p, "content"), new System.Text.UTF8Encoding(true));
+            return dlg.FileName;
+        }));
+        On("data.readText", p => _form.Ui(() =>
+        {
+            using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") };
+            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            return (object?)new { path = dlg.FileName, content = File.ReadAllText(dlg.FileName) };
+        }));
+        On("data.importJson", p =>
+        {
+            var data = JsonSerializer.Deserialize<AppData>(S(p, "content"), Store.Json) ?? throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
+            // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
+            if (File.Exists(Store.FilePath))
+                File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
+            Store.Replace(data);
+            Library.EnsureFolders();
+            Library.RestartWatchers();
+            Printers.ApplyConfigs();
+            return null;
+        });
+        On("app.openUrl", p =>
+        {
+            var url = S(p, "url");
+            if (url.StartsWith("https://") || url.StartsWith("http://")) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            return null;
+        });
+        On("app.openFolder", p =>
+        {
+            var which = S(p, "which");
+            var path = which switch { "data" => AppPaths.Data, "backups" => AppPaths.Backups, "log" => AppPaths.Local, _ => null };
+            if (path != null) Process.Start("explorer.exe", $"\"{path}\"");
+            return null;
+        });
+    }
+
+    /// <summary>Materialname, wie ihn das AMS erwartet: „PLA Matte“ → „PLA“, „PETG-CF“ bleibt.</summary>
+    private static string AmsType(Spool s) => s.Material.Trim().ToUpperInvariant().Split(' ')[0].TrimEnd('+');
+
+    private async Task<object> TestPrinter(PrinterConfig cfg)
+    {
+        cfg.Id = "test-" + Guid.NewGuid().ToString("N")[..6];
+        cfg.Enabled = true;
+        await using var p = new BambuPrinter(cfg);
+        var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        p.Updated += x =>
+        {
+            if (x.LastSeen != null) done.TrySetResult("ok");
+            else if (x.Link == "error") done.TrySetResult(x.LinkError ?? "Fehler");
+        };
+        p.Start();
+        var finished = await Task.WhenAny(done.Task, Task.Delay(15000));
+        var mqtt = finished == done.Task ? done.Task.Result : "Keine Antwort innerhalb von 15 Sekunden.";
+        string ftp;
+        try { ftp = "ok: " + await PrinterStorage.Test(cfg); }
+        catch (Exception ex) { ftp = ex.Message; }
+        string? model = null, serial = null;
+        if (mqtt == "ok")
+        {
+            await Task.Delay(800);
+            var st = p.Status();
+            model = st.Firmware;
+            serial = cfg.Serial;
+        }
+        return new { mqtt, ftp, firmware = model, serial };
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _storeTimer.Dispose();
+        await Printers.DisposeAsync();
+        Library.Dispose();
+        Store.Dispose();
+    }
+}
