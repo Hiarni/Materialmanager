@@ -8,6 +8,26 @@
 
 </div>
 
+## 0.3.1
+
+- Sechs Fehlerbehebungen: Setup und Updates, ffmpeg für die Kamera, Notizen beim Löschen und bündige Seitenkanten
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-6.svg" alt="6 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Das Setup bietet keine Installation „für alle Benutzer“ mehr an, bei der Updates aus der App scheitern würden |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Nach einem Update aus der App zeigt Windows unter „Installierte Apps“ die neue Version |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ordner löschen entfernt auch die Notizen der Dateien darin |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Das erste Kamerabild scheitert nicht mehr, wenn gleichzeitig ein ffmpeg-Update aufräumt |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Der ffmpeg-Bereich der Einstellungen lädt schneller |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Seitenkopf und Inhalt enden rechts bündig, auch wenn die Seite eine Scrollleiste hat |
+
+</details>
+
 ## 0.3.0
 
 - ffmpeg für das Kamerabild ist eingebaut und wird beim ersten Live-Bild selbst entpackt, kein eigener Download mehr nötig

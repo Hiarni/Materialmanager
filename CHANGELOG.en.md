@@ -8,6 +8,26 @@
 
 </div>
 
+## 0.3.1
+
+- Six fixes: setup and updates, ffmpeg for the camera, notes when deleting and flush page edges
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-6.svg" alt="6 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Setup no longer offers an install “for all users”, where updates from the app would fail |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | After an update from the app, Windows shows the new version under “Installed apps” |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Deleting a folder also removes the notes of the files inside it |
+| <picture><img src="https://img.shields.io/badge/Camera-EC4899?style=flat-square" alt="Camera"></picture> | The first camera picture no longer fails when an ffmpeg update is cleaning up at the same time |
+| <picture><img src="https://img.shields.io/badge/Settings-64748B?style=flat-square" alt="Settings"></picture> | The ffmpeg section of the settings loads faster |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Page header and content now end flush on the right, also with a scrollbar |
+
+</details>
+
 ## 0.3.0
 
 - ffmpeg for the camera picture is built in and unpacks itself on the first live picture, no separate download needed
