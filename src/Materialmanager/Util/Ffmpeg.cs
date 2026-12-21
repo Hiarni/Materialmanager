@@ -333,6 +333,8 @@ public static partial class Ffmpeg
     /// keep = Pfad einer gerade laufenden ffmpeg.exe, deren Ordner bleiben muss.</summary>
     public static void Prune(string? keep = null)
     {
+        // nie während EnsureBundled entpackt: sonst verschwände dessen Zwischenordner (.tmp-…) mitten im Entpacken
+        lock (ExtractGate)
         try
         {
             if (!Directory.Exists(Root)) return;
