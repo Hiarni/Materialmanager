@@ -421,7 +421,7 @@ public sealed class Library : IDisposable
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
             else if (File.Exists(p))
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            _store.Write(d => { d.FileNotes.RemoveAll(n => n.Path.Equals(p, StringComparison.OrdinalIgnoreCase)); });
+            _store.Write(d => DropPaths(d, p));
         }
     }
 
@@ -494,6 +494,14 @@ public sealed class Library : IDisposable
     /// <summary>Zieht Notizen, Druckaufträge und (bei Ordnern) die Warteschlangen-Reihenfolge auf den neuen Pfad nach.</summary>
     private void MoveNotes(string from, string to) =>
         _store.Write(d => MovePaths(d, from, to));
+
+    /// <summary>Gelöscht: Notizen zu genau diesem Pfad und, bei einem Ordner, zu allem darunter.</summary>
+    public static void DropPaths(AppData d, string path)
+    {
+        path = path.TrimEnd('\\');
+        d.FileNotes.RemoveAll(n => n.Path.Equals(path, StringComparison.OrdinalIgnoreCase)
+                                   || n.Path.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase));
+    }
 
     public static void MovePaths(AppData d, string from, string to)
     {

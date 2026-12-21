@@ -118,6 +118,20 @@ public sealed class BookingTests
 public sealed class MovePathTests
 {
     [Fact]
+    public void DeletingAFolderDropsTheNotesInside()
+    {
+        var d = new AppData();
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\CNC\Fräse.3mf" });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\CNC\Teile\Halter.stl" });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\CNC2\Anders.3mf" });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\cnc" });
+
+        Library.DropPaths(d, @"C:\Druck\CNC\");
+
+        Assert.Equal([@"C:\Druck\CNC2\Anders.3mf"], d.FileNotes.Select(n => n.Path));
+    }
+
+    [Fact]
     public void FolderMoveTakesNotesJobsAndQueueAlong()
     {
         var d = new AppData();
