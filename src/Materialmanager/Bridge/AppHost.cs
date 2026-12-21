@@ -285,7 +285,8 @@ public sealed class AppHost : IAsyncDisposable
         On("ffmpeg.status", _ =>
         {
             var (mode, custom) = Store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
-            var active = Ffmpeg.Resolve(mode, custom, extract: false);
+            var installed = Ffmpeg.Installed();
+            var active = Ffmpeg.Resolve(mode, custom, extract: false, installed);
             var own = Ffmpeg.Own(false);
             return new
             {
@@ -293,7 +294,7 @@ public sealed class AppHost : IAsyncDisposable
                 customPath = custom,
                 active = active is null ? null : new { path = active.Path, version = active.Version, source = active.Source },
                 own = own is null ? null : new { path = own.Path, version = own.Version, source = own.Source },
-                installed = Ffmpeg.Installed().Select(f => new { path = f.Path, version = f.Version, source = f.Source }),
+                installed = installed.Select(f => new { path = f.Path, version = f.Version, source = f.Source }),
             };
         });
         On("ffmpeg.check", async _ => { await Updater.CheckFfmpegAsync(manual: true); return Updater.Snapshot(); });

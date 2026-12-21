@@ -190,8 +190,9 @@ public static partial class Ffmpeg
     /// <summary>
     /// Welche ffmpeg.exe die Kamera nimmt. mode: auto (neueste aus eigener und installierter, bei gleicher die eigene) |
     /// bundled (nur die eigene: nachgeladen oder eingebettet) | custom (der gewählte Pfad).
+    /// installed = schon gesuchte Liste aus <see cref="Installed"/> (sonst wird gesucht; jede Suche startet jedes ffmpeg kurz).
     /// </summary>
-    public static FfmpegFound? Resolve(string mode, string customPath, bool extract)
+    public static FfmpegFound? Resolve(string mode, string customPath, bool extract, IReadOnlyList<FfmpegFound>? installed = null)
     {
         if (mode == "custom")
             return !string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath)
@@ -199,7 +200,7 @@ public static partial class Ffmpeg
 
         var own = Own(extract);
         if (mode == "bundled") return own;
-        var installed = Installed();
+        installed ??= Installed();
         return installed.Concat(own is null ? [] : [own])
             .OrderByDescending(f => f.Parsed ?? new Version(0, 0))
             .ThenBy(f => f.Source == "system" ? 1 : 0)

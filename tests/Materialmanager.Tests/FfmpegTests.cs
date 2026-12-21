@@ -61,4 +61,13 @@ public sealed class FfmpegTests
         Assert.False(Ffmpeg.IsNewer(offer, "9.1-essentials_build"));
         Assert.False(Ffmpeg.IsNewer(offer, "9.2-essentials_build"));
     }
+
+    [Fact]
+    public void ResolveUsesTheListItIsGiven()
+    {
+        // ein Pfad, den es nicht gibt: würde Resolve selbst suchen, käme er nie in die Auswahl
+        var given = new List<FfmpegFound> { new(@"C:\gibt-es-nicht\ffmpeg.exe", "99.0-full_build", "system") };
+        var r = Ffmpeg.Resolve("auto", "", extract: false, given);
+        Assert.Equal(@"C:\gibt-es-nicht\ffmpeg.exe", r?.Path);
+    }
 }
