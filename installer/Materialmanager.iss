@@ -27,8 +27,8 @@ VersionInfoProductVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 VersionInfoCompany=Hiarni
+; Keine Auswahl „Für alle Benutzer“: unter Programme dürfte die App ihre EXE beim Update nicht tauschen
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
