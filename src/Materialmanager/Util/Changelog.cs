@@ -9,7 +9,7 @@ public static partial class Changelog
 
     public static IReadOnlyList<Entry> Load()
     {
-        using var stream = typeof(Changelog).Assembly.GetManifestResourceStream("Changelog.de.md");
+        using var stream = typeof(Changelog).Assembly.GetManifestResourceStream(Tr.En ? "Changelog.en.md" : "Changelog.de.md");
         return stream is null ? [] : Parse(new StreamReader(stream).ReadToEnd());
     }
 
@@ -42,11 +42,13 @@ public static partial class Changelog
         }
     }
 
-    /// <summary>Hauptpunkte („* “) aus dem deutschen Abschnitt der Release-Notizen, höchstens vier.</summary>
-    public static string[] News(string? notes)
+    /// <summary>Hauptpunkte („* “) aus dem Abschnitt der Release-Notizen in der Sprache der Oberfläche, höchstens vier.</summary>
+    public static string[] News(string? notes, bool en = false)
     {
+        var mine = en ? "English" : "Deutsch";
+        var other = en ? "Deutsch" : "English";
         if (string.IsNullOrWhiteSpace(notes)) return [];
-        bool sections = notes.Contains("# ", StringComparison.Ordinal) && notes.Contains("Deutsch", StringComparison.Ordinal);
+        bool sections = notes.Contains("# ", StringComparison.Ordinal) && notes.Contains(mine, StringComparison.Ordinal);
         bool inside = !sections;
         var list = new List<string>();
         foreach (var raw in notes.Split('\n'))
@@ -54,8 +56,8 @@ public static partial class Changelog
             var line = raw.Trim();
             if (line.StartsWith('#'))
             {
-                if (line.Contains("Deutsch", StringComparison.Ordinal)) inside = true;
-                else if (line.Contains("English", StringComparison.Ordinal)) inside = false;
+                if (line.Contains(mine, StringComparison.Ordinal)) inside = true;
+                else if (line.Contains(other, StringComparison.Ordinal)) inside = false;
             }
             else if (inside && line.StartsWith("* ", StringComparison.Ordinal) && Clean(line[2..]) is { Length: > 0 } text) list.Add(text);
         }

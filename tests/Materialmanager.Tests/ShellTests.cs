@@ -45,6 +45,13 @@ public sealed class ChangelogTests
     }
 
     [Fact]
+    public void NewsInEnglishTakesTheEnglishSection()
+    {
+        var notes = "### 🇩🇪 Deutsch\n* Neu A\n* Neu B\n### 🇬🇧 English\n* New A\n";
+        Assert.Equal(["New A"], Changelog.News(notes, en: true));
+    }
+
+    [Fact]
     public void EmbeddedChangelogMatchesAssemblyVersion()
     {
         var list = Changelog.Load();

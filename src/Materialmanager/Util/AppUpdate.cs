@@ -85,7 +85,7 @@ public static partial class AppUpdate
             var sha = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..].ToLowerInvariant() : null;
             // die Signatur zählt nur für ein Paket genau dieser Version (ein altes, signiertes Paket gilt nicht als neues)
             bool signed = sha is not null && name.Contains("-" + tag, StringComparison.OrdinalIgnoreCase) && IsSigned(notes, name, sha, publicKey);
-            return new AppRelease(version, uri, page, sha, signed, Changelog.News(notes));
+            return new AppRelease(version, uri, page, sha, signed, Changelog.News(notes, Tr.En));
         }
         return null;
     }
