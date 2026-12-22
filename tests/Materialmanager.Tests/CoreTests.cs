@@ -640,3 +640,28 @@ public sealed class PrintEndAfterRestartTests
     public void StoppingIsNotAFailure(string stage, string? code, string expected) =>
         Assert.Equal(expected, PrinterManager.EndResult(stage, code));
 }
+
+
+public sealed class TrackPlanTests
+{
+    static PrinterStatus S(string stage, string file, int pct = 0, string? code = null) =>
+        new() { Stage = stage, File = file, Percent = pct, PrintErrorCode = code };
+
+    [Fact] public void FirstReportOfAPrintStartsAJob() => Assert.Equal((null, true), PrinterManager.Plan(false, null, null, S("PREPARE", "a")));
+    [Fact] public void TheSamePrintContinues() => Assert.Equal((null, false), PrinterManager.Plan(true, "a", 40, S("RUNNING", "a", 41)));
+    [Fact] public void AnotherFileEndsThePreviousOne() => Assert.Equal(("cancelled", true), PrinterManager.Plan(true, "a", 40, S("RUNNING", "b", 2)));
+    [Fact] public void TheSameFileFromTheStartAgainIsANewRun() => Assert.Equal(("finished", true), PrinterManager.Plan(true, "a", 97, S("RUNNING", "a", 3)));
+    [Fact] public void PreparingTheSameFileAgainDoesNotEndTheOldRunYet() => Assert.Equal((null, false), PrinterManager.Plan(true, "a", 60, S("PREPARE", "a", 0)));
+    [Fact] public void ACancelInPreparationEndsAsCancelled() => Assert.Equal(("cancelled", false), PrinterManager.Plan(true, "a", 0, S("FAILED", "a", 0, "0300400C")));
+    [Fact] public void FinishEndsAsFinished() => Assert.Equal(("finished", false), PrinterManager.Plan(true, "a", 99, S("FINISH", "a", 100)));
+    [Fact] public void IdleWithoutAJobDoesNothing() => Assert.Equal((null, false), PrinterManager.Plan(false, null, null, S("IDLE", "")));
+
+    [Fact]
+    public void ASwitchToABackupSpoolIsNoticed()
+    {
+        var f = new List<JobFilament> { new() { Slot = "ams:0:0", Grams = 900 } };
+        Assert.False(PrinterManager.SwitchedSlots(["ams:0:0"], f));
+        Assert.True(PrinterManager.SwitchedSlots(["ams:0:0", "ams:0:1"], f));
+        Assert.False(PrinterManager.SwitchedSlots(["ams:0:1"], [new JobFilament { Grams = 10 }]));   // ohne Zuordnung nichts zu vergleichen
+    }
+}

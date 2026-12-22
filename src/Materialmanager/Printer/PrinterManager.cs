@@ -47,6 +47,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
     private readonly ConcurrentDictionary<string, byte> _starting = new();
+    // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _usedSlots = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
 
@@ -349,16 +351,9 @@ public sealed class PrinterManager : IAsyncDisposable
 
             if (printing && !string.IsNullOrWhiteSpace(st.File))
             {
-                if (running != null && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase))
+                if (running != null && Plan(true, runningName, runningPct, st).FinishAs is { } before)
                 {
-                    Finish(running, "cancelled", st);
-                    running = null;
-                }
-                // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
-                // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
-                else if (running != null && NewRunOfSameFile(runningPct, st))
-                {
-                    Finish(running, runningPct >= 95 ? "finished" : "cancelled", st);
+                    Finish(running, before, st);
                     running = null;
                 }
                 // Druck lief schon vor dem Programmstart: Aufnahme und Zeitraffer wieder aufnehmen
@@ -385,13 +380,15 @@ public sealed class PrinterManager : IAsyncDisposable
                         j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem;
                     });
                 }
+                if (st.Stage == "RUNNING" && st.ActiveSlot is { } active)
+                    _usedSlots.GetOrAdd(running, _ => new ConcurrentDictionary<string, byte>()).TryAdd(active, 0);
                 RearmRecording(st, running);
                 Progress(st, running);
                 return;
             }
             if (!printing && running != null)
             {
-                var result = EndResult(st.Stage, st.PrintErrorCode);
+                var result = Plan(true, runningName, runningPct, st).FinishAs ?? EndResult(st.Stage, st.PrintErrorCode);
                 Finish(running, result, st);
                 if (result == "finished" && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
@@ -445,9 +442,32 @@ public sealed class PrinterManager : IAsyncDisposable
         return planned < now ? planned : now;
     }
 
+    /// <summary>Lief der Druck auch aus einem Fach, das beim Start keinem Filament zugeordnet war (AMS-Nachfüllung)?</summary>
+    public static bool SwitchedSlots(IEnumerable<string> used, IEnumerable<JobFilament> filaments)
+    {
+        var planned = filaments.Where(f => f.Slot != null && f.Grams > 0).Select(f => f.Slot!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return planned.Count > 0 && used.Any(s => !planned.Contains(s));
+    }
+
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
     public static Sighting? StoredSighting(string? seenAt, int? remainingMin) =>
         DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0) : null;
+
+    /// <summary>Was eine Druckermeldung für den laufenden Druck heißt: beenden (mit welchem Ergebnis) und ob ein neuer beginnt.</summary>
+    public static (string? FinishAs, bool Start) Plan(bool hasRunning, string? runningName, int? runningPct, PrinterStatus st)
+    {
+        var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
+        if (printing && !string.IsNullOrWhiteSpace(st.File))
+        {
+            // Andere Datei: der vorige ist vorbei
+            if (hasRunning && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase)) return ("cancelled", true);
+            // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
+            // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
+            if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
+            return (null, !hasRunning);
+        }
+        return (!printing && hasRunning ? EndResult(st.Stage, st.PrintErrorCode) : null, false);
+    }
 
     /// <summary>Endzustand des Druckers als Ergebnis. Ein Stopp meldet die Firmware als „FAILED“ mit 0300400C.</summary>
     public static string EndResult(string stage, string? printErrorCode) => stage switch
@@ -490,8 +510,7 @@ public sealed class PrinterManager : IAsyncDisposable
             try
             {
                 StartRecording(printerId, jobId, false, lost.Part);
-                // Druck ist während des Startens zu Ende gegangen: die Aufnahme gehört zu keinem laufenden Druck mehr
-                if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) { StopRecording(printerId, jobId); return; }
+                if (StopIfJobOver(printerId, jobId)) return;
                 _recLost.TryRemove(jobId, out _);
                 Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Videoaufnahme läuft wieder", "Video recording resumed") });
             }
@@ -569,8 +588,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 StopRecording(printerId, old.JobId);
             }
             StartRecording(printerId, jobId, false);
-            // Druck schon während des Startens zu Ende (gleich abgebrochen): keine Aufnahme ohne Druck
-            if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) StopRecording(printerId, jobId);
+            StopIfJobOver(printerId, jobId);
         }
         catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) }); }
     });
@@ -763,6 +781,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _firstLayerSent.TryRemove(jobId, out _);
         _lastPercent.TryRemove(jobId, out _);
         _recLost.TryRemove(jobId, out _);
+        _usedSlots.TryRemove(jobId, out var usedSlots);
         var now = DateTime.Now;
         // Nach einer Lücke (Ruhezustand): ist die gemeldete Restzeit inzwischen um, war der Druck fertig,
         // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
@@ -814,7 +833,9 @@ public sealed class PrinterManager : IAsyncDisposable
         var hasUsage = job.Filaments.Any(f => f.Grams > 0);
         try
         {
-            if (mode == "auto" && hasUsage && !unknownShare && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
+            // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung): wie viel von welcher, weiß nur der Nutzer
+            var switched = usedSlots != null && SwitchedSlots(usedSlots.Keys, job.Filaments);
+            if (mode == "auto" && hasUsage && !unknownShare && !switched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
             {
                 Book(job.Id, job.Filaments);
                 Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
@@ -1262,6 +1283,16 @@ public sealed class PrinterManager : IAsyncDisposable
         });
     }
 
+    /// <summary>Druck ist während des Startens einer Aufnahme zu Ende gegangen: mit dem üblichen Nachlauf beenden
+    /// (wie beim Druckende, damit das fertige Teil noch drauf ist), statt den leeren Drucker weiter zu filmen.</summary>
+    private bool StopIfJobOver(string printerId, string jobId)
+    {
+        if (_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) return false;
+        var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
+        _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(_ => StopRecording(printerId, jobId));
+        return true;
+    }
+
     /// <summary>Kamera ist während der Aufnahme abgebrochen: neuer Teil, solange der Druck läuft (höchstens 5 Teile).</summary>
     private void OnRecordingFailed(string printerId, RecSession session, string error)
     {
@@ -1283,14 +1314,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     // inzwischen fertig geworden? Dann nicht wieder anfangen
                     if (!session.Manual && !_store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running"))) return;
                     StartRecording(printerId, session.JobId, session.Manual, session.Part + 1);
-                    // Druck ist während des Startens zu Ende gegangen: keine Aufnahme des leeren Druckers
-                    // (mit dem üblichen Nachlauf, wie beim Druckende, damit das fertige Teil noch drauf ist)
-                    if (!session.Manual && !_store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running")))
-                    {
-                        var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
-                        _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(___ => StopRecording(printerId, session.JobId));
-                        return;
-                    }
+                    if (!session.Manual && session.JobId is { } sj && StopIfJobOver(printerId, sj)) return;
                     Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Kamera kurz unterbrochen, Aufnahme läuft in einem neuen Teil weiter", "Camera briefly interrupted, recording continues in a new part") });
                 }
                 catch (Exception ex)
