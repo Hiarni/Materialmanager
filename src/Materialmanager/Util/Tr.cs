@@ -75,7 +75,7 @@ public static class Tr
         ["Drucker nicht gefunden."] = "Printer not found.",
         ["Die Datei gibt es nicht mehr."] = "The file no longer exists.",
         ["Den Drucker gibt es nicht mehr."] = "The printer no longer exists.",
-        ["Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und neu planen."] = "A print has finished on the printer since this was planned. Please check the build plate and plan again.",
+        ["Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und „Platte ist frei“ wählen oder neu planen."] = "A print has finished on the printer since this was planned. Please check the build plate and choose “Plate is clear” or plan again.",
         ["Der Drucker hat den Start nicht bestätigt."] = "The printer did not confirm the start.",
         ["Der Drucker war nach dem Senden nicht mehr erreichbar. Bitte am Drucker nachsehen, ob der Druck läuft."] = "The printer could not be reached after sending. Please check on the printer whether the print is running.",
         ["Der Ordner ist gerade nicht erreichbar."] = "The folder is not reachable right now.",

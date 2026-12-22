@@ -256,7 +256,8 @@ export function createMock(dispatch: Dispatch) {
     nozzles: makeNozzles(),
     fileProjects: MODELS.map((m, i) => ({ path: ADIR + '\\' + m[0], project: i === 3 ? 'Weihnachten' : i % 4 === 1 ? 'Werkstatt-Ordnung' : i % 5 === 2 ? 'Gartenhaus' : '' })).filter((x) => x.project),
     scheduled: [
-      { id: 'sc1', path: QDIR + '\\' + QUEUE[1], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(3600000) },
+      { id: 'sc1', path: QDIR + '\\' + QUEUE[1], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(DAY * 2) },
+      { id: 'sc2', path: QDIR + '\\' + QUEUE[2], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 11 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(DAY * 2), clearedAt: iso(0) },
     ],
     videos: jobs.filter((j) => j.result !== 'running').slice(0, 9).map((j, i) => ({
       id: 'v' + i, path: 'C:\\Videos\\' + j.name + '.mp4', printerId: 'pr1', jobId: j.id, manual: false, part: 1,
@@ -479,6 +480,11 @@ export function createMock(dispatch: Dispatch) {
       state.scheduled = [...(state.scheduled ?? []), sp]
       dispatch('store.changed', null)
       return sp
+    },
+    'schedule.plateClear': (p) => {
+      state.scheduled = (state.scheduled ?? []).map((x) => (x.id === p.id ? { ...x, clearedAt: new Date().toISOString() } : x))
+      dispatch('store.changed', null)
+      return null
     },
     'schedule.remove': (p) => {
       state.scheduled = (state.scheduled ?? []).filter((x) => x.id !== p.id)

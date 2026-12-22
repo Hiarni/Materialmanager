@@ -122,6 +122,7 @@ export interface ScheduledPrint {
   state: 'waiting' | 'started' | 'failed'
   error: string | null
   createdAt: string
+  clearedAt?: string | null
 }
 
 export interface VideoFile {

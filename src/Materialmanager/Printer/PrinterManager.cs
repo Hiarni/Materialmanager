@@ -1110,6 +1110,13 @@ public sealed class PrinterManager : IAsyncDisposable
         return sp;
     }
 
+    /// <summary>„Platte ist frei“: der wartende Plan darf trotz eines Druckendes seit dem Planen starten.</summary>
+    public void PlateCleared(string id)
+    {
+        _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == id && x.State == "waiting") is { } x) x.ClearedAt = Now.Iso(); });
+        Notify?.Invoke("schedule.changed", new { });
+    }
+
     public void Unschedule(string id)
     {
         _store.Write(d => d.Scheduled.RemoveAll(x => x.Id == id));
@@ -1179,7 +1186,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     var since = PlateCheckFrom(sp, atB);
                     if (_store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, since)) || _endSeen.TryGetValue(sp.PrinterId, out var endSeen) && endSeen > since)
                     {
-                        FailScheduled(sp, name, "Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und neu planen.");
+                        FailScheduled(sp, name, "Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und „Platte ist frei“ wählen oder neu planen.");
                         continue;
                     }
                 }
@@ -1287,9 +1294,13 @@ public sealed class PrinterManager : IAsyncDisposable
         x.PrinterId == printerId && x.State is "started" or "failed" && DateTime.TryParse(x.SentAt, out var sent)
         && Since(sent, now) < TimeSpan.FromHours(3);
 
-    /// <summary>Ab wann ein Druckende den Plan blockiert: seit dem Planen, spätestens ab der Startzeit.</summary>
-    public static DateTime PlateCheckFrom(ScheduledPrint sp, DateTime at) =>
-        DateTime.TryParse(sp.CreatedAt, out var created) && created < at ? created : at;
+    /// <summary>Ab wann ein Druckende den Plan blockiert: seit dem Planen (spätestens ab der Startzeit), oder seit
+    /// „Platte ist frei“, wenn das später war.</summary>
+    public static DateTime PlateCheckFrom(ScheduledPrint sp, DateTime at)
+    {
+        var from = DateTime.TryParse(sp.CreatedAt, out var created) && created < at ? created : at;
+        return DateTime.TryParse(sp.ClearedAt, out var cleared) && cleared > from ? cleared : from;
+    }
 
     /// <summary>Vergangene Zeit, auch über die Zeitumstellung hinweg richtig (beide Zeiten sind Ortszeit).</summary>
     public static TimeSpan Since(DateTime from, DateTime to) => to.ToUniversalTime() - from.ToUniversalTime();

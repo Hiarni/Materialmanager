@@ -668,3 +668,22 @@ public class FixReview14Tests
     }
 
 }
+
+public class PlateClearedTests
+{
+    [Fact]
+    public void PlateClearedMovesTheCheckForward()
+    {
+        var at = new DateTime(2026, 12, 23, 2, 0, 0);
+        var sp = new ScheduledPrint { CreatedAt = "2026-12-22T18:00:00", At = "2026-12-23T02:00:00" };
+        Assert.Equal(new DateTime(2026, 12, 22, 18, 0, 0), PrinterManager.PlateCheckFrom(sp, at));
+        // Druck endet 20:00, Platte um 21:00 geräumt: das Ende um 20:00 blockiert nicht mehr
+        sp.ClearedAt = "2026-12-22T21:00:00";
+        var from = PrinterManager.PlateCheckFrom(sp, at);
+        Assert.Equal(new DateTime(2026, 12, 22, 21, 0, 0), from);
+        Assert.False(PrinterManager.BusyAtStart([new PrintJob { PrinterId = "p", EndedAt = "2026-12-22T20:00:00" }], "p", from));
+        // Bestätigt erst nach der Startzeit (Drucker war bis 03:00 belegt): zählt trotzdem ab dem Klick
+        sp.ClearedAt = "2026-12-23T03:30:00";
+        Assert.Equal(new DateTime(2026, 12, 23, 3, 30, 0), PrinterManager.PlateCheckFrom(sp, at));
+    }
+}

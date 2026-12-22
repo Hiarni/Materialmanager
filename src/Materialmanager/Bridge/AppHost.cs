@@ -1008,6 +1008,7 @@ public sealed class AppHost : IAsyncDisposable
             return Printers.Schedule(sp);
         });
         On("schedule.remove", p => { Printers.Unschedule(S(p, "id")); return null; });
+        On("schedule.plateClear", p => { Printers.PlateCleared(S(p, "id")); return null; });
 
         // ---- Handy-Hinweise und Fehlertexte
         On("push.test", async _ =>

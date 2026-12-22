@@ -7,7 +7,7 @@
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import FileDrawer from '../dialogs/FileDrawer.svelte'
   import MovePicker from '../dialogs/MovePicker.svelte'
-  import type { FileEntry, FilamentUse } from '../lib/types'
+  import type { FileEntry, FilamentUse, ScheduledPrint } from '../lib/types'
   import { matchStock } from '../lib/match'
   import { duration, shortDuration, grams, colorDistance, money } from '../lib/util'
   import { mm } from '../lib/nozzles'
@@ -100,6 +100,14 @@
 
   // Geplante Drucke
   const scheduled = $derived((app.data.scheduled ?? []).slice().sort((a, b) => a.at.localeCompare(b.at)))
+  // Seit dem Planen (oder seit „Platte ist frei“) ist auf dem Drucker ein Druck fertig geworden: das Teil liegt wohl noch
+  // auf der Platte, der Plan startet erst nach Bestätigung (wie im Programm: PlateCheckFrom)
+  function plateBusy(sp: ScheduledPrint) {
+    if (sp.state !== 'waiting') return false
+    let from = sp.createdAt < sp.at ? sp.createdAt : sp.at
+    if (sp.clearedAt && sp.clearedAt > from) from = sp.clearedAt
+    return app.data.jobs.some((j) => j.printerId === sp.printerId && !!j.endedAt && j.endedAt > from)
+  }
   const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && (x.state === 'waiting' || x.state === 'started'))
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
@@ -272,11 +280,13 @@
             <span class="when num">{when(sp.at)}</span>
             <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
             {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
+            {#if plateBusy(sp)}<button class="btn sm" onclick={() => app.run('schedule.plateClear', { id: sp.id }, t('Platte als frei gemerkt'))}><Icon name="check" size={14} /> {t('Platte ist frei')}</button>{/if}
             <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf -->
             {#if sp.state === 'started'}<span class="badge accent"><Icon name="send" size={12} /> {t('an den Drucker geschickt')}</span>
             {:else}<button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>{/if}
           </div>
           {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
+          {#if plateBusy(sp)}<p class="plan-warn small"><Icon name="alert" size={13} /> {t('Seit dem Planen ist auf diesem Drucker ein Druck fertig geworden. Liegt nichts mehr auf der Platte, bestätige das, sonst startet der Plan nicht.')}</p>{/if}
         {/each}
       </div>
     {/if}
@@ -441,6 +451,13 @@
   .plan-err {
     margin: -4px 0 4px 140px;
     color: var(--bad);
+  }
+  .plan-warn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 4px 140px;
+    color: var(--warn);
   }
   .planned {
     color: var(--accent);

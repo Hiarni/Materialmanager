@@ -179,6 +179,8 @@ public sealed class ScheduledPrint
     public string? SentAt { get; set; }
     public string? Error { get; set; }
     public string CreatedAt { get; set; } = Now.Iso();
+    /// <summary>„Platte ist frei“: Druckenden davor blockieren den Plan nicht mehr.</summary>
+    public string? ClearedAt { get; set; }
 }
 
 public sealed class PrinterConfig
