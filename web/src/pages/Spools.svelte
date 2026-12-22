@@ -49,7 +49,8 @@
     if (app.data.spools.some((x) => !x.brand.trim())) names.push(NO_BRAND)
     const tiles = names.map((name) => {
       const all = app.data.spools.filter((x) => (name === NO_BRAND ? !x.brand.trim() : sameBrand(x.brand.trim(), name)))
-      const list = byStatus.filter((x) => all.includes(x))
+      const inAll = new Set(all)
+      const list = byStatus.filter((x) => inAll.has(x))
       const info = app.data.brands.find((b) => sameBrand(b.name, name))
       const sorts = new Set([...all.map((x) => sortKey(x.material, x.variant)), ...(info?.sorts ?? []).map((y) => sortKey(y.material, y.variant))])
       const colors: string[] = []
@@ -274,6 +275,8 @@
   function onKey(e: KeyboardEvent) {
     const t = e.target as HTMLElement | null
     if (t?.closest('input, textarea, select, .modal')) return
+    // Spulen-Fenster, Menü oder Dialog offen: Esc und Rücktaste gehören denen, nicht der Ansicht dahinter
+    if (app.spoolDrawer || menu || document.querySelector('.backdrop')) return
     if (e.key === 'Escape') {
       if (selected.size) selected = new Set()
       else if (browse === 'brands' && sortSel) openSort(null)

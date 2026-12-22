@@ -103,9 +103,17 @@
     }
   }
 
+  // Läuft schon: ein zweiter Klick startet sonst einen zweiten Download derselben Datei
+  let downloading = $state<string[]>([])
   async function downloadRemote(f: RemoteFile) {
-    const p = await app.run<string>('printer.fileDownload', { id, path: f.path }, t('In die Warteschlange geladen'))
-    if (p) app.filesVersion++
+    if (downloading.includes(f.path)) return
+    downloading = [...downloading, f.path]
+    try {
+      const p = await app.run<string>('printer.fileDownload', { id, path: f.path }, t('In die Warteschlange geladen'))
+      if (p) app.filesVersion++
+    } finally {
+      downloading = downloading.filter((x) => x !== f.path)
+    }
   }
 
   async function deleteRemote(f: RemoteFile) {
@@ -406,7 +414,7 @@
                     <span class="grow ellipsis" title={f.name}>{f.name}</span>
                     <span class="faint small num">{bytes(f.size)}</span>
                     <span class="faint small">{date(f.modified)}</span>
-                    {#if /\.3mf$/i.test(f.name)}<button class="btn icon sm ghost" title={t('In die Warteschlange laden')} onclick={() => downloadRemote(f)}><Icon name="download" size={15} /></button>{/if}
+                    {#if /\.3mf$/i.test(f.name)}<button class="btn icon sm ghost" title={t('In die Warteschlange laden')} disabled={downloading.includes(f.path)} onclick={() => downloadRemote(f)}><Icon name="download" size={15} /></button>{/if}
                     <button class="btn icon sm ghost" title={t('Vom Drucker löschen')} onclick={() => deleteRemote(f)}><Icon name="trash" size={15} /></button>
                   {/if}
                 </li>

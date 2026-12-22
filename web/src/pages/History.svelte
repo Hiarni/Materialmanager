@@ -184,7 +184,7 @@
   {#if tab === 'jobs'}
     <div class="page-tools">
       <button class="chip" class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('Alle')}</button>
-      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>{t('Nicht gebucht')} <span class="count">{app.pendingReviews.length}</span></button>
+      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>{t('Nicht gebucht')} <span class="count">{app.pendingReviews.filter((j) => inRange(j.startedAt)).length}</span></button>
       <button class="chip" class:on={filter === 'finished'} onclick={() => (filter = 'finished')}>{t('Fertig')}</button>
       <button class="chip" class:on={filter === 'failed'} onclick={() => (filter = 'failed')}>{t('Fehlgeschlagen')}</button>
     </div>

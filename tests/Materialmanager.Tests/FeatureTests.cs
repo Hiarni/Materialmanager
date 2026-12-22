@@ -792,3 +792,28 @@ public class DataRound15Tests
         finally { foreach (var f in Directory.GetFiles(dir)) File.SetAttributes(f, FileAttributes.Normal); Directory.Delete(dir, true); }
     }
 }
+
+public class UiRound15Tests
+{
+    private static string Web(string rel)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "web", "src", rel));
+    }
+
+    [Fact]
+    public void KValueAndLowStockAcceptAnyValue()
+    {
+        // Messwerte wie K 0,0215 oder Warnschwelle 75 g: ein fester Schritt blockiert das Speichern
+        foreach (var line in Web("dialogs/SpoolEditor.svelte").Split('\n').Where(l => l.Contains("type=\"number\"") && (l.Contains("bind:value={e.k}") || l.Contains("bind:value={s.lowStock}"))))
+            Assert.Contains("step=\"any\"", line);
+    }
+
+    [Fact]
+    public void FileDialogsShowAReadError()
+    {
+        Assert.Contains("readError", Web("dialogs/BookDialog.svelte"));
+        Assert.Contains("readError", Web("dialogs/PrintDialog.svelte"));
+    }
+}

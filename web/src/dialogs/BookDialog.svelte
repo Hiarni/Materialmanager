@@ -20,6 +20,7 @@
   let rows = $state<JobFilament[]>(job?.filaments.map((f) => ({ ...f })) ?? [])
   let archiveAfter = $state(true)
   let busy = $state(false)
+  let readError = $state('')
 
   const spools = $derived(app.data.spools.filter((s) => s.status !== 'archived').sort((a, b) => a.material.localeCompare(b.material) || a.colorName.localeCompare(b.colorName)))
 
@@ -30,7 +31,7 @@
       archiveAfter = d.entry.location === 'queue'
       plate = (d.info.plates.find((p) => p.sliced) ?? d.info.plates[0])?.index ?? 1
       fill()
-    }).catch((e) => app.error(e))
+    }).catch((e) => { readError = e?.message ?? String(e) })
   }
 
   function fill() {
@@ -137,6 +138,8 @@
         </label>
       {/if}
     </div>
+  {:else if req.path && readError}
+    <div class="empty"><Icon name="alert" size={26} /><p>{t('Die Datei ist nicht lesbar: {error}', { error: readError })}</p></div>
   {:else if req.path}
     <p class="muted">{t('Datei wird gelesen …')}</p>
   {/if}

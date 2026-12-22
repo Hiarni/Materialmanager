@@ -300,7 +300,7 @@
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>
                     {:else}<span class="grow ellipsis">{printerName(e.printerId)}</span>{/if}
                     <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label={t('Düse')} /><span class="unit">mm</span></div>
-                    <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="0.001" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = localIso() }} /></div>
+                    <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="any" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = localIso() }} /></div>
                     <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? t('von Hand') : e.caliIdx != null ? t('Profil {n}', { n: e.caliIdx }) : t('gelernt')}</span>
                     <button type="button" class="btn icon sm ghost" title={t('Entfernen')} onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
                   </li>
@@ -321,7 +321,7 @@
           </label>
           <label class="field">
             <span>{t('Eigene Warngrenze')}</span>
-            <div class="input-group"><input class="input num" type="number" min="0" step="10" bind:value={s.lowStock} placeholder={String(app.data.settings.lowStockGrams)} /><span class="unit">g</span></div>
+            <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={s.lowStock} placeholder={String(app.data.settings.lowStockGrams)} /><span class="unit">g</span></div>
             <small>{t('Leer lassen für die allgemeine Grenze.')}</small>
           </label>
           <label class="field span2">

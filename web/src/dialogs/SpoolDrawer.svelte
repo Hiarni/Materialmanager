@@ -1,5 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte'
+  // Doppelklick legt sonst zwei Kopien an
+  let duplicating = $state(false)
   import Drawer from '../lib/components/Drawer.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
@@ -153,7 +155,7 @@
     {/if}
 
     {#snippet footer()}
-      <button class="btn sm" onclick={() => app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert'))}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
+      <button class="btn sm" disabled={duplicating} onclick={async () => { duplicating = true; try { await app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert')) } finally { duplicating = false } }}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
       {#if s.status === 'archived'}
         <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'active' }, t('Zurück im Bestand'))}><Icon name="inbox" size={15} /> {t('Zurück in den Bestand')}</button>
       {:else}

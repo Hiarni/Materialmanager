@@ -51,7 +51,8 @@
     info = d.info
     plateUrl = d.plateUrl
     plate = (d.info.plates.find((p) => p.sliced) ?? d.info.plates[0])?.index ?? 1
-  }).catch((e) => app.error(e))
+  }).catch((e) => { readError = e?.message ?? String(e) })
+  let readError = $state('')
 
   const printer = $derived(app.printers[printerId])
   const trays = $derived<TrayState[]>(printer ? [...printer.ams.flatMap((a) => a.trays), ...printer.external].filter((t) => !t.empty) : [])
@@ -176,7 +177,9 @@
 </script>
 
 <Modal title={t('Drucken')} subtitle={entry ? fileStem(entry.name) : ''} width={720} onclose={() => !busy && (app.printDialog = null)}>
-  {#if !info}
+  {#if !info && readError}
+    <div class="empty"><Icon name="alert" size={26} /><p>{t('Die Datei ist nicht lesbar: {error}', { error: readError })}</p></div>
+  {:else if !info}
     <p class="muted">{t('Datei wird gelesen …')}</p>
   {:else}
     <div class="top">
