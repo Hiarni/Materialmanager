@@ -574,6 +574,7 @@ public sealed class AppHost : IAsyncDisposable
             // Vollständig: Statistik, Jahresrückblick und Düsenstunden rechnen über alles (die Listen zeigen nur die neuesten)
             usage = d.Usage,
             jobs = d.Jobs,
+            lastEndAt = d.LastEndAt,
             printers = d.Printers,
             slotLinks = d.SlotLinks,
             brands = d.Brands,

@@ -56,6 +56,9 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Fremdes Druckende, zuerst gesehen um: erst nach 30 Sekunden gleichem Stand gilt es.</summary>
     private readonly ConcurrentDictionary<string, (string Key, DateTime At)> _endCandidate = new();
     private readonly ConcurrentDictionary<string, DateTime> _seenStored = new();
+    /// <summary>Je Druck: Versuche, seine Datei vom Drucker zu holen, und wann der letzte war.</summary>
+    private readonly ConcurrentDictionary<string, (int Count, DateTime At)> _fetchTries = new();
+    private readonly ConcurrentDictionary<string, byte> _fetching = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _usedSlots = new();
     private readonly System.Threading.Timer _scheduleTimer;
@@ -409,6 +412,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
                     _usedSlots.GetOrAdd(running, _ => new ConcurrentDictionary<string, byte>()).TryAdd(active, 0);
                 RearmRecording(st, running);
+                RetryJobFile(p, st, running);
                 Progress(st, running);
                 // Neuer Druck läuft: das vorige Teil ist abgenommen, kein „Teil kann runter“ mehr dafür
                 _coolWatch.TryRemove(st.Id, out _);
@@ -502,14 +506,22 @@ public sealed class PrinterManager : IAsyncDisposable
             if (hasRunning && OverdueRun(seen, st, reportAt, runningPct)) return ("finished", true);
             return (null, !hasRunning);
         }
-        return (!printing && hasRunning ? EndResult(st.Stage, st.PrintErrorCode) : null, false);
+        if (printing || !hasRunning) return (null, false);
+        // Ende einer anderen Datei (in der Lücke am Drucker oder per Handy gedruckt): deren Ergebnis gilt nicht für unseren Druck
+        return (OtherFile(runningName, st) ? "cancelled" : EndResult(st.Stage, st.PrintErrorCode), false);
     }
 
-    /// <summary>Endzustand des Druckers als Ergebnis. Ein Stopp meldet die Firmware als „FAILED“ mit 0300400C.</summary>
+    /// <summary>Meldet der Drucker eine andere Datei als die des laufenden Drucks? Ohne Dateinamen gilt es als dieselbe.</summary>
+    public static bool OtherFile(string? runningName, PrinterStatus st) =>
+        !string.IsNullOrWhiteSpace(st.File) && !string.IsNullOrWhiteSpace(runningName)
+        && !string.Equals(Library.StripExt(runningName), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Endzustand des Druckers als Ergebnis. Ein Stopp meldet die Firmware als „FAILED“ mit 0300400C
+    /// („Aufgabe abgebrochen“) oder 0500400E („Auftrag storniert“).</summary>
     public static string EndResult(string stage, string? printErrorCode) => stage switch
     {
         "FINISH" => "finished",
-        "FAILED" => printErrorCode == "0300400C" ? "cancelled" : "failed",
+        "FAILED" => printErrorCode is "0300400C" or "0500400E" ? "cancelled" : "failed",
         _ => "cancelled",
     };
 
@@ -531,9 +543,10 @@ public sealed class PrinterManager : IAsyncDisposable
     /// meldet er „fertig“ bis zum nächsten). Meldet er „bereit“, war er aus (Neustart): dann ist es offen. Ebenso offen: in der
     /// Vorbereitung angelegt (0 %) und seither lange nichts gesehen, denn der Druck kann gelaufen sein.
     /// </summary>
-    public static (string Result, bool AskShare) AfterGap(string result, string stage, int? percent, Sighting? seen, bool gapOurs, DateTime now)
+    public static (string Result, bool AskShare) AfterGap(string result, string stage, int? percent, Sighting? seen, bool gapOurs, DateTime now, bool otherFile = false)
     {
-        if (stage == "FAILED") return (result, false);
+        // Der Fehlschlag einer anderen Datei sagt nichts über unseren Druck: dann entscheidet die Restzeit
+        if (stage == "FAILED" && !otherFile) return (result, false);
         var flipped = ResultAfterGap(result, seen, now);
         if (flipped != result) return gapOurs || stage != "IDLE" ? (flipped, false) : (result, true);
         if (result == "cancelled" && percent == 0 && (seen is not { } s || now - s.At > TimeSpan.FromMinutes(10))) return (result, true);
@@ -561,9 +574,11 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool LateEnd(DateTime now, Sighting? seen) => seen is { } s && now - s.At > TimeSpan.FromMinutes(10);
 
     /// <summary>Ist auf dem Drucker seit der geplanten Startzeit ein Druck zu Ende gegangen? Dann war er zur Startzeit belegt
-    /// und das Teil liegt vermutlich noch auf der Platte.</summary>
-    public static bool BusyAtStart(IEnumerable<PrintJob> jobs, string printerId, DateTime at) =>
-        jobs.Any(j => j.PrinterId == printerId && (DateTime.TryParse(j.EndedAt, out var e) && e > at || DateTime.TryParse(j.EndSeenAt, out var s) && s > at));
+    /// und das Teil liegt vermutlich noch auf der Platte. <paramref name="lastEnds"/> zählt auch, wenn der Eintrag im Verlauf
+    /// inzwischen gelöscht ist.</summary>
+    public static bool BusyAtStart(IEnumerable<PrintJob> jobs, string printerId, DateTime at, IReadOnlyDictionary<string, string>? lastEnds = null) =>
+        lastEnds != null && lastEnds.TryGetValue(printerId, out var last) && DateTime.TryParse(last, out var l) && l > at
+        || jobs.Any(j => j.PrinterId == printerId && (DateTime.TryParse(j.EndedAt, out var e) && e > at || DateTime.TryParse(j.EndSeenAt, out var s) && s > at));
 
     /// <summary>Der Drucker meldet „fertig“ oder „abgebrochen“ für eine Datei, die nicht sein letzter bekannter Druck ist: gedruckt,
     /// während die App nicht zusah (PC schlief, Start am Drucker oder per Handy). Sein Teil kann noch auf der Platte liegen.</summary>
@@ -605,6 +620,7 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             if (!ForeignEnd(d.Jobs, d.EndsSeen, st)) return;
             d.EndsSeen[st.Id] = key;
+            d.LastEndAt[st.Id] = now;
             d.Jobs.Add(new PrintJob
             {
                 Name = st.File, PrinterId = st.Id, StartedAt = now, EndedAt = now, EndSeenAt = now,
@@ -739,7 +755,8 @@ public sealed class PrinterManager : IAsyncDisposable
 
         // Druck wurde z. B. aus Bambu Studio gestartet: die 3MF vom Drucker ist die gedruckte. Eine gleichnamige lokale
         // kann ungeslict oder älter sein; sie gibt nur vorläufige Werte, bis die vom Drucker da ist.
-        if (pend == null) _ = FetchJobFileFromPrinter(p.Config, job.Id, st);
+        // Auch beim eigenen Start, wenn die lokale Datei nicht lesbar war (NAS weg, verschoben).
+        if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
         if (_store.Read(d => d.Settings.FetchTimelapse)) _ = RememberTimelapses(p.Config, job.Id);
         if (_store.Read(d => d.Settings.RecordVideo)) AutoRecord(st.Id, job.Id);
         return job.Id;
@@ -895,10 +912,42 @@ public sealed class PrinterManager : IAsyncDisposable
         rest.StartsWith("CF", StringComparison.Ordinal) || rest.StartsWith("GF", StringComparison.Ordinal)
         || rest.EndsWith("CF", StringComparison.Ordinal) || rest.EndsWith("GF", StringComparison.Ordinal);
 
-    private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, PrinterStatus st)
+    /// <summary>Fehlt dem Druck noch die Verbrauchsliste aus der wirklich gedruckten Datei?</summary>
+    public static bool NeedsPrinterFile(PrintJob j) =>
+        !j.FileFetched && !j.Booked && (!j.StartedByApp || !j.Filaments.Any(f => f.Grams > 0));
+
+    /// <summary>Wieder versuchen (WLAN weg, Programm neu gestartet)? Alle 5 Minuten, höchstens 5 Versuche je Druck.</summary>
+    public static bool FetchDue(int count, DateTime lastTry, DateTime now) => count < 5 && now - lastTry >= TimeSpan.FromMinutes(5);
+
+    /// <summary>Während des Drucks: die Datei vom Drucker noch einmal holen, solange sie fehlt.</summary>
+    private void RetryJobFile(BambuPrinter p, PrinterStatus st, string jobId)
+    {
+        if (st.Stage != "RUNNING") return;
+        var (count, at) = _fetchTries.GetValueOrDefault(jobId, (0, DateTime.MinValue));
+        if (!FetchDue(count, at, DateTime.Now)) return;
+        if (_store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j && NeedsPrinterFile(j)))
+            FetchJobFile(p.Config, jobId, st.File, st);
+        else _fetchTries[jobId] = (int.MaxValue, DateTime.Now);
+    }
+
+    private void FetchJobFile(PrinterConfig cfg, string jobId, string file, PrinterStatus st)
+    {
+        if (!_fetching.TryAdd(jobId, 0)) return;
+        // Nur während des Drucks zählen: nach dem Ende gibt es keinen weiteren Versuch, der Eintrag bliebe liegen
+        if (_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running")))
+            _fetchTries[jobId] = (_fetchTries.GetValueOrDefault(jobId).Count + 1, DateTime.Now);
+        Task.Run(async () =>
+        {
+            try { await FetchJobFileFromPrinter(cfg, jobId, file, st); }
+            catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
+            finally { _fetching.TryRemove(jobId, out _); }
+        });
+    }
+
+    private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st)
     {
         var dir = Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName;
-        foreach (var remote in await PrinterFileCandidates(cfg, st.File))
+        foreach (var remote in await PrinterFileCandidates(cfg, file))
         {
             var local = Path.Combine(dir, jobId + "-" + Path.GetFileName(remote));
             try
@@ -933,6 +982,7 @@ public sealed class PrinterManager : IAsyncDisposable
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
                     }
                     j.Filaments = job.Filaments;
+                    j.FileFetched = true;
                     if (j.Plate <= 0) j.Plate = 1;
                     j.Thumb ??= thumbUrl;
                 });
@@ -961,6 +1011,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _recEmpty.TryRemove(jobId, out _);
         _usedSlots.TryRemove(jobId, out var usedSlots);
         _seenStored.TryRemove(jobId, out _);
+        _fetchTries.TryRemove(jobId, out _);
         var now = DateTime.Now;
         // Nach einer Lücke (Ruhezustand): ist die gemeldete Restzeit inzwischen um, war der Druck fertig,
         // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
@@ -971,7 +1022,8 @@ public sealed class PrinterManager : IAsyncDisposable
         Sighting? seen = seenEntry != default ? seenEntry : stored;
         // Lag die Lücke bei uns (Programm neu gestartet, PC schlief)? Sonst war der Drucker weg (ausgeschaltet)
         var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
-        (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now);
+        var other = OtherFile(_store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId)?.Name), st);
+        (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now, other);
         late = LateEnd(now, seen);
         var lateEnd = late;
         var seenEnd = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
@@ -979,6 +1031,7 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
             if (j != null) j.EndSeenAt = seenEnd;
+            d.LastEndAt[st.Id] = seenEnd;
             // Nur das Ende genau dieses Drucks: meldet der Drucker schon eine andere Datei (in der Lücke gedruckt),
             // muss die noch als fremdes Ende erkannt werden
             if (j != null && st.Stage is "FINISH" or "FAILED"
@@ -986,7 +1039,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 d.EndsSeen[st.Id] = EndKey(st);
             if (j == null) return;
             j.Result = result;
-            if (result != "finished")
+            // Meldet der Drucker schon eine andere Datei, gehört auch der Fehler zu der
+            if (result != "finished" && !other)
             {
                 var hms = st.Hms.FirstOrDefault(h => h.Text != null);
                 j.ErrorCode = st.PrintErrorCode ?? hms?.Code;
@@ -1042,6 +1096,9 @@ public sealed class PrinterManager : IAsyncDisposable
             Log.Error("Buchen", ex);
             Notify?.Invoke("job.review", new { id = job.Id });
         }
+
+        // Keine Verbrauchsliste bis zum Ende (kurzer Druck, WLAN war weg): ein letzter Versuch, danach wird nachgefragt
+        if (mode != "off" && !hasUsage && NeedsPrinterFile(job) && printer != null) FetchJobFile(printer.Config, job.Id, job.Name, st);
 
         // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
         try
@@ -1294,7 +1351,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (DateTime.TryParse(sp.At, out var atB))
                 {
                     var since = PlateCheckFrom(sp, atB);
-                    if (_store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, since)))
+                    if (_store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, since, d.LastEndAt)))
                     {
                         // Nicht gleich scheitern: bis 30 Minuten nach der Startzeit lässt sich „Platte ist frei“ noch wählen,
                         // danach scheitert der Plan über die Regel oben mit diesem Text
@@ -1334,7 +1391,10 @@ public sealed class PrinterManager : IAsyncDisposable
                     startedNow.Add(sp.PrinterId);
                     _lastScheduledStart[sp.PrinterId] = DateTime.Now;
                     attempt = DateTime.Now;
-                    await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { }, ConfirmWindow);
+                    await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { }, ConfirmWindow,
+                        // Nach dem Hochladen noch einmal: Plan noch da, PC nicht eingeschlafen, kein Druck dazwischen fertig geworden
+                        () => _wokeAt <= attempt && _store.Read(d => d.Scheduled.Any(x => x.Id == sp.Id)
+                            && !(DateTime.TryParse(sp.At, out var atS) && BusyAtStart(d.Jobs, sp.PrinterId, PlateCheckFrom(sp, atS), d.LastEndAt))));
                     // Erst gestartet, wenn der Drucker ihn meldet (ConfirmScheduled); lehnt er ab, 10 Minuten nach dem Senden als gescheitert
                     var still = false;
                     _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id && x.State == "started") is { } x) { x.SentAt = Now.Iso(); still = true; } });
@@ -1358,6 +1418,11 @@ public sealed class PrinterManager : IAsyncDisposable
                         x.Error = msg;
                         if (!reached) { x.State = "waiting"; x.SentAt = null; }
                     });
+                }
+                // Während des Hochladens belegt: weiter warten, die Prüfungen oben (Platte, 30 Minuten) laufen beim nächsten Versuch neu
+                catch (PrinterBusyException ex)
+                {
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "waiting"; x.SentAt = null; x.Error = Tr.Message(ex.Message); } });
                 }
                 catch (Exception ex)
                 {
@@ -1497,23 +1562,27 @@ public sealed class PrinterManager : IAsyncDisposable
     // ---------------------------------------------------------------- Druck starten
 
     public async Task StartPrint(string printerId, string localPath, int plate, List<string?> slots, bool bedLeveling, bool flowCali,
-        bool vibration, bool timelapse, Action<double> progress, TimeSpan? keepPending = null)
+        bool vibration, bool timelapse, Action<double> progress, TimeSpan? keepPending = null, Func<bool>? stillOk = null)
     {
         // Ein Start dauert (Hochladen); in der Zeit meldet der Drucker noch „bereit“. Ein zweiter Start (Zeitplan, Doppelklick)
         // würde dann mitlaufen, und der Drucker nähme nur einen davon.
         if (!_starting.TryAdd(printerId, 0)) throw new InvalidOperationException("Auf diesem Drucker wird gerade schon ein Druck gestartet.");
-        try { await StartPrintCore(printerId, localPath, plate, slots, bedLeveling, flowCali, vibration, timelapse, progress, keepPending ?? TimeSpan.FromMinutes(15)); }
+        try { await StartPrintCore(printerId, localPath, plate, slots, bedLeveling, flowCali, vibration, timelapse, progress, keepPending ?? TimeSpan.FromMinutes(15), stillOk); }
         finally { _starting.TryRemove(printerId, out _); }
     }
 
+    /// <summary>Der Drucker ist belegt: ein geplanter Druck wartet dann weiter, statt zu scheitern.</summary>
+    public sealed class PrinterBusyException(string message) : InvalidOperationException(message);
+
+    private static bool Busy(PrinterStatus st) => st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
+
     private async Task StartPrintCore(string printerId, string localPath, int plate, List<string?> slots, bool bedLeveling, bool flowCali,
-        bool vibration, bool timelapse, Action<double> progress, TimeSpan keepPending)
+        bool vibration, bool timelapse, Action<double> progress, TimeSpan keepPending, Func<bool>? stillOk)
     {
         var p = Get(printerId);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         // Ein beschäftigter Drucker ignoriert den Start; die Datei auf ihm würde trotzdem überschrieben
-        if (p.Status().Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING")
-            throw new InvalidOperationException("Der Drucker ist gerade beschäftigt.");
+        if (Busy(p.Status())) throw new PrinterBusyException("Der Drucker ist gerade beschäftigt.");
         var name = Path.GetFileName(localPath);
         if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Gedruckt werden können nur geslicte 3MF-Dateien (.gcode.3mf).");
@@ -1525,7 +1594,11 @@ public sealed class PrinterManager : IAsyncDisposable
         var safe = Regex.Replace(name, @"[^\w\-. ()]", "_");
         await PrinterStorage.Upload(p.Config, localPath, "/" + safe, new Util.InlineProgress<double>(progress));
 
+        // Das Hochladen kann Minuten dauern: inzwischen kann am Drucker ein anderer Druck laufen oder der PC geschlafen haben
+        if (p.Link != "online") throw new IOException("Der Drucker ist nicht verbunden.");
         var st = p.Status();
+        if (Busy(st)) throw new PrinterBusyException("Der Drucker ist gerade beschäftigt.");
+        if (stillOk != null && !stillOk()) throw new PrinterBusyException("Während des Hochladens hat sich etwas geändert. Der Start wird neu geprüft.");
         var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
         var mapping = new List<(int, int)>();
         foreach (var s in slots)

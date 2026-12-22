@@ -1271,3 +1271,60 @@ public class Round17FollowUpTests
         Assert.Equal(["http://192.168.1.20:8787", "http://100.101.5.7:8787"], urls);
     }
 }
+
+/// <summary>Audit 5ad02f8, Drucker.</summary>
+public sealed class PrinterRound18Tests
+{
+    private static readonly DateTime Now = new(2026, 12, 22, 6, 0, 0);
+    private static PrinterStatus S(string stage, string file, string? code = null) => new() { Id = "p", Stage = stage, File = file, PrintErrorCode = code };
+
+    [Theory]
+    [InlineData("FINISH", "b.gcode.3mf", "cancelled")]
+    [InlineData("FAILED", "b.gcode.3mf", "cancelled")]
+    [InlineData("FINISH", "a.gcode.3mf", "finished")]
+    [InlineData("FINISH", "a", "finished")]
+    [InlineData("FAILED", "a.gcode.3mf", "failed")]
+    [InlineData("FINISH", "", "finished")]
+    public void TheEndOfAnotherFileIsNotOurResult(string stage, string file, string expected) =>
+        Assert.Equal((expected, false), PrinterManager.Plan(true, "a.gcode.3mf", 20, S(stage, file)));
+
+    [Fact]
+    public void AnotherFilesFailureLeavesTheRemainingTimeToDecide()
+    {
+        // Seit 6 Stunden nichts gesehen, 2 Stunden Rest: unser Druck war fertig, bevor der andere scheiterte
+        Assert.Equal(("finished", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, new(Now.AddHours(-6), 120), true, Now, otherFile: true));
+        // 8 Stunden Rest, nach 7 Stunden schon eine andere Datei: abgebrochen
+        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FINISH", 20, new(Now.AddHours(-7), 480), true, Now, otherFile: true));
+        // Eigener Fehlschlag bleibt einer
+        Assert.Equal(("failed", false), PrinterManager.AfterGap("failed", "FAILED", 50, new(Now.AddHours(-6), 120), true, Now));
+    }
+
+    [Fact]
+    public void ADeletedHistoryEntryStillProtectsThePlate()
+    {
+        var planned = new DateTime(2026, 12, 22, 15, 0, 0);
+        var ends = new Dictionary<string, string> { ["p"] = "2026-12-22T20:00:00" };
+        Assert.True(PrinterManager.BusyAtStart([], "p", planned, ends));
+        Assert.False(PrinterManager.BusyAtStart([], "q", planned, ends));
+        // „Platte ist frei“ um 21:00
+        Assert.False(PrinterManager.BusyAtStart([], "p", new DateTime(2026, 12, 22, 21, 0, 0), ends));
+    }
+
+    [Fact]
+    public void TheUsageListIsFetchedUntilItIsThere()
+    {
+        var j = new PrintJob();
+        Assert.True(PrinterManager.NeedsPrinterFile(j));
+        // Vorläufige Werte einer gleichnamigen lokalen Datei reichen nicht
+        j.Filaments.Add(new JobFilament { Grams = 10 });
+        Assert.True(PrinterManager.NeedsPrinterFile(j));
+        j.FileFetched = true;
+        Assert.False(PrinterManager.NeedsPrinterFile(j));
+        Assert.True(PrinterManager.NeedsPrinterFile(new PrintJob { StartedByApp = true }));
+        Assert.False(PrinterManager.NeedsPrinterFile(new PrintJob { StartedByApp = true, Filaments = [new JobFilament { Grams = 5 }] }));
+        Assert.True(PrinterManager.FetchDue(0, DateTime.MinValue, Now));
+        Assert.False(PrinterManager.FetchDue(1, Now.AddMinutes(-4), Now));
+        Assert.True(PrinterManager.FetchDue(1, Now.AddMinutes(-5), Now));
+        Assert.False(PrinterManager.FetchDue(5, Now.AddHours(-5), Now));
+    }
+}

@@ -635,6 +635,7 @@ public sealed class PrintEndAfterRestartTests
     [Theory]
     [InlineData("FINISH", null, "finished")]
     [InlineData("FAILED", "0300400C", "cancelled")]
+    [InlineData("FAILED", "0500400E", "cancelled")]
     [InlineData("FAILED", "07008011", "failed")]
     [InlineData("IDLE", null, "cancelled")]
     public void StoppingIsNotAFailure(string stage, string? code, string expected) =>

@@ -107,6 +107,7 @@
     let from = sp.createdAt < sp.at ? sp.createdAt : sp.at
     if (sp.clearedAt && sp.clearedAt > from) from = sp.clearedAt
     // Wie BusyAtStart: das Ende selbst oder der Moment, in dem das Programm es bemerkt hat
+    if ((app.data.lastEndAt?.[sp.printerId] ?? '') > from) return true
     return app.data.jobs.some((j) => j.printerId === sp.printerId && ((!!j.endedAt && j.endedAt > from) || (!!j.endSeenAt && j.endSeenAt > from)))
   }
   const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && (x.state === 'waiting' || x.state === 'started'))

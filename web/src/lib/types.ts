@@ -395,6 +395,8 @@ export interface AppState {
   shopping?: ShoppingItem[]
   emptySpools?: EmptySpool[]
   scheduled?: ScheduledPrint[]
+  /** Je Drucker, wann zuletzt ein Druckende bemerkt wurde (auch wenn der Eintrag im Verlauf gelöscht ist). */
+  lastEndAt?: Record<string, string>
   videos?: VideoFile[]
   fileProjects?: { path: string; project: string }[]
 }

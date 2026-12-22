@@ -124,6 +124,7 @@ public static class Tr
         ["Kopiert, aber das Original ließ sich nicht ganz löschen (Datei noch geöffnet?)."] = "Copied, but the original could not be fully deleted (file still open?).",
         ["Der Download kommt nicht mehr voran. Später noch einmal versuchen."] = "The download has stalled. Please try again later.",
         ["Der Drucker ist gerade beschäftigt."] = "The printer is busy right now.",
+        ["Während des Hochladens hat sich etwas geändert. Der Start wird neu geprüft."] = "Something changed during the upload. The start is being checked again.",
         ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",
         ["Keine Verbindung zum Download-Server."] = "No connection to the download server.",
         ["Ein laufender Druck lässt sich nicht löschen."] = "A running print cannot be deleted.",

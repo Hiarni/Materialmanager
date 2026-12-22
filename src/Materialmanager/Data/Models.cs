@@ -161,6 +161,8 @@ public sealed class PrintJob
     public int? SeenRemainingMin { get; set; }
     /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
     public bool StartedByApp { get; set; }
+    /// <summary>Verbrauchsliste stammt aus der Datei vom Drucker (die gedruckte): nicht noch einmal holen.</summary>
+    public bool FileFetched { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
     public bool AlmostSent { get; set; }
     public bool FirstLayerSent { get; set; }
@@ -518,6 +520,9 @@ public sealed class AppData
     public List<VideoFile> Videos { get; set; } = [];
     /// <summary>Je Drucker das zuletzt verarbeitete Druckende („FINISH|Datei“): gelöschte Einträge kommen nicht wieder.</summary>
     public Dictionary<string, string> EndsSeen { get; set; } = [];
+    /// <summary>Je Drucker, wann zuletzt ein Druckende bemerkt wurde: schützt geplante Drucke auch dann, wenn der Eintrag im
+    /// Verlauf gelöscht wurde (das Teil liegt trotzdem auf der Platte).</summary>
+    public Dictionary<string, string> LastEndAt { get; set; } = [];
     public List<ShoppingItem> Shopping { get; set; } = [];
     public List<EmptySpool> EmptySpools { get; set; } = [];
 }
