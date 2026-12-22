@@ -33,7 +33,7 @@ export default {
   // ---- Düsenprüfung
   'Geslict für {want} Düse, eingebaut sind {have}.': 'Sliced for a {want} nozzle, installed are {have}.',
   'Geslict für {want} Düse, eingebaut ist {have}.': 'Sliced for a {want} nozzle, installed is {have}.',
-  '{types} schleift Edelstahl ab: dafür eine gehärtete Düse einbauen.': '{types} wears down stainless steel: install a hardened nozzle for it.',
+  '{types} schleift Edelstahl und Messing ab: dafür eine gehärtete Düse einbauen.': '{types} wears down stainless steel and brass: install a hardened nozzle for it.',
   'und': 'and',
 
   // ---- Wartung

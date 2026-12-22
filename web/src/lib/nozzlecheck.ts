@@ -6,12 +6,15 @@ import { t, numLocale } from './i18n.svelte'
 /** CF- oder GF-Filament schleift die Düse ab (PLA-CF, PAHT-CF, PETG-GF …). */
 export const abrasive = (type: string) => /\b(CF|GF)\d*\b/i.test(type)
 
-/** hardened | stainless | null; versteht die Meldung des Druckers (hardened_steel, HS01, stainless_steel) und die Düsenliste. */
-export function hardness(type: string | null | undefined): 'hardened' | 'stainless' | null {
+/**
+ * hardened | soft | null; versteht die Meldung des Druckers (hardened_steel, HS01, stainless_steel, brass) und die
+ * Düsenliste, auch englisch eingetragen. Weich heißt: Kohle- und Glasfaser schleifen sie schnell ab (Edelstahl, Messing, Kupfer).
+ */
+export function hardness(type: string | null | undefined): 'hardened' | 'soft' | null {
   const t = (type ?? '').trim().toLowerCase()
   if (!t) return null
   if (t.includes('hard') || t.includes('gehärt') || t.includes('wolfram') || t.includes('tungsten') || /^h[sh]\d/.test(t)) return 'hardened'
-  if (t.includes('stain') || t.includes('edelstahl') || /^s[s]?\d/.test(t)) return 'stainless'
+  if (/stain|edelstahl|messing|brass|kupfer|copper/.test(t) || /^s[s]?\d/.test(t)) return 'soft'
   return null
 }
 
@@ -26,12 +29,12 @@ const and = () => ' ' + t('und') + ' '
 export interface NozzleFacts {
   /** Durchmesser, die der Drucker meldet oder die in der Düsenliste als eingebaut stehen. */
   diameters: number[]
-  kinds: ('hardened' | 'stainless')[]
+  kinds: ('hardened' | 'soft')[]
 }
 
 export function installedNozzles(printer: PrinterStatus | undefined, list: Nozzle[]): NozzleFacts {
   const d = new Set<number>()
-  const k = new Set<'hardened' | 'stainless'>()
+  const k = new Set<'hardened' | 'soft'>()
   if (printer) {
     for (const n of printer.nozzles ?? []) {
       const v = parseMm(n.diameter)
@@ -70,7 +73,7 @@ export function nozzleProblems(info: ModelInfo | null | undefined, filamentTypes
       )
   }
   const rough = [...new Set(filamentTypes.filter(abrasive))]
-  if (rough.length && facts.kinds.length && facts.kinds.every((k) => k === 'stainless'))
-    out.push(t('{types} schleift Edelstahl ab: dafür eine gehärtete Düse einbauen.', { types: rough.join(', ') }))
+  if (rough.length && facts.kinds.length && facts.kinds.every((k) => k === 'soft'))
+    out.push(t('{types} schleift Edelstahl und Messing ab: dafür eine gehärtete Düse einbauen.', { types: rough.join(', ') }))
   return out
 }

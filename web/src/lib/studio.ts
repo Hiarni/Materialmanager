@@ -15,9 +15,12 @@ export function profileName(s: Spool): string {
   return [s.brand, s.material, s.variant, s.colorName].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() || t('Spule {n}', { n: s.number })
 }
 
-export function genericFor(material: string): string {
+/** Grundprofil zum Material; unbekannt (PA6-CF, PPA-CF, PCTG …): erst über die Familie aus dem Katalog (PA, PETG …), dann PLA. */
+export function genericFor(material: string, family?: string): string {
   const m = material.toUpperCase().trim()
-  return GENERIC[m] ?? GENERIC[m.split(/[\s-]/)[0]] ?? 'Generic PLA'
+  const f = (family ?? '').toUpperCase().trim()
+  const cf = /-(CF|GF)\b/.test(m) ? '-CF' : ''
+  return GENERIC[m] ?? GENERIC[m.split(/[\s-]/)[0]] ?? (f ? GENERIC[f + cf] ?? GENERIC[f] : undefined) ?? 'Generic PLA'
 }
 
 export interface StudioOptions {
@@ -40,7 +43,7 @@ export function studioProfile(s: Spool, mat: MaterialInfo | undefined, opt: Stud
   const p: Record<string, unknown> = {
     type: 'filament',
     name,
-    inherits: genericFor(s.material),
+    inherits: genericFor(s.material, mat?.family),
     from: 'User',
     instantiation: 'true',
     filament_settings_id: [name],

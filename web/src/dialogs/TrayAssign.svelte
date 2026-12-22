@@ -59,14 +59,16 @@
 
   function createFromTray() {
     onclose()
+    // Ohne Angabe (oder 0 bei Fremdspulen) die Standard-Nettomenge, für Netto und Rest gleich
+    const net = tray.weight || app.data.settings.defaultNetWeight
     app.newSpool({
       brand: tray.rfid ? 'Bambu Lab' : '',
       material: tray.type || 'PLA',
       variant: tray.subBrand.replace(tray.type, '').trim(),
       colors: tray.colors.length ? tray.colors : [tray.color || '#FFFFFF'],
       colorName: colorName(tray.color || '#FFFFFF'),
-      netWeight: tray.weight ?? app.data.settings.defaultNetWeight,
-      remaining: tray.remain >= 0 ? Math.round(((tray.weight ?? 1000) * tray.remain) / 100) : (tray.weight ?? 1000),
+      netWeight: net,
+      remaining: tray.remain >= 0 ? Math.round((net * tray.remain) / 100) : net,
       nozzleMin: tray.nozzleMin,
       nozzleMax: tray.nozzleMax,
       rfidUuid: tray.uuid,

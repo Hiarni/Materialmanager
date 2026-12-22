@@ -13,7 +13,8 @@
   let { onclose, width = 440, header, children, footer }: Props = $props()
 
   function key(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !document.querySelector('.backdrop')) onclose()
+    // Ein offener Dialog oder ein Kontextmenü schließt sich zuerst selbst
+    if (e.key === 'Escape' && !document.querySelector('.backdrop, .catcher')) onclose()
   }
 </script>
 

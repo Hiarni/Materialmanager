@@ -88,7 +88,16 @@
     app.info = await call('app.info')
   }
 
-  const num = (e: Event) => +(e.currentTarget as HTMLInputElement).value
+  /** Zahl aus einem Feld speichern. Leer oder ungültig: nichts speichern, das Feld zeigt wieder den alten Wert (sonst würde 0 gespeichert). */
+  function setNum(e: Event, key: string, fix: (v: number) => number = (v) => v) {
+    const el = e.currentTarget as HTMLInputElement
+    const v = el.value.trim() === '' ? NaN : +el.value.replace(',', '.')
+    if (!Number.isFinite(v)) {
+      el.value = String((s as unknown as Record<string, unknown>)[key] ?? '')
+      return
+    }
+    save({ [key]: fix(v) } as Partial<Settings>)
+  }
   const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked
 
   // ---- Handy-Hinweise
@@ -426,12 +435,12 @@
           </div>
           <div class="line">
             <div class="grow"><strong>{t('Größe der Vorschaubilder')}</strong><span class="muted small">{t('Im Dateimanager und in der Warteschlange.')}</span></div>
-            <input type="range" min="120" max="300" step="10" value={s.thumbSize} onchange={(e) => save({ thumbSize: +(e.currentTarget as HTMLInputElement).value })} />
+            <input type="range" min="120" max="300" step="10" value={s.thumbSize} onchange={(e) => setNum(e, 'thumbSize')} />
             <span class="num muted val">{s.thumbSize} px</span>
           </div>
           <div class="line">
             <div class="grow"><strong>{t('Größe der Oberfläche')}</strong><span class="muted small">{t('Alles größer oder kleiner, auch mit Strg + Plus, Strg + Minus und Strg + 0.')}</span></div>
-            <input type="range" min="0.8" max="1.5" step="0.1" value={s.uiZoom || 1} onchange={(e) => save({ uiZoom: +(e.currentTarget as HTMLInputElement).value })} />
+            <input type="range" min="0.8" max="1.5" step="0.1" value={s.uiZoom || 1} onchange={(e) => setNum(e, 'uiZoom')} />
             <span class="num muted val">{Math.round((s.uiZoom || 1) * 100)} %</span>
           </div>
           <div class="line">
@@ -444,7 +453,7 @@
           </div>
           <div class="line">
             <div class="grow"><strong>{t('Größe der Spulenkarten')}</strong><span class="muted small">{t('Im Regal und bei den Marken; auch direkt über den Regler auf der Seite „Spulen“.')}</span></div>
-            <input type="range" min="150" max="280" step="10" value={s.spoolCardSize || 184} onchange={(e) => save({ spoolCardSize: +(e.currentTarget as HTMLInputElement).value })} />
+            <input type="range" min="150" max="280" step="10" value={s.spoolCardSize || 184} onchange={(e) => setNum(e, 'spoolCardSize')} />
             <span class="num muted val">{s.spoolCardSize || 184} px</span>
           </div>
           <div class="line">
@@ -580,7 +589,7 @@
           <div class="line">
             <div class="grow"><strong>{t('„Wird knapp“ ab')}</strong><span class="muted small">{t('Spulen unter dieser Restmenge erscheinen in der Übersicht. Jede Spule kann eine eigene Grenze haben (Bearbeiten → Mehr).')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="10" value={s.lowStockGrams} onchange={(e) => save({ lowStockGrams: +(e.currentTarget as HTMLInputElement).value })} />
+              <input class="input num" type="number" min="0" step="10" value={s.lowStockGrams} onchange={(e) => setNum(e, 'lowStockGrams')} />
               <span class="unit">g</span>
             </div>
           </div>
@@ -592,7 +601,7 @@
             <div class="line sub" class:off={!s.dryReminder}>
               <div class="grow"><strong>{title}</strong><span class="muted small">{desc}</span></div>
               <div class="input-group w">
-                <input class="input num" type="number" min="1" step="1" disabled={!s.dryReminder} value={s[key]} onchange={(e) => save({ [key]: Math.max(1, +(e.currentTarget as HTMLInputElement).value) })} />
+                <input class="input num" type="number" min="1" step="1" disabled={!s.dryReminder} value={s[key]} onchange={(e) => setNum(e, key, (v) => Math.max(1, v))} />
                 <span class="unit">{t('Tage')}</span>
               </div>
             </div>
@@ -607,11 +616,11 @@
           <div class="line">
             <div class="grow"><strong>{t('Neue Spulen')}</strong><span class="muted small">{t('Nettogewicht und Gewicht der leeren Spule als Vorgabe.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="50" value={s.defaultNetWeight} onchange={(e) => save({ defaultNetWeight: +(e.currentTarget as HTMLInputElement).value })} />
+              <input class="input num" type="number" min="0" step="50" value={s.defaultNetWeight} onchange={(e) => setNum(e, 'defaultNetWeight')} />
               <span class="unit">{t('g netto')}</span>
             </div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="5" value={s.defaultSpoolWeight} onchange={(e) => save({ defaultSpoolWeight: +(e.currentTarget as HTMLInputElement).value })} />
+              <input class="input num" type="number" min="0" step="5" value={s.defaultSpoolWeight} onchange={(e) => setNum(e, 'defaultSpoolWeight')} />
               <span class="unit">{t('g leer')}</span>
             </div>
           </div>
@@ -686,14 +695,14 @@
           <div class="line">
             <div class="grow"><strong>{t('Strompreis')}</strong><span class="muted small">{t('Für die Stromkosten je Druck im Verlauf. 0 rechnet keinen Strom.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="0.01" value={s.energyPrice} onchange={(e) => save({ energyPrice: Math.max(0, +(e.currentTarget as HTMLInputElement).value) })} />
+              <input class="input num" type="number" min="0" step="0.01" value={s.energyPrice} onchange={(e) => setNum(e, 'energyPrice', (v) => Math.max(0, v))} />
               <span class="unit">{s.currency}/kWh</span>
             </div>
           </div>
           <div class="line sub" class:off={!(s.energyPrice > 0)}>
             <div class="grow"><strong>{t('Leistung beim Drucken')}</strong><span class="muted small">{t('Ein Schätzwert im Durchschnitt über den ganzen Druck. Genauer wird er mit einer Messsteckdose.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="1" step="10" disabled={!(s.energyPrice > 0)} value={s.printWatts} onchange={(e) => save({ printWatts: Math.max(1, +(e.currentTarget as HTMLInputElement).value) })} />
+              <input class="input num" type="number" min="1" step="10" disabled={!(s.energyPrice > 0)} value={s.printWatts} onchange={(e) => setNum(e, 'printWatts', (v) => Math.max(1, v))} />
               <span class="unit">W</span>
             </div>
           </div>
@@ -720,7 +729,7 @@
           <div class="line">
             <div class="grow"><strong>{t('„Druck fast fertig“')}</strong><span class="muted small">{t('So viele Minuten vor dem Ende kommt der Hinweis. 0 schaltet ihn ab.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" max="120" step="1" value={s.almostDoneMinutes} onchange={(e) => save({ almostDoneMinutes: Math.max(0, Math.min(120, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="0" max="120" step="1" value={s.almostDoneMinutes} onchange={(e) => setNum(e, 'almostDoneMinutes', (v) => Math.max(0, Math.min(120, Math.round(v))))} />
               <span class="unit">min</span>
             </div>
           </div>
@@ -747,7 +756,7 @@
           <div class="line">
             <div class="grow"><strong>{t('Pause zwischen zwei Drucken')}</strong><span class="muted small">{t('Für den Zeitplan der Warteschlange: Platte abnehmen, reinigen, aufheizen.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" max="240" step="5" value={s.planGapMin} onchange={(e) => save({ planGapMin: Math.max(0, Math.min(240, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="0" max="240" step="5" value={s.planGapMin} onchange={(e) => setNum(e, 'planGapMin', (v) => Math.max(0, Math.min(240, Math.round(v))))} />
               <span class="unit">min</span>
             </div>
           </div>
@@ -764,7 +773,7 @@
           <div class="line sub">
             <div class="grow"><strong>{t('Vorwarnung')}</strong><span class="muted small">{t('Ab so vielen Tagen bis leer gilt eine Sorte als „bald leer“.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="1" max="180" step="1" value={s.forecastWarnDays} onchange={(e) => save({ forecastWarnDays: Math.max(1, Math.min(180, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="1" max="180" step="1" value={s.forecastWarnDays} onchange={(e) => setNum(e, 'forecastWarnDays', (v) => Math.max(1, Math.min(180, Math.round(v))))} />
               <span class="unit">{t('Tage')}</span>
             </div>
           </div>
@@ -791,21 +800,21 @@
           <div class="line sub">
             <div class="grow"><strong>{t('Nach dem Druck weiter aufnehmen')}</strong><span class="muted small">{t('Damit das fertige Teil noch im Bild ist.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" max="300" step="5" value={s.recordTailSec} onchange={(e) => save({ recordTailSec: Math.max(0, Math.min(300, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="0" max="300" step="5" value={s.recordTailSec} onchange={(e) => setNum(e, 'recordTailSec', (v) => Math.max(0, Math.min(300, Math.round(v))))} />
               <span class="unit">s</span>
             </div>
           </div>
           <div class="line sub">
             <div class="grow"><strong>{t('Aufnahmen behalten')}</strong><span class="muted small">{t('Ältere löscht die App selbst. 0 behält sie für immer.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="1" value={s.recordKeepDays} onchange={(e) => save({ recordKeepDays: Math.max(0, Math.round(num(e))) })} />
+              <input class="input num" type="number" min="0" step="1" value={s.recordKeepDays} onchange={(e) => setNum(e, 'recordKeepDays', (v) => Math.max(0, Math.round(v)))} />
               <span class="unit">{t('Tage')}</span>
             </div>
           </div>
           <div class="line sub">
             <div class="grow"><strong>{t('Höchstens so viel Platz')}</strong><span class="muted small">{t('Wird es mehr, gehen die ältesten Aufnahmen zuerst. 0 ohne Grenze. Belegt: {gb} GB in {n} Aufnahmen.', { gb: (videoBytes / 1024 ** 3).toLocaleString(numLocale(), { maximumFractionDigits: 1 }), n: (app.data.videos ?? []).length })}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="1" value={s.recordMaxGb} onchange={(e) => save({ recordMaxGb: Math.max(0, num(e)) })} />
+              <input class="input num" type="number" min="0" step="1" value={s.recordMaxGb} onchange={(e) => setNum(e, 'recordMaxGb', (v) => Math.max(0, v))} />
               <span class="unit">GB</span>
             </div>
             <button class="btn ghost sm" onclick={async () => { const n = await app.run<number>('record.cleanup'); app.toast(n ? tn(n, '{n} Aufnahme gelöscht', '{n} Aufnahmen gelöscht') : t('Nichts zu löschen'), 'ok') }}>{t('Jetzt aufräumen')}</button>
@@ -821,7 +830,7 @@
           <div class="line sub" class:off={!s.jobPhoto && !s.firstLayerPhoto}>
             <div class="grow"><strong>{t('Fotos behalten')}</strong><span class="muted small">{t('0 behält sie für immer.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="0" step="1" value={s.photoKeepDays} onchange={(e) => save({ photoKeepDays: Math.max(0, Math.round(num(e))) })} />
+              <input class="input num" type="number" min="0" step="1" value={s.photoKeepDays} onchange={(e) => setNum(e, 'photoKeepDays', (v) => Math.max(0, Math.round(v)))} />
               <span class="unit">{t('Tage')}</span>
             </div>
           </div>
@@ -869,7 +878,7 @@
           <div class="line sub" class:off={!s.coolNotify}>
             <div class="grow"><strong>{t('Abgekühlt unter')}</strong><span class="muted small">{t('PLA löst sich auf der Texturplatte meist ab etwa 30 °C, PETG eher bei Raumtemperatur.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="20" max="60" step="1" disabled={!s.coolNotify} value={s.coolTemp} onchange={(e) => save({ coolTemp: Math.max(20, Math.min(60, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="20" max="60" step="1" disabled={!s.coolNotify} value={s.coolTemp} onchange={(e) => setNum(e, 'coolTemp', (v) => Math.max(20, Math.min(60, Math.round(v))))} />
               <span class="unit">°C</span>
             </div>
           </div>
@@ -973,7 +982,7 @@
           </div>
           <div class="line sub" class:off={!s.webEnabled}>
             <div class="grow"><strong>Port</strong><span class="muted small">{t('Nur ändern, wenn ein anderes Programm ihn schon nutzt.')}</span></div>
-            <input class="input num w" type="number" min="1024" max="65535" disabled={!s.webEnabled} value={s.webPort} onchange={(e) => save({ webPort: Math.max(1024, Math.min(65535, Math.round(num(e)))) })} />
+            <input class="input num w" type="number" min="1024" max="65535" disabled={!s.webEnabled} value={s.webPort} onchange={(e) => setNum(e, 'webPort', (v) => Math.max(1024, Math.min(65535, Math.round(v))))} />
           </div>
           <label class="line check-line sub" class:off={!s.webEnabled}>
             <div class="grow"><strong>{t('Steuern erlauben')}</strong><span class="muted small">{t('Pause, Fortsetzen, Abbrechen und Licht. Aus: das Handy sieht nur zu.')}</span></div>
@@ -1051,7 +1060,7 @@
           <div class="line sub">
             <div class="grow"><strong>{t('Tägliche Sicherungen behalten')}</strong><span class="muted small">{t('Je Ordner die neuesten.')}</span></div>
             <div class="input-group w">
-              <input class="input num" type="number" min="1" max="3650" step="1" value={s.backupKeepDays} onchange={(e) => save({ backupKeepDays: Math.max(1, Math.min(3650, Math.round(num(e)))) })} />
+              <input class="input num" type="number" min="1" max="3650" step="1" value={s.backupKeepDays} onchange={(e) => setNum(e, 'backupKeepDays', (v) => Math.max(1, Math.min(3650, Math.round(v))))} />
               <span class="unit">{t('Tage')}</span>
             </div>
           </div>

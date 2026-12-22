@@ -31,6 +31,12 @@
     // Noch nicht gespeicherte Notiz gehört zur vorigen Datei: erst dort ablegen
     await flushNote()
     const want = path
+    // Felder der vorigen Datei sofort leeren: Tippen, Stern oder Umbenennen gingen sonst bis zum Laden an die neue Datei
+    if (entry && entry.path !== want) {
+      entry = null
+      info = null
+      note = tags = project = ''
+    }
     try {
       const d = await call<{ entry: FileEntry; info: ModelInfo; jobs: PrintJob[]; plateUrl: string }>('files.details', { path: want })
       if (want !== path) return   // inzwischen eine andere Datei gewählt

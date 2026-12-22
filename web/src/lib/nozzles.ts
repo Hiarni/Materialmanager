@@ -1,6 +1,7 @@
 // Düsen und Hotends: Vorlagen, Vorschläge und Berechnungen
 import type { Nozzle, PrintJob } from './types'
 import { t, numLocale } from './i18n.svelte'
+import { hardness } from './nozzlecheck'
 
 export const NOZZLE_MATERIALS = ['Gehärteter Stahl', 'Edelstahl', 'Wolframkarbid', 'Messing', 'Kupfer vernickelt']
 export const NOZZLE_FLOWS = ['Standard', 'Hochfluss']
@@ -36,9 +37,9 @@ export function nozzleType(n: Pick<Nozzle, 'diameter' | 'material' | 'flow'>): s
   return `${mm(n.diameter)} ${m}${n.flow && n.flow !== 'Standard' ? ', ' + t(n.flow) : ''}`
 }
 
-/** Edelstahl und Messing nutzen sich mit Kohle- oder Glasfaser schnell ab. */
+/** Edelstahl, Messing und Kupfer nutzen sich mit Kohle- oder Glasfaser schnell ab (dieselbe Regel wie die Prüfung vor dem Druck). */
 export function abrasiveOk(material: string): boolean {
-  return !/edelstahl|messing|kupfer/i.test(material)
+  return hardness(material) !== 'soft'
 }
 
 /** Druckstunden: frühere Einbauten plus Drucke im jetzigen Drucker seit dem Einbau. */

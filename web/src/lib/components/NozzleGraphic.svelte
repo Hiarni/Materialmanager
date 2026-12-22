@@ -10,11 +10,11 @@
   let { material, flow = 'Standard', kind = 'hotend', size = 64, dim = false }: Props = $props()
 
   const tone = $derived(
-    /edelstahl/i.test(material) ? ['#D5DAE1', '#9EA6B1'] :
-    /gehärtet/i.test(material) ? ['#5B626D', '#30353D'] :
-    /wolfram/i.test(material) ? ['#3B3F46', '#1E2126'] :
-    /messing/i.test(material) ? ['#E1BE63', '#A9832F'] :
-    /kupfer/i.test(material) ? ['#D99A6C', '#9A5B34'] : ['#8C949F', '#5B626D'],
+    /edelstahl|stainless/i.test(material) ? ['#D5DAE1', '#9EA6B1'] :
+    /gehärtet|hardened/i.test(material) ? ['#5B626D', '#30353D'] :
+    /wolfram|tungsten/i.test(material) ? ['#3B3F46', '#1E2126'] :
+    /messing|brass/i.test(material) ? ['#E1BE63', '#A9832F'] :
+    /kupfer|copper/i.test(material) ? ['#D99A6C', '#9A5B34'] : ['#8C949F', '#5B626D'],
   )
   const hf = $derived(flow === 'Hochfluss')
   const top = $derived(kind === 'hotend' ? (hf ? 38 : 34) : 14)
