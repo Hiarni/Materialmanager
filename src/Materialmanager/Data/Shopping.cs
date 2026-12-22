@@ -1,0 +1,217 @@
+namespace Materialmanager.Data;
+
+/// <summary>Einkaufsliste und leere Spulen: eintragen, bestellen, gekauft in den Bestand übernehmen.</summary>
+public sealed class Shopping
+{
+    private static readonly string[] Priorities = ["high", "normal", "low"];
+    private static readonly string[] States = ["open", "ordered", "bought"];
+    private static readonly string[] Kinds = ["plastic", "cardboard", "other"];
+    private readonly Store _store;
+
+    public Shopping(Store store) => _store = store;
+
+    // ---------------------------------------------------------------- Einkaufsliste
+
+    public ShoppingItem Save(ShoppingItem input) => _store.Write(d => SaveIn(d, input));
+
+    public static ShoppingItem SaveIn(AppData d, ShoppingItem input)
+    {
+        Normalize(input);
+        var existing = d.Shopping.FirstOrDefault(x => x.Id == input.Id);
+        if (existing != null)
+        {
+            input.CreatedAt = existing.CreatedAt;
+            input.OrderedAt = input.Status == "open" ? null : existing.OrderedAt ?? (input.Status == "ordered" ? Now.Iso() : null);
+            input.BoughtAt = input.Status == "bought" ? existing.BoughtAt ?? Now.Iso() : null;
+            d.Shopping[d.Shopping.IndexOf(existing)] = input;
+            return input;
+        }
+        // Dasselbe Filament steht schon offen auf der Liste: Menge erhöhen statt einen zweiten Eintrag
+        if (input.Status == "open" && d.Shopping.FirstOrDefault(x => x.Status == "open" && Same(x, input)) is { } twin)
+        {
+            twin.Quantity = Math.Clamp(twin.Quantity + input.Quantity, 1, 99);
+            if (twin.Price == null) twin.Price = input.Price;
+            if (twin.ShopUrl.Length == 0) twin.ShopUrl = input.ShopUrl;
+            return twin;
+        }
+        input.CreatedAt = Now.Iso();
+        input.OrderedAt = input.Status == "ordered" ? Now.Iso() : null;
+        input.BoughtAt = input.Status == "bought" ? Now.Iso() : null;
+        d.Shopping.Add(input);
+        return input;
+    }
+
+    /// <summary>Gleiches Filament: Marke, Sorte, Variante, Farbe, Art (Spule/Refill) und Gewicht.</summary>
+    public static bool Same(ShoppingItem a, ShoppingItem b) =>
+        Eq(a.Brand, b.Brand) && Eq(a.Material, b.Material) && Eq(a.Variant, b.Variant) && Eq(a.ColorName, b.ColorName)
+        && a.Mount == b.Mount && Math.Abs(a.NetWeight - b.NetWeight) < 0.5
+        && string.Equals(a.Colors.FirstOrDefault(), b.Colors.FirstOrDefault(), StringComparison.OrdinalIgnoreCase);
+
+    private static bool Eq(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public void Delete(List<string> ids) => _store.Write(d => d.Shopping.RemoveAll(x => ids.Contains(x.Id)));
+
+    public void SetStatus(List<string> ids, string status)
+    {
+        if (!States.Contains(status)) throw new InvalidOperationException("Unbekannter Zustand.");
+        _store.Write(d =>
+        {
+            foreach (var x in d.Shopping.Where(x => ids.Contains(x.Id)))
+            {
+                x.Status = status;
+                x.OrderedAt = status == "open" ? null : x.OrderedAt ?? Now.Iso();
+                x.BoughtAt = status == "bought" ? x.BoughtAt ?? Now.Iso() : null;
+            }
+        });
+    }
+
+    /// <summary>Neuer Eintrag nach dem Vorbild einer Spule aus dem Bestand (Nachkaufen).</summary>
+    public static ShoppingItem FromSpool(Spool s) => new()
+    {
+        Brand = s.Brand, Material = s.Material, Variant = s.Variant, ColorName = s.ColorName, Colors = [.. s.Colors],
+        Mount = s.Mount, NetWeight = s.NetWeight, Diameter = s.Diameter, Price = s.Price, Shop = s.Shop, ShopUrl = s.ShopUrl,
+        FromSpoolId = s.Id,
+    };
+
+    public ShoppingItem AddFromSpool(string spoolId, int quantity) => _store.Write(d =>
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        var item = FromSpool(s);
+        item.Quantity = Math.Clamp(quantity, 1, 99);
+        return SaveIn(d, item);
+    });
+
+    /// <summary>Gekauft: so viele Spulen wie bestellt in den Bestand. Refills nehmen, wenn gewünscht, je eine leere
+    /// Mehrwegspule (deren Gewicht gilt dann als Spulengewicht).</summary>
+    public List<Spool> Buy(string id, string location, bool useEmpty) => _store.Write(d => BuyIn(d, id, location, useEmpty));
+
+    public static List<Spool> BuyIn(AppData d, string id, string location, bool useEmpty)
+    {
+        var item = d.Shopping.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diesen Eintrag gibt es nicht mehr.");
+        if (item.Status == "bought") throw new InvalidOperationException("Dieser Eintrag ist schon in den Bestand übernommen.");
+        var model = item.FromSpoolId != null ? d.Spools.FirstOrDefault(x => x.Id == item.FromSpoolId) : null;
+        var made = new List<Spool>();
+        for (var i = 0; i < item.Quantity; i++)
+        {
+            var s = new Spool
+            {
+                Brand = item.Brand, Material = item.Material, Variant = item.Variant, ColorName = item.ColorName, Colors = [.. item.Colors],
+                Mount = item.Mount, NetWeight = item.NetWeight, Remaining = item.NetWeight, Diameter = item.Diameter, Price = item.Price,
+                Shop = item.Shop, ShopUrl = item.ShopUrl, PurchaseDate = DateTime.Now.ToString("yyyy-MM-dd"),
+                Location = location.Trim(),
+            };
+            // Nachkauf: Temperaturen, Dichte, Flussrate und Spulengewicht wie bei der alten Spule
+            if (model != null)
+            {
+                s.SpoolWeight = model.SpoolWeight; s.NozzleMin = model.NozzleMin; s.NozzleMax = model.NozzleMax;
+                s.BedTemp = model.BedTemp; s.Density = model.Density; s.FlowRatio = model.FlowRatio;
+                if (s.Location.Length == 0) s.Location = model.Location;
+            }
+            else if (d.Settings.BrandSpoolWeights.FirstOrDefault(kv => Eq(kv.Key, s.Brand)) is { Value: > 0 } learned) s.SpoolWeight = learned.Value;
+            var note = "Angelegt aus der Einkaufsliste";
+            if (s.Mount == "refill" && useEmpty && TakeEmpty(d, s.Brand) is { } empty)
+            {
+                s.SpoolWeight = empty.Weight;
+                note = "Angelegt aus der Einkaufsliste, auf eine leere Mehrwegspule gesetzt";
+            }
+            Inventory.NormalizeSpool(s);
+            made.Add(Inventory.AddNewIn(d, s, note));
+        }
+        item.Status = "bought";
+        item.OrderedAt ??= Now.Iso();
+        item.BoughtAt = Now.Iso();
+        if (!d.Settings.ShoppingKeepBought) d.Shopping.Remove(item);
+        return made;
+    }
+
+    /// <summary>Eine leere Mehrwegspule für ein Refill nehmen: gleiche Marke zuerst, sonst irgendeine Mehrwegspule.</summary>
+    public static EmptySpool? TakeEmpty(AppData d, string brand)
+    {
+        var pick = d.EmptySpools.FirstOrDefault(e => e.Reusable && e.Count > 0 && Eq(e.Brand, brand))
+                   ?? d.EmptySpools.FirstOrDefault(e => e.Reusable && e.Count > 0);
+        if (pick == null) return null;
+        pick.Count--;
+        pick.UpdatedAt = Now.Iso();
+        return pick;
+    }
+
+    private static void Normalize(ShoppingItem x)
+    {
+        x.Brand = x.Brand.Trim(); x.Material = x.Material.Trim(); x.Variant = x.Variant.Trim(); x.ColorName = x.ColorName.Trim();
+        x.Shop = x.Shop.Trim(); x.Article = x.Article.Trim(); x.Notes = x.Notes.Trim();
+        x.Colors = x.Colors.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim().ToUpperInvariant()).Take(6).ToList();
+        if (x.Colors.Count == 0) x.Colors.Add("#FFFFFF");
+        if (x.Mount is not ("spool" or "refill")) x.Mount = "spool";
+        if (!Priorities.Contains(x.Priority)) x.Priority = "normal";
+        if (!States.Contains(x.Status)) x.Status = "open";
+        x.Quantity = Math.Clamp(x.Quantity, 1, 99);
+        if (x.NetWeight <= 0 || x.NetWeight > 50_000) x.NetWeight = 1000;
+        if (x.Diameter is not (> 0 and < 10)) x.Diameter = 1.75;
+        if (x.Price is < 0 or > 100_000) x.Price = null;
+        x.ShopUrl = SafeUrl(x.ShopUrl);
+    }
+
+    /// <summary>Nur http(s): ein Link wird per Klick geöffnet, „file:“ oder „ms-…“ dürfen da nicht hinein.</summary>
+    public static string SafeUrl(string url)
+    {
+        url = url.Trim();
+        if (url.Length == 0) return "";
+        if (!url.Contains("://")) url = "https://" + url;
+        return Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) ? u.ToString() : "";
+    }
+
+    // ---------------------------------------------------------------- Leere Spulen
+
+    public EmptySpool SaveEmpty(EmptySpool input) => _store.Write(d =>
+    {
+        input.Name = input.Name.Trim(); input.Brand = input.Brand.Trim(); input.Location = input.Location.Trim(); input.Notes = input.Notes.Trim();
+        if (!Kinds.Contains(input.Kind)) input.Kind = "plastic";
+        input.Count = Math.Clamp(input.Count, 0, 9999);
+        if (input.Weight is < 0 or > 5000) input.Weight = 250;
+        input.UpdatedAt = Now.Iso();
+        var existing = d.EmptySpools.FirstOrDefault(x => x.Id == input.Id);
+        if (existing != null) d.EmptySpools[d.EmptySpools.IndexOf(existing)] = input;
+        else d.EmptySpools.Add(input);
+        return input;
+    });
+
+    public void DeleteEmpty(List<string> ids) => _store.Write(d => d.EmptySpools.RemoveAll(x => ids.Contains(x.Id)));
+
+    public EmptySpool AdjustEmpty(string id, int delta) => _store.Write(d =>
+    {
+        var e = d.EmptySpools.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diesen Eintrag gibt es nicht mehr.");
+        e.Count = Math.Clamp(e.Count + delta, 0, 9999);
+        e.UpdatedAt = Now.Iso();
+        return e;
+    });
+
+    /// <summary>Eine leer gedruckte Spule aufheben: zählt bei den leeren Spulen ihrer Marke und ihres Gewichts mit.</summary>
+    public EmptySpool KeepEmptyFrom(string spoolId) => _store.Write(d => KeepEmptyIn(d, spoolId));
+
+    public static EmptySpool KeepEmptyIn(AppData d, string spoolId)
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        var weight = Math.Round(s.SpoolWeight);
+        var e = d.EmptySpools.FirstOrDefault(x => Eq(x.Brand, s.Brand) && Math.Abs(x.Weight - weight) < 1);
+        if (e == null)
+        {
+            var bambu = s.Brand.Contains("bambu", StringComparison.OrdinalIgnoreCase);
+            e = new EmptySpool
+            {
+                Brand = s.Brand, Weight = weight, Count = 0,
+                Name = bambu ? "Bambu Lab Mehrwegspule" : (s.Brand.Length > 0 ? $"{s.Brand} Spule" : "Leere Spule"),
+                Reusable = bambu || s.Mount == "refill",
+            };
+            d.EmptySpools.Add(e);
+        }
+        e.Count = Math.Min(e.Count + 1, 9999);
+        e.UpdatedAt = Now.Iso();
+        // Die Spule ist verbraucht: aus dem Bestand ins Archiv
+        if (s.Status != "archived")
+        {
+            s.Status = "archived";
+            s.Log.Add(new SpoolEvent { Text = "Archiviert, leere Spule aufgehoben" });
+        }
+        return e;
+    }
+}

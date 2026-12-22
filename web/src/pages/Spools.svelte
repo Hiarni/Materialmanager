@@ -2,6 +2,8 @@
   import { app, brandWeight } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
+  import PageTabs from '../lib/components/PageTabs.svelte'
+  import MountBadge from '../lib/components/MountBadge.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import BrandEditor from '../dialogs/BrandEditor.svelte'
@@ -231,7 +233,8 @@
         { label: t('Bearbeiten'), icon: 'edit', run: () => app.editSpool(x.id), disabled: many },
         { label: t('Wiegen'), icon: 'scale', run: () => (app.weighDialog = x.id), disabled: many },
         { label: t('Duplizieren'), icon: 'copy', run: () => app.run('spools.duplicate', { id: x.id, count: 1 }, t('Spule dupliziert')), disabled: many },
-        { label: t('Nachkaufen'), icon: 'cart', run: () => window.open(shopFor(x), '_blank'), disabled: many },
+        { label: t('Auf die Einkaufsliste'), icon: 'cart', run: async () => { for (const id of ids) await app.run('shopping.fromSpool', { id, quantity: 1 }, id === ids[ids.length - 1] ? t('Auf die Einkaufsliste gesetzt') : undefined) } },
+        { label: t('Im Shop öffnen'), icon: 'external', run: () => window.open(shopFor(x), '_blank'), disabled: many },
         { label: t('Für Bambu Studio exportieren'), icon: 'export', run: () => exportStudioProfile(x), disabled: many },
         { sep: true },
         { label: many ? t('Etiketten drucken ({n})', { n: ids.length }) : t('Etikett drucken'), icon: 'qr', run: () => (app.labelSpools = ids) },
@@ -309,6 +312,7 @@
     { id: 'number', label: t('Nr.'), width: 64, sort: (a, b) => a.number - b.number },
     { id: 'color', label: t('Farbe'), fixed: true, sort: (a, b) => a.colorName.localeCompare(b.colorName) },
     { id: 'material', label: t('Sorte'), width: 150, sort: (a, b) => spoolTitle(a).localeCompare(spoolTitle(b)) },
+    { id: 'mount', label: t('Spule/Refill'), width: 96, sort: (a, b) => (a.mount ?? 'spool').localeCompare(b.mount ?? 'spool') },
     { id: 'brand', label: t('Marke'), width: 130, sort: (a, b) => a.brand.localeCompare(b.brand) },
     { id: 'remaining', label: t('Rest'), width: 90, align: 'right', sort: (a, b) => a.remaining - b.remaining },
     { id: 'bar', label: t('Füllstand'), width: 120, sort: (a, b) => pct(a) - pct(b) },
@@ -336,7 +340,7 @@
 
 <section class="page" style:--card="{cardSize}px">
   <header class="page-head">
-    <h1>{t('Spulen')}</h1>
+    <PageTabs group="spools" />
     <div class="seg" role="group" aria-label={t('Gliederung')}>
       <button class:on={browse === 'brands'} onclick={() => { forceAll = false; query = ''; app.saveSettings({ spoolBrowse: 'brands' }) }}>{t('Nach Marke')}</button>
       <button class:on={browse === 'all'} onclick={() => app.saveSettings({ spoolBrowse: 'all' })}>{t('Alle Spulen')}</button>
@@ -539,7 +543,8 @@
                   <Icon name="check" size={13} stroke={2.6} />
                 </span>
                 <span class="no num">#{x.number}</span>
-                <div class="art"><SpoolGraphic colors={x.colors} pct={pct(x)} size={Math.round(cardSize * 0.61)} variant={x.variant} active={!!slot} /></div>
+                <div class="art"><SpoolGraphic colors={x.colors} pct={pct(x)} size={Math.round(cardSize * 0.61)} variant={x.variant} active={!!slot} refill={x.mount === 'refill' && app.data.settings.refillHighlight !== false} /></div>
+                {#if x.mount === 'refill'}<span class="refill-tag"><MountBadge mount={x.mount} /></span>{/if}
                 <div class="txt">
                   <strong class="ellipsis">{x.colorName ? t(x.colorName) : t('Ohne Farbname')}</strong>
                   <span class="muted ellipsis small">{[browse === 'all' ? x.brand : '', spoolTitle(x)].filter(Boolean).join(' ')}</span>
@@ -552,6 +557,7 @@
                 <div class="foot">
                   {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.slot}</span>
                   {:else if x.location}<span class="badge"><Icon name="pin" size={11} /> {x.location}</span>{/if}
+                  {#if x.mount !== 'refill'}<MountBadge mount={x.mount} />{/if}
                   {#if x.rfidUuid}<span class="badge" title={t('Bambu-Spule mit RFID')}>RFID</span>{/if}
                   {#if x.status === 'empty'}<span class="badge bad">{t('leer')}</span>{/if}
                   {#if x.status === 'archived'}<span class="badge">{t('archiviert')}</span>{/if}
@@ -564,7 +570,8 @@
     {:else}
       <DataTable id="spools" columns={spoolCols} rows={shownSpools} key={(x) => x.id} {selected} onrowclick={click} onrowcontext={context}>
         {#snippet cell(x, c)}
-          {#if c === 'graphic'}<SpoolGraphic colors={x.colors} pct={pct(x)} size={30} variant={x.variant} />
+          {#if c === 'graphic'}<SpoolGraphic colors={x.colors} pct={pct(x)} size={30} variant={x.variant} refill={x.mount === 'refill' && app.data.settings.refillHighlight !== false} />
+          {:else if c === 'mount'}<MountBadge mount={x.mount} always={x.mount === 'refill'} />
           {:else if c === 'number'}<span class="num muted">#{x.number}</span>
           {:else if c === 'color'}<strong>{x.colorName ? t(x.colorName) : '–'}</strong>
           {:else if c === 'material'}{spoolTitle(x)}
@@ -823,6 +830,13 @@
   }
   .card.dim .art {
     opacity: 0.55;
+  }
+  /* Refill: gefülltes Abzeichen oben rechts auf der Karte, sofort sichtbar */
+  .refill-tag {
+    position: absolute;
+    top: 30px;
+    right: 9px;
+    z-index: 2;
   }
   .art {
     display: grid;

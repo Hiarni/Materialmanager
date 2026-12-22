@@ -78,6 +78,13 @@
   }
 
   // Ein geleertes Zahlenfeld ist null: so ließe sich nicht speichern
+  // Refill: das Leergewicht ist das der Mehrwegspule, auf die es kommt (erste passende leere Spule, sonst bleibt es)
+  function setRefill() {
+    s.mount = 'refill'
+    const reuse = (app.data.emptySpools ?? []).find((e) => e.reusable && e.brand.toLowerCase() === s.brand.trim().toLowerCase()) ?? (app.data.emptySpools ?? []).find((e) => e.reusable)
+    if (reuse && ed.isNew) s.spoolWeight = reuse.weight
+  }
+
   const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0 && s.spoolWeight != null && s.remaining != null)
 
   // ---- K-Werte je Drucker und Düse
@@ -141,7 +148,7 @@
   {:else}
   <form id="spool-form" class="layout" onsubmit={(e) => { e.preventDefault(); save() }}>
     <div class="preview">
-      <SpoolGraphic colors={s.colors} pct={s.netWeight ? s.remaining / s.netWeight : 0} size={170} variant={s.variant} />
+      <SpoolGraphic colors={s.colors} pct={s.netWeight ? s.remaining / s.netWeight : 0} size={170} variant={s.variant} refill={s.mount === 'refill' && app.data.settings.refillHighlight !== false} />
       <strong class="pname">{s.colorName ? t(s.colorName) : t('Farbe')}</strong>
       <span class="muted small">{[s.brand, s.material, s.variant].filter(Boolean).join(' ') || t('Material')}</span>
       <span class="muted small num">{grams(s.remaining)} ≈ {Math.round(length)} m</span>
@@ -209,6 +216,14 @@
             <span>{t('Leere Spule')}</span>
             <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
           </label>
+          <div class="field span2">
+            <span>{t('Gekauft als')}</span>
+            <div class="seg mount-seg" role="group" aria-label={t('Gekauft als')}>
+              <button type="button" class:on={(s.mount ?? 'spool') === 'spool'} onclick={() => (s.mount = 'spool')}><Icon name="spool" size={15} /> {t('Mit Spule')}</button>
+              <button type="button" class="refill-opt" class:on={s.mount === 'refill'} onclick={setRefill}><Icon name="refill" size={15} /> {t('Refill ohne Spule')}</button>
+            </div>
+            {#if s.mount === 'refill'}<small>{t('Sitzt auf einer Mehrwegspule; als Leergewicht gilt deren Gewicht.')}</small>{/if}
+          </div>
 
           <div class="field span2">
             <span class="row between">
@@ -543,5 +558,14 @@
     margin: 0;
     color: var(--muted);
     font-size: 13px;
+  }
+  .mount-seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mount-seg .refill-opt.on {
+    background: var(--refill);
+    color: var(--refill-ink);
   }
 </style>

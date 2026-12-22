@@ -61,6 +61,8 @@ function makeSpools(): Spool[] {
   return SPOOLS.map(([brand, material, variant, colorName, colors, net, rem, loc], i) => ({
     id: 'sp' + i, number: i + 1, brand, material, variant, colorName, colors, diameter: 1.75, netWeight: net,
     spoolWeight: brand === 'Bambu Lab' ? 250 : brand === 'Sunlu' ? 165 : 220, remaining: rem,
+    // Ein paar Bambu-Spulen als Refill auf Mehrwegspule
+    mount: (brand === 'Bambu Lab' && (i === 1 || i === 4) ? 'refill' : 'spool') as 'spool' | 'refill',
     price: brand === 'Prusament' ? 29.99 : brand === 'Bambu Lab' ? (material.includes('CF') ? 34.99 : 19.99) : 17.49,
     purchaseDate: iso((40 + i * 9) * DAY).slice(0, 10), shop: brand === 'Bambu Lab' ? 'Bambu Lab Store' : 'Amazon', shopUrl: '',
     location: loc, lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null,
@@ -254,6 +256,18 @@ export function createMock(dispatch: Dispatch) {
       { name: 'Fiberlogy', url: 'https://fiberlogy.com/en/', notes: 'Noch nichts im Regal, nur gemerkt', sorts: [{ material: 'PETG', variant: 'Easy PET-G' }] },
     ],
     nozzles: makeNozzles(),
+    shopping: [
+      { id: 'sh1', brand: 'Bambu Lab', material: 'PLA', variant: 'Matte', colorName: 'Charcoal', colors: ['#2B2B2D'], mount: 'refill', netWeight: 1000, diameter: 1.75, quantity: 2, price: 15.99, shop: 'Bambu Lab Store', shopUrl: 'https://eu.store.bambulab.com/', article: '11101', priority: 'high', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY), orderedAt: null, boughtAt: null },
+      { id: 'sh2', brand: 'Bambu Lab', material: 'PETG', variant: 'HF', colorName: 'Blue', colors: ['#1F4E8C'], mount: 'refill', netWeight: 1000, diameter: 1.75, quantity: 1, price: 17.99, shop: 'Bambu Lab Store', shopUrl: 'https://eu.store.bambulab.com/', article: '', priority: 'normal', status: 'open', notes: 'Für die Gartenhaus-Teile', fromSpoolId: null, createdAt: iso(DAY * 2), orderedAt: null, boughtAt: null },
+      { id: 'sh3', brand: 'Bambu Lab', material: 'PLA', variant: 'Silk+', colorName: 'Gold', colors: ['#D8A94A'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 1, price: 24.99, shop: 'Bambu Lab Store', shopUrl: '', article: '', priority: 'low', status: 'ordered', notes: '', fromSpoolId: null, createdAt: iso(DAY * 5), orderedAt: iso(DAY), boughtAt: null },
+      { id: 'sh4', brand: 'Polymaker', material: 'PLA', variant: 'PolyTerra', colorName: 'Forest Green', colors: ['#3E6B48'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 3, price: 19.49, shop: 'Amazon', shopUrl: '', article: '', priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY * 3), orderedAt: null, boughtAt: null },
+      { id: 'sh5', brand: 'Sunlu', material: 'PETG', variant: '', colorName: 'Transparent', colors: ['#DDE6EA'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 1, price: null, shop: 'Amazon', shopUrl: '', article: '', priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY * 4), orderedAt: null, boughtAt: null },
+    ],
+    emptySpools: [
+      { id: 'es1', name: 'Bambu Lab Mehrwegspule', brand: 'Bambu Lab', kind: 'plastic', weight: 250, reusable: true, count: 2, location: 'Regal unten', notes: '', updatedAt: iso(DAY) },
+      { id: 'es2', name: 'Pappspule', brand: 'Sunlu', kind: 'cardboard', weight: 140, reusable: false, count: 4, location: 'Keller', notes: 'Zum Basteln', updatedAt: iso(DAY * 6) },
+      { id: 'es3', name: 'Kunststoffspule', brand: 'Polymaker', kind: 'plastic', weight: 220, reusable: false, count: 1, location: '', notes: '', updatedAt: iso(DAY * 9) },
+    ],
     fileProjects: MODELS.map((m, i) => ({ path: ADIR + '\\' + m[0], project: i === 3 ? 'Weihnachten' : i % 4 === 1 ? 'Werkstatt-Ordnung' : i % 5 === 2 ? 'Gartenhaus' : '' })).filter((x) => x.project),
     scheduled: [
       { id: 'sc1', path: QDIR + '\\' + QUEUE[1], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(DAY * 2) },
@@ -383,6 +397,58 @@ export function createMock(dispatch: Dispatch) {
       setTimeout(() => dispatch('store.changed', null), 10)
       return n
     },
+    'shopping.save': (p) => {
+      const list = state.shopping ?? (state.shopping = [])
+      const i = list.findIndex((x) => x.id === p.item.id)
+      if (i >= 0) list[i] = p.item
+      else list.push(p.item)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return p.item
+    },
+    'shopping.delete': (p) => {
+      state.shopping = (state.shopping ?? []).filter((x) => !p.ids.includes(x.id))
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'shopping.status': (p) => {
+      for (const x of state.shopping ?? []) if (p.ids.includes(x.id)) x.status = p.status
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'shopping.fromSpool': (p) => {
+      const sp = state.spools.find((x) => x.id === p.id)!
+      const item = { id: 'sh' + Date.now(), brand: sp.brand, material: sp.material, variant: sp.variant, colorName: sp.colorName, colors: [...sp.colors], mount: sp.mount ?? 'spool', netWeight: sp.netWeight, diameter: sp.diameter, quantity: 1, price: sp.price, shop: sp.shop, shopUrl: sp.shopUrl, article: '', priority: 'normal' as const, status: 'open' as const, notes: '', fromSpoolId: sp.id, createdAt: new Date().toISOString(), orderedAt: null, boughtAt: null }
+      ;(state.shopping ?? (state.shopping = [])).push(item)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return item
+    },
+    'shopping.buy': (p) => {
+      const x = (state.shopping ?? []).find((i) => i.id === p.id)!
+      x.status = 'bought'
+      x.boughtAt = new Date().toISOString()
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return []
+    },
+    'emptySpools.save': (p) => {
+      const list = state.emptySpools ?? (state.emptySpools = [])
+      const i = list.findIndex((x) => x.id === p.item.id)
+      if (i >= 0) list[i] = p.item
+      else list.push(p.item)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return p.item
+    },
+    'emptySpools.delete': (p) => {
+      state.emptySpools = (state.emptySpools ?? []).filter((x) => !p.ids.includes(x.id))
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'emptySpools.adjust': (p) => {
+      const e = (state.emptySpools ?? []).find((x) => x.id === p.id)!
+      e.count = Math.max(0, e.count + p.delta)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return e
+    },
+    'emptySpools.keepFrom': () => null,
     'nozzles.delete': (p) => {
       state.nozzles = state.nozzles.filter((x) => !p.ids.includes(x.id))
       setTimeout(() => dispatch('store.changed', null), 10)

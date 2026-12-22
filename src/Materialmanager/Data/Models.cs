@@ -18,6 +18,8 @@ public sealed class Spool
     public double Diameter { get; set; } = 1.75;
     public double NetWeight { get; set; } = 1000;
     public double SpoolWeight { get; set; } = 250;
+    /// <summary>spool (mit eigener Spule gekauft) | refill (ohne Spule, auf eine Mehrwegspule gesetzt)</summary>
+    public string Mount { get; set; } = "spool";
     public double Remaining { get; set; } = 1000;
     public double? Price { get; set; }
     public string? PurchaseDate { get; set; }
@@ -272,6 +274,25 @@ public sealed class Settings
     public string SpoolBrowse { get; set; } = "brands";
     public int SpoolCardSize { get; set; } = 184;
     public string NozzleView { get; set; } = "cards";
+    /// <summary>list | table</summary>
+    public string ShoppingView { get; set; } = "list";
+    /// <summary>none | shop | brand | priority | material</summary>
+    public string ShoppingGroup { get; set; } = "shop";
+    /// <summary>priority | added | name | price</summary>
+    public string ShoppingSort { get; set; } = "priority";
+    /// <summary>Spulen, die bald leer sind, als Vorschlag zeigen.</summary>
+    public bool ShoppingSuggest { get; set; } = true;
+    /// <summary>Gekaufte Einträge behalten (unter „Gekauft“) statt sie zu entfernen.</summary>
+    public bool ShoppingKeepBought { get; set; } = true;
+    /// <summary>Mehr Refills auf der Liste als leere Mehrwegspulen: Hinweis zeigen.</summary>
+    public bool RefillSpoolCheck { get; set; } = true;
+    /// <summary>Refills auffällig zeigen (Grafik ohne Flansch, farbiges Abzeichen).</summary>
+    public bool RefillHighlight { get; set; } = true;
+    /// <summary>Auch Spulen mit eigener Spule als „Spule“ kennzeichnen.</summary>
+    public bool MountBadgeSpool { get; set; }
+    /// <summary>Beim Kauf eines Refills eine passende leere Mehrwegspule abziehen.</summary>
+    public bool RefillUsesEmpty { get; set; } = true;
+    public string EmptySpoolView { get; set; } = "cards";
     /// <summary>Größe der ganzen Oberfläche, 0.8 bis 1.5.</summary>
     public double UiZoom { get; set; } = 1.0;
     /// <summary>compact | normal | roomy</summary>
@@ -493,6 +514,57 @@ public sealed class AppData
     public List<VideoFile> Videos { get; set; } = [];
     /// <summary>Je Drucker das zuletzt verarbeitete Druckende („FINISH|Datei“): gelöschte Einträge kommen nicht wieder.</summary>
     public Dictionary<string, string> EndsSeen { get; set; } = [];
+    public List<ShoppingItem> Shopping { get; set; } = [];
+    public List<EmptySpool> EmptySpools { get; set; } = [];
+}
+
+/// <summary>Ein Eintrag der Einkaufsliste: ein Filament, das gekauft werden soll.</summary>
+public sealed class ShoppingItem
+{
+    public string Id { get; set; } = Now.Id();
+    public string Brand { get; set; } = "";
+    public string Material { get; set; } = "PLA";
+    public string Variant { get; set; } = "";
+    public string ColorName { get; set; } = "";
+    public List<string> Colors { get; set; } = ["#FFFFFF"];
+    /// <summary>spool | refill</summary>
+    public string Mount { get; set; } = "spool";
+    public double NetWeight { get; set; } = 1000;
+    public double Diameter { get; set; } = 1.75;
+    public int Quantity { get; set; } = 1;
+    /// <summary>Preis je Stück.</summary>
+    public double? Price { get; set; }
+    public string Shop { get; set; } = "";
+    public string ShopUrl { get; set; } = "";
+    public string Article { get; set; } = "";
+    /// <summary>high | normal | low</summary>
+    public string Priority { get; set; } = "normal";
+    /// <summary>open | ordered | bought</summary>
+    public string Status { get; set; } = "open";
+    public string Notes { get; set; } = "";
+    /// <summary>Nachkauf einer Spule aus dem Bestand: deren Id (für Ort, Temperaturen, Profil).</summary>
+    public string? FromSpoolId { get; set; }
+    public string CreatedAt { get; set; } = Now.Iso();
+    public string? OrderedAt { get; set; }
+    public string? BoughtAt { get; set; }
+}
+
+/// <summary>Leere Spulen einer Art (z. B. Bambu-Mehrwegspulen), gezählt.</summary>
+public sealed class EmptySpool
+{
+    public string Id { get; set; } = Now.Id();
+    public string Name { get; set; } = "";
+    public string Brand { get; set; } = "";
+    /// <summary>plastic | cardboard | other</summary>
+    public string Kind { get; set; } = "plastic";
+    /// <summary>Leergewicht in Gramm (Tara beim Wiegen).</summary>
+    public double Weight { get; set; } = 250;
+    /// <summary>Passt für Refills (Mehrwegspule).</summary>
+    public bool Reusable { get; set; } = true;
+    public int Count { get; set; } = 1;
+    public string Location { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public string UpdatedAt { get; set; } = Now.Iso();
 }
 
 /// <summary>Eine Videoaufnahme des Programms. Nur diese Dateien räumt das Aufräumen weg.</summary>

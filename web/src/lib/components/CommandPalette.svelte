@@ -30,6 +30,8 @@
   const pages: [Page, string, string, string?][] = [
     ['home', 'Übersicht', 'home', 'Strg+1'],
     ['spools', 'Spulen', 'spool', 'Strg+2'],
+    ['shopping', 'Einkaufsliste', 'cart'],
+    ['emptyspools', 'Leere Spulen', 'refill'],
     ['files', 'Archiv', 'archive', 'Strg+3'],
     ['queue', 'Warteschlange', 'queue'],
     ['downloads', 'Downloads', 'download'],

@@ -2,13 +2,14 @@ import { call, on, inApp } from './api'
 import { dryState, lowLimit, today } from './util'
 import { forecasts, sortKey } from './insights'
 import { setLang, t } from './i18n.svelte'
-import type { AppInfo, AppState, Nozzle, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
+import type { AppInfo, AppState, EmptySpool, Nozzle, ShoppingItem, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
-export type Page = 'home' | 'spools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
+export type Page = 'home' | 'spools' | 'shopping' | 'emptyspools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
 
 /** Seiten, die unter einem Eintrag der Seitenleiste als Reiter liegen. */
 export const PRINT_PAGES: Page[] = ['files', 'queue', 'downloads']
 export const PRINTER_PAGES: Page[] = ['printers', 'nozzles']
+export const SPOOL_PAGES: Page[] = ['spools', 'shopping', 'emptyspools']
 
 export interface Toast {
   id: number
@@ -53,7 +54,7 @@ const emptyState: AppState = {
     almostDoneMinutes: 10, notifyAlmostDone: false, jobPhoto: true, firstLayerPhoto: false, photoKeepDays: 365, fetchTimelapse: true, timelapseFolder: '', deleteTimelapseOnPrinter: false,
     recordVideo: false, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupKeepDays: 14,
   },
-  spools: [], usage: [], jobs: [], printers: [], slotLinks: [], brands: [], nozzles: [],
+  spools: [], usage: [], jobs: [], printers: [], slotLinks: [], brands: [], nozzles: [], shopping: [], emptySpools: [],
 }
 
 class AppStore {
@@ -88,6 +89,9 @@ class AppStore {
   /** Zuletzt offener Reiter unter „Druckdateien“ und „Drucker“. */
   lastPrints = $state<Page>('files')
   lastPrinter = $state<Page>('printers')
+  lastSpools = $state<Page>('spools')
+  shoppingEditor = $state<{ item: ShoppingItem; isNew: boolean } | null>(null)
+  emptyEditor = $state<{ item: EmptySpool; isNew: boolean } | null>(null)
   /** Spulen: geöffnete Marke und Sorte (Schlüssel „Material|Variante“). */
   spoolBrand = $state<string | null>(null)
   spoolSort = $state<string | null>(null)
@@ -133,6 +137,7 @@ class AppStore {
       const p = q.get('page') as Page | null
       if (p) this.page = p
       if (q.get('brand')) this.spoolBrand = q.get('brand')
+      if (q.get('sort')) this.spoolSort = q.get('sort')
     }
     on('store.changed', () => this.reload())
     on('files.changed', (dirs: string[]) => {
@@ -283,8 +288,39 @@ class AppStore {
   go(page: Page) {
     if (PRINT_PAGES.includes(page)) this.lastPrints = page
     if (PRINTER_PAGES.includes(page)) this.lastPrinter = page
+    if (SPOOL_PAGES.includes(page)) this.lastSpools = page
     if (page === 'downloads') this.newDownloads = 0
     this.page = page
+  }
+
+  /** Neuer Eintrag auf der Einkaufsliste, auf Wunsch nach dem Vorbild einer Spule (Nachkaufen) */
+  newShopping(base?: Partial<ShoppingItem>) {
+    this.shoppingEditor = {
+      isNew: true,
+      item: {
+        id: Math.random().toString(16).slice(2, 14), brand: '', material: 'PLA', variant: '', colorName: '', colors: ['#FFFFFF'], mount: 'spool',
+        netWeight: this.data.settings.defaultNetWeight || 1000, diameter: 1.75, quantity: 1, price: null, shop: '', shopUrl: '', article: '',
+        priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: new Date().toISOString(), orderedAt: null, boughtAt: null,
+        ...base,
+      },
+    }
+  }
+
+  editShopping(id: string) {
+    const x = this.data.shopping?.find((i) => i.id === id)
+    if (x) this.shoppingEditor = { isNew: false, item: x }
+  }
+
+  /** Spule aus dem Bestand nachkaufen: steht sie schon offen auf der Liste, erhöht sich nur die Menge */
+  async toShopping(spoolId: string) {
+    await this.run('shopping.fromSpool', { id: spoolId, quantity: 1 }, t('Auf die Einkaufsliste gesetzt'))
+  }
+
+  newEmptySpool(base?: Partial<EmptySpool>) {
+    this.emptyEditor = {
+      isNew: true,
+      item: { id: Math.random().toString(16).slice(2, 14), name: '', brand: '', kind: 'plastic', weight: 250, reusable: true, count: 1, location: '', notes: '', updatedAt: new Date().toISOString(), ...base },
+    }
   }
 
   newNozzle(base?: Partial<Nozzle>) {

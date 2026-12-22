@@ -24,6 +24,7 @@ public sealed class AppHost : IAsyncDisposable
     public Inventory Inventory { get; }
     public Library Library { get; }
     public Nozzles Nozzles { get; }
+    public Shopping Shopping { get; }
     public PrinterManager Printers { get; }
     public WebRemote Web { get; }
     public Updater Updater { get; }
@@ -37,6 +38,7 @@ public sealed class AppHost : IAsyncDisposable
         Tr.Set(Store.Read(d => d.Settings.Language));
         Inventory = new Inventory(Store);
         Nozzles = new Nozzles(Store);
+        Shopping = new Shopping(Store);
         // Marken aus älteren Ständen übernehmen
         if (Store.Read(d => d.Spools.Any(s => s.Brand.Trim().Length > 0 && !d.Brands.Any(b => b.Name.Equals(s.Brand.Trim(), StringComparison.OrdinalIgnoreCase)))))
             Store.Write(d => Inventory.SyncBrands(d));
@@ -575,6 +577,8 @@ public sealed class AppHost : IAsyncDisposable
             slotLinks = d.SlotLinks,
             brands = d.Brands,
             nozzles = d.Nozzles,
+            shopping = d.Shopping,
+            emptySpools = d.EmptySpools,
             maintenance = Data.Maintenance.View(d),
             scheduled = d.Scheduled,
             videos = d.Videos,
@@ -697,6 +701,15 @@ public sealed class AppHost : IAsyncDisposable
         On("nozzles.install", p => Nozzles.Install(S(p, "id"), S(p, "printerId"), S(p, "position")));
         On("nozzles.remove", p => Nozzles.Remove(S(p, "id"), S(p, "state")));
         On("nozzles.delete", p => { Nozzles.Delete(L(p, "ids")); return null; });
+        On("shopping.save", p => Shopping.Save(R(p.GetProperty("item").Deserialize<ShoppingItem>(Store.Json)!)));
+        On("shopping.delete", p => { Shopping.Delete(L(p, "ids")); return null; });
+        On("shopping.status", p => { Shopping.SetStatus(L(p, "ids"), S(p, "status")); return null; });
+        On("shopping.fromSpool", p => Shopping.AddFromSpool(S(p, "id"), p.TryGetProperty("quantity", out var q) && q.ValueKind == JsonValueKind.Number ? (int)q.GetDouble() : 1));
+        On("shopping.buy", p => Shopping.Buy(S(p, "id"), S(p, "location"), !p.TryGetProperty("useEmpty", out var u) || u.ValueKind != JsonValueKind.False));
+        On("emptySpools.save", p => Shopping.SaveEmpty(R(p.GetProperty("item").Deserialize<EmptySpool>(Store.Json)!)));
+        On("emptySpools.delete", p => { Shopping.DeleteEmpty(L(p, "ids")); return null; });
+        On("emptySpools.adjust", p => Shopping.AdjustEmpty(S(p, "id"), (int)D(p, "delta")));
+        On("emptySpools.keepFrom", p => Shopping.KeepEmptyFrom(S(p, "id")));
         On("spools.status", p => { Inventory.SetStatus(L(p, "ids"), S(p, "status")); return null; });
         On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });
         On("spools.consume", p => Inventory.Consume(S(p, "id"), D(p, "grams"), "manual", S(p, "note")));

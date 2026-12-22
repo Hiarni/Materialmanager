@@ -827,3 +827,80 @@ public class UiRound15Tests
         Assert.Contains("readError", Web("dialogs/PrintDialog.svelte"));
     }
 }
+
+public class ShoppingTests
+{
+    private static ShoppingItem Item(string mount = "spool", int qty = 1) => new()
+    {
+        Brand = "Bambu Lab", Material = "PLA", Variant = "Matte", ColorName = "Charcoal", Colors = ["#2b2b2d"], Mount = mount, Quantity = qty, Price = 15.99,
+    };
+
+    [Fact]
+    public void TheSameFilamentOpenOnTheListOnlyRaisesTheQuantity()
+    {
+        var d = new AppData();
+        Shopping.SaveIn(d, Item(qty: 2));
+        Shopping.SaveIn(d, Item(qty: 1));
+        Assert.Single(d.Shopping);
+        Assert.Equal(3, d.Shopping[0].Quantity);
+        // Als Refill ist es ein anderer Eintrag
+        Shopping.SaveIn(d, Item("refill"));
+        Assert.Equal(2, d.Shopping.Count);
+    }
+
+    [Fact]
+    public void BuyingARefillCreatesSpoolsAndTakesReusableEmptySpools()
+    {
+        var d = new AppData();
+        d.EmptySpools.Add(new EmptySpool { Name = "Pappe", Reusable = false, Count = 5, Weight = 140 });
+        d.EmptySpools.Add(new EmptySpool { Name = "Bambu Lab Mehrwegspule", Brand = "Bambu Lab", Reusable = true, Count = 1, Weight = 240 });
+        var item = Shopping.SaveIn(d, Item("refill", 2));
+        var made = Shopping.BuyIn(d, item.Id, "Regal", true);
+        Assert.Equal(2, made.Count);
+        Assert.All(made, s => Assert.Equal("refill", s.Mount));
+        Assert.Equal(240, made[0].SpoolWeight);
+        // Nur eine Mehrwegspule da: die zweite Spule behält ihr eigenes Gewicht, Pappspulen bleiben unberührt
+        Assert.Equal(0, d.EmptySpools[1].Count);
+        Assert.Equal(5, d.EmptySpools[0].Count);
+        Assert.Equal("bought", item.Status);
+        Assert.NotEqual(made[0].Number, made[1].Number);
+        Assert.Throws<InvalidOperationException>(() => Shopping.BuyIn(d, item.Id, "", true));
+    }
+
+    [Fact]
+    public void BoughtEntriesDisappearWhenNotKept()
+    {
+        var d = new AppData();
+        d.Settings.ShoppingKeepBought = false;
+        var item = Shopping.SaveIn(d, Item());
+        Shopping.BuyIn(d, item.Id, "", true);
+        Assert.Empty(d.Shopping);
+        Assert.Single(d.Spools);
+    }
+
+    [Fact]
+    public void ShopLinksAreOnlyWeb()
+    {
+        Assert.Equal("https://eu.store.bambulab.com/", Shopping.SafeUrl("eu.store.bambulab.com"));
+        Assert.Equal("", Shopping.SafeUrl("file:///C:/Windows/System32/calc.exe"));
+        Assert.Equal("", Shopping.SafeUrl("javascript:alert(1)"));
+        Assert.Equal("", Shopping.SafeUrl("ms-settings://x"));
+    }
+
+    [Fact]
+    public void KeepingAnEmptySpoolCountsItAndArchivesTheSpool()
+    {
+        var d = new AppData();
+        var s = new Spool { Brand = "Bambu Lab", SpoolWeight = 250, Remaining = 0, Status = "empty" };
+        d.Spools.Add(s);
+        var e = Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Equal(1, e.Count);
+        Assert.True(e.Reusable);
+        Assert.Equal("archived", s.Status);
+        var s2 = new Spool { Brand = "Bambu Lab", SpoolWeight = 250, Remaining = 0, Status = "empty" };
+        d.Spools.Add(s2);
+        Shopping.KeepEmptyIn(d, s2.Id);
+        Assert.Single(d.EmptySpools);
+        Assert.Equal(2, d.EmptySpools[0].Count);
+    }
+}

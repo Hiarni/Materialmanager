@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, callWithFiles } from './lib/api'
-  import { app, PRINT_PAGES, PRINTER_PAGES, type Page } from './lib/state.svelte'
+  import { app, PRINT_PAGES, PRINTER_PAGES, SPOOL_PAGES, type Page } from './lib/state.svelte'
   import Icon from './lib/components/Icon.svelte'
   import Overlays from './lib/components/Overlays.svelte'
   import { reportDuplicates } from './lib/fileActions.svelte'
@@ -14,6 +14,10 @@
   import Printers from './pages/Printers.svelte'
   import Downloads from './pages/Downloads.svelte'
   import NozzlesPage from './pages/Nozzles.svelte'
+  import ShoppingPage from './pages/Shopping.svelte'
+  import EmptySpoolsPage from './pages/EmptySpools.svelte'
+  import ShoppingEditor from './dialogs/ShoppingEditor.svelte'
+  import EmptySpoolEditor from './dialogs/EmptySpoolEditor.svelte'
   import NozzleEditor from './dialogs/NozzleEditor.svelte'
   import History from './pages/History.svelte'
   import SettingsPage from './pages/Settings.svelte'
@@ -51,12 +55,12 @@
   // Ein Eintrag kann mehrere Seiten als Reiter haben; ein Klick öffnet den zuletzt benutzten Reiter
   const nav: { id: Page; label: string; icon: string; pages?: Page[] }[] = [
     { id: 'home', label: 'Übersicht', icon: 'home' },
-    { id: 'spools', label: 'Spulen', icon: 'spool' },
+    { id: 'spools', label: 'Spulen', icon: 'spool', pages: SPOOL_PAGES },
     { id: 'files', label: 'Druckdateien', icon: 'folder', pages: PRINT_PAGES },
     { id: 'printers', label: 'Drucker', icon: 'printer', pages: PRINTER_PAGES },
     { id: 'history', label: 'Verlauf', icon: 'history' },
   ]
-  const target = (n: (typeof nav)[number]) => (n.id === 'files' ? app.lastPrints : n.id === 'printers' ? app.lastPrinter : n.id)
+  const target = (n: (typeof nav)[number]) => (n.id === 'files' ? app.lastPrints : n.id === 'printers' ? app.lastPrinter : n.id === 'spools' ? app.lastSpools : n.id)
   const isOn = (n: (typeof nav)[number]) => (n.pages ? n.pages.includes(app.page) : app.page === n.id)
 
   const queueCount = $derived(app.roots.find((r) => r.kind === 'queue')?.count ?? 0)
@@ -257,6 +261,8 @@
       {:else if app.page === 'downloads'}<Downloads />
       {:else if app.page === 'printers'}<Printers />
       {:else if app.page === 'nozzles'}<NozzlesPage />
+      {:else if app.page === 'shopping'}<ShoppingPage />
+      {:else if app.page === 'emptyspools'}<EmptySpoolsPage />
       {:else if app.page === 'history'}<History />
       {:else if app.page === 'settings'}<SettingsPage />
       {/if}
@@ -274,6 +280,8 @@
 
   {#if app.spoolEditor}<SpoolEditor />{/if}
   {#if app.nozzleEditor}<NozzleEditor />{/if}
+  {#if app.shoppingEditor}<ShoppingEditor />{/if}
+  {#if app.emptyEditor}<EmptySpoolEditor />{/if}
   {#if app.printDialog}<PrintDialog />{/if}
   {#if app.bookDialog}<BookDialog />{/if}
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}

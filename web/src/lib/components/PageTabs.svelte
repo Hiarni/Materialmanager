@@ -4,15 +4,24 @@
   import { t } from '../i18n.svelte'
 
   interface Props {
-    group: 'prints' | 'printer'
+    group: 'prints' | 'printer' | 'spools'
   }
   let { group }: Props = $props()
 
   const queueCount = $derived(app.roots.find((r) => r.kind === 'queue')?.count ?? 0)
   const spares = $derived(app.data.nozzles.filter((n) => n.state === 'new' || n.state === 'used').length)
+  const openItems = $derived((app.data.shopping ?? []).filter((x) => x.status !== 'bought').reduce((a, x) => a + x.quantity, 0))
+  const empties = $derived((app.data.emptySpools ?? []).reduce((a, x) => a + x.count, 0))
+  const title = $derived(group === 'prints' ? t('Druckdateien') : group === 'spools' ? t('Spulen') : t('Drucker'))
 
   const tabs = $derived<{ id: Page; label: string; count?: number | null; fresh?: boolean }[]>(
-    group === 'prints'
+    group === 'spools'
+      ? [
+          { id: 'spools', label: t('Bestand') },
+          { id: 'shopping', label: t('Einkaufsliste'), count: openItems || null },
+          { id: 'emptyspools', label: t('Leere Spulen'), count: empties || null },
+        ]
+      : group === 'prints'
       ? [
           { id: 'files', label: t('Archiv') },
           { id: 'queue', label: t('Warteschlange'), count: queueCount || null },
@@ -25,8 +34,8 @@
   )
 </script>
 
-<h1 class="tt">{group === 'prints' ? t('Druckdateien') : t('Drucker')}</h1>
-<nav class="tabs" aria-label={group === 'prints' ? t('Druckdateien') : t('Drucker')}>
+<h1 class="tt">{title}</h1>
+<nav class="tabs" aria-label={title}>
   {#each tabs as tab (tab.id)}
     <button class:on={app.page === tab.id} onclick={() => app.go(tab.id)} aria-current={app.page === tab.id ? 'page' : undefined}>
       {tab.label}

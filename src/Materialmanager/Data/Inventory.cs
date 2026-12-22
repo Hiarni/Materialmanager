@@ -22,17 +22,7 @@ public sealed class Inventory
             if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
             Normalize(input);
             input.UpdatedAt = Now.Iso();
-            if (existing == null)
-            {
-                if (input.Number <= 0 || d.Spools.Any(s => s.Number == input.Number)) input.Number = d.NextSpoolNumber++;
-                else d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, input.Number + 1);
-                input.CreatedAt = Now.Iso();
-                input.Log = [new SpoolEvent { Text = "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
-                d.Spools.Add(input);
-                LearnBrandWeight(d, input);
-                SyncBrands(d);
-                return input;
-            }
+            if (existing == null) return AddNewIn(d, input);
             var idx = d.Spools.IndexOf(existing);
             input.CreatedAt = existing.CreatedAt;
             input.Number = existing.Number;
@@ -76,8 +66,24 @@ public sealed class Inventory
             d.Settings.BrandSpoolWeights[s.Brand.Trim()] = s.SpoolWeight;
     }
 
+    /// <summary>Legt eine neue Spule an (Nummer, Verlauf, Marke lernen). Normalisiert muss sie schon sein.</summary>
+    public static Spool AddNewIn(AppData d, Spool input, string? logText = null)
+    {
+        if (input.Number <= 0 || d.Spools.Any(s => s.Number == input.Number)) input.Number = d.NextSpoolNumber++;
+        else d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, input.Number + 1);
+        input.CreatedAt = input.UpdatedAt = Now.Iso();
+        input.Log = [new SpoolEvent { Text = logText ?? "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
+        d.Spools.Add(input);
+        LearnBrandWeight(d, input);
+        SyncBrands(d);
+        return input;
+    }
+
+    public static void NormalizeSpool(Spool s) => Normalize(s);
+
     private static void Normalize(Spool s)
     {
+        if (s.Mount is not ("spool" or "refill")) s.Mount = "spool";
         s.Brand = s.Brand.Trim();
         s.Material = s.Material.Trim();
         s.Variant = s.Variant.Trim();

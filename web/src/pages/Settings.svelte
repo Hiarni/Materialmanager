@@ -16,6 +16,7 @@
     ['start', t('Start und Fenster')],
     ['lib', t('Bibliothek')],
     ['mat', t('Material')],
+    ['shop', t('Einkaufsliste und Refills')],
     ['print', t('Druck und Verbrauch')],
     ['plan', t('Planung und Kosten')],
     ['cam', t('Kamera und Aufnahmen')],
@@ -666,6 +667,52 @@
         </div>
       </section>
 
+      <!-- Einkaufsliste und Refills -->
+      <section id="set-shop" class="group">
+        <h2>{t('Einkaufsliste und Refills')}</h2>
+        <div class="panel box">
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Refills hervorheben')}</strong><span class="muted small">{t('Refills (ohne Spule) zeigen den Wickel ohne Flansch und ein farbiges Abzeichen, überall in der App.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.refillHighlight !== false} onchange={(e) => save({ refillHighlight: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Auch „Spule“ kennzeichnen')}</strong><span class="muted small">{t('Spulen mit eigener Spule bekommen ebenfalls ein Abzeichen, damit beides auf einen Blick klar ist.')}</span></div>
+            <input type="checkbox" class="toggle" checked={!!s.mountBadgeSpool} onchange={(e) => save({ mountBadgeSpool: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Mehrwegspulen prüfen')}</strong><span class="muted small">{t('Stehen mehr Refills auf der Einkaufsliste, als leere Mehrwegspulen da sind, kommt ein Hinweis.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.refillSpoolCheck !== false} onchange={(e) => save({ refillSpoolCheck: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Refill nimmt eine leere Mehrwegspule')}</strong><span class="muted small">{t('Beim Übernehmen eines gekauften Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.refillUsesEmpty !== false} onchange={(e) => save({ refillUsesEmpty: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Vorschläge auf der Einkaufsliste')}</strong><span class="muted small">{t('Spulen, die knapp werden oder bald leer sind, erscheinen oben auf der Liste zum Hinzufügen.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.shoppingSuggest !== false} onchange={(e) => save({ shoppingSuggest: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Gekaufte Einträge behalten')}</strong><span class="muted small">{t('Nach „Gekauft“ bleibt der Eintrag unter „Gekauft“ stehen; aus, dann verschwindet er, sobald die Spulen im Bestand sind.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.shoppingKeepBought !== false} onchange={(e) => save({ shoppingKeepBought: checked(e) })} />
+          </label>
+          <div class="line">
+            <div class="grow"><strong>{t('Gruppieren')}</strong><span class="muted small">{t('Wie die Einkaufsliste gegliedert ist.')}</span></div>
+            <div class="seg">
+              {#each [['shop', t('Shop')], ['brand', t('Marke')], ['material', t('Sorte')], ['priority', t('Wichtigkeit')], ['none', t('Keine')]] as [v, l]}
+                <button class:on={(s.shoppingGroup ?? 'shop') === v} onclick={() => save({ shoppingGroup: v as any })}>{l}</button>
+              {/each}
+            </div>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>{t('Ansicht')}</strong></div>
+            <div class="seg">
+              <button class:on={(s.shoppingView ?? 'list') === 'list'} onclick={() => save({ shoppingView: 'list' })}>{t('Liste')}</button>
+              <button class:on={s.shoppingView === 'table'} onclick={() => save({ shoppingView: 'table' })}>{t('Tabelle')}</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Druck und Verbrauch -->
       <section id="set-print" class="group">
         <h2>{t('Druck und Verbrauch')}</h2>
@@ -780,7 +827,7 @@
             </div>
           </div>
           <label class="line check-line sub">
-            <div class="grow"><strong>{t('Auf die Einkaufsliste setzen')}</strong><span class="muted small">{t('„Bald leer“ landet bei „Wird knapp“ auf der Übersicht, mit Shop-Link, auch wenn noch viel auf der Spule ist.')}</span></div>
+            <div class="grow"><strong>{t('Bei „Wird knapp“ zeigen')}</strong><span class="muted small">{t('„Bald leer“ landet bei „Wird knapp“ auf der Übersicht, mit Shop-Link, auch wenn noch viel auf der Spule ist.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.forecastToCart} onchange={(e) => save({ forecastToCart: checked(e) })} />
           </label>
         </div>

@@ -9,6 +9,8 @@ export interface Spool {
   diameter: number
   netWeight: number
   spoolWeight: number
+  /** spool: mit eigener Spule gekauft; refill: ohne Spule, auf eine Mehrwegspule gesetzt */
+  mount?: 'spool' | 'refill'
   remaining: number
   price: number | null
   purchaseDate: string | null
@@ -242,6 +244,16 @@ export interface Settings {
   spoolBrowse: 'brands' | 'all'
   spoolCardSize: number
   nozzleView: 'cards' | 'table'
+  shoppingView?: 'list' | 'table'
+  shoppingGroup?: 'none' | 'shop' | 'brand' | 'priority' | 'material'
+  shoppingSort?: 'priority' | 'added' | 'name' | 'price'
+  shoppingSuggest?: boolean
+  shoppingKeepBought?: boolean
+  refillSpoolCheck?: boolean
+  refillHighlight?: boolean
+  mountBadgeSpool?: boolean
+  refillUsesEmpty?: boolean
+  emptySpoolView?: 'cards' | 'table'
   uiZoom: number
   rowHeight: 'compact' | 'normal' | 'roomy'
   tables: Record<string, TableLayout>
@@ -378,6 +390,8 @@ export interface AppState {
   maintenance?: MaintView[]
   brands: BrandInfo[]
   nozzles: Nozzle[]
+  shopping?: ShoppingItem[]
+  emptySpools?: EmptySpool[]
   scheduled?: ScheduledPrint[]
   videos?: VideoFile[]
   fileProjects?: { path: string; project: string }[]
@@ -580,4 +594,44 @@ export interface RemoteFile {
   isDir: boolean
   size: number
   modified: string | null
+}
+
+export interface ShoppingItem {
+  id: string
+  brand: string
+  material: string
+  variant: string
+  colorName: string
+  colors: string[]
+  mount: 'spool' | 'refill'
+  netWeight: number
+  diameter: number
+  quantity: number
+  /** Preis je Stück */
+  price: number | null
+  shop: string
+  shopUrl: string
+  article: string
+  priority: 'high' | 'normal' | 'low'
+  status: 'open' | 'ordered' | 'bought'
+  notes: string
+  fromSpoolId: string | null
+  createdAt: string
+  orderedAt: string | null
+  boughtAt: string | null
+}
+
+export interface EmptySpool {
+  id: string
+  name: string
+  brand: string
+  kind: 'plastic' | 'cardboard' | 'other'
+  /** Leergewicht in Gramm */
+  weight: number
+  /** passt für Refills (Mehrwegspule) */
+  reusable: boolean
+  count: number
+  location: string
+  notes: string
+  updatedAt: string
 }

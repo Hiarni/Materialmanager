@@ -5,6 +5,7 @@
   import Drawer from '../lib/components/Drawer.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
+  import MountBadge from '../lib/components/MountBadge.svelte'
   import { call } from '../lib/api'
   import { shopUrlFor } from '../lib/filaments'
   import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState } from '../lib/util'
@@ -74,7 +75,7 @@
     {/snippet}
 
     <div class="hero">
-      <SpoolGraphic colors={s.colors} pct={pct(s)} size={150} variant={s.variant} active={!!slot} />
+      <SpoolGraphic colors={s.colors} pct={pct(s)} size={150} variant={s.variant} active={!!slot} refill={s.mount === 'refill' && app.data.settings.refillHighlight !== false} />
       <div class="ht">
         <h2>{s.colorName ? t(s.colorName) : t('Ohne Farbname')}</h2>
         <span class="muted">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span>
@@ -85,6 +86,7 @@
         <div class="badges">
           {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.printer}: {slot.slot}</span>{/if}
           {#if s.location && !slot}<span class="badge"><Icon name="pin" size={11} /> {s.location}</span>{/if}
+          <MountBadge mount={s.mount} always={s.mount === 'refill'} />
           {#if s.status === 'empty'}<span class="badge bad">{t('leer')}</span>{/if}
           {#if s.status === 'archived'}<span class="badge">{t('archiviert')}</span>{/if}
           {#if s.status === 'active' && s.remaining < lowLimit(s, app.data.settings)}<span class="badge warn">{t('wird knapp')}</span>{/if}
@@ -98,7 +100,8 @@
       <button class="btn" onclick={() => (app.weighDialog = s.id)}><Icon name="scale" size={16} /> {t('Wiegen')}</button>
       <button class="btn" onclick={consume}><Icon name="minus" size={16} /> {t('Verbrauch')}</button>
       <button class="btn icon" title={t('Getrocknet eintragen')} onclick={() => (app.dryDialog = s.id)}><Icon name="drop" size={16} /></button>
-      <button class="btn icon" title={t('Nachkaufen: {shop} öffnen', { shop: shopUrlFor(s).label })} onclick={() => s && call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
+      <button class="btn icon" title={t('Auf die Einkaufsliste')} onclick={() => s && app.toShopping(s.id)}><Icon name="cart" size={16} /></button>
+      <button class="btn icon" title={t('Nachkaufen: {shop} öffnen', { shop: shopUrlFor(s).label })} onclick={() => s && call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="external" size={16} /></button>
       <button class="btn icon" title={t('Etikett drucken')} onclick={() => (app.labelSpools = [s.id])}><Icon name="qr" size={16} /></button>
     </div>
 
@@ -111,6 +114,7 @@
     <h3 class="sub">{t('Angaben')}</h3>
     <dl class="kv">
       <dt>{t('Durchmesser')}</dt><dd>{num(s.diameter, 2)} mm</dd>
+      <dt>{t('Gekauft als')}</dt><dd>{s.mount === 'refill' ? t('Refill ohne Spule') : t('Mit Spule')}</dd>
       <dt>{t('Leere Spule')}</dt><dd>{grams(s.spoolWeight)}</dd>
       {#if s.nozzleMin || s.nozzleMax || mat}<dt>{t('Düse')}</dt><dd>{s.nozzleMin ?? mat?.nozzleMin}–{s.nozzleMax ?? mat?.nozzleMax} °C</dd>{/if}
       {#if s.bedTemp || mat}<dt>{t('Druckbett')}</dt><dd>{s.bedTemp ? s.bedTemp + ' °C' : `${mat?.bedMin}–${mat?.bedMax} °C`}</dd>{/if}
@@ -156,6 +160,9 @@
 
     {#snippet footer()}
       <button class="btn sm" disabled={duplicating} onclick={async () => { duplicating = true; try { await app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert')) } finally { duplicating = false } }}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
+      {#if s.status === 'empty'}
+        <button class="btn sm" title={t('Zählt bei den leeren Spulen mit und archiviert die Spule')} onclick={() => s && app.run('emptySpools.keepFrom', { id: s.id }, t('Leere Spule aufgehoben'))}><Icon name="refill" size={15} /> {t('Leere Spule aufheben')}</button>
+      {/if}
       {#if s.status === 'archived'}
         <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'active' }, t('Zurück im Bestand'))}><Icon name="inbox" size={15} /> {t('Zurück in den Bestand')}</button>
       {:else}
