@@ -141,19 +141,27 @@
     untrack(() => runSearch())
   })
 
+  /** Suche, Filter und Projekt verlassen: sonst stünden im neuen Ordner weiter deren Treffer. */
+  function leaveSearch() {
+    searchSeq++   // eine noch laufende Anfrage gehört nicht mehr zu diesem Ordner
+    coll = null
+    results = null
+    query = ''
+    kind = ''
+  }
+
   function go(p: string) {
-    // Eine noch laufende Projekt- oder Suchanfrage gehört nicht mehr zu diesem Ordner
-    searchSeq++
-    if (coll) { coll = null; results = null }
+    leaveSearch()
     if (p === path) return
     history.push(path)
     path = p
-    query = ''
   }
 
   function back() {
     const p = history.pop()
-    if (p) path = p
+    if (!p) return
+    leaveSearch()
+    path = p
   }
 
   const entries = $derived.by(() => {
@@ -195,13 +203,13 @@
     })
   })
 
-  function click(ev: MouseEvent, e: FileEntry) {
+  function click(ev: MouseEvent, e: FileEntry, order: FileEntry[] = all) {
     if (ev.ctrlKey) {
       const n = new Set(selected)
       n.has(e.path) ? n.delete(e.path) : n.add(e.path)
       selected = n
     } else if (ev.shiftKey && anchor) {
-      const ids = all.map((x) => x.path)
+      const ids = order.map((x) => x.path)
       const a = ids.indexOf(anchor), b = ids.indexOf(e.path)
       selected = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1))
     } else {
@@ -456,7 +464,7 @@
       </div>
 
       <div class="scroll">
-        {#if error}
+        {#if error && !results}
           <div class="empty"><Icon name="alert" size={28} /><h3>{t('Ordner nicht erreichbar')}</h3><p>{error}</p></div>
         {:else if all.length === 0 && !loading}
           <div class="empty">

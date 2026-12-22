@@ -8,7 +8,7 @@
   import MountBadge from '../lib/components/MountBadge.svelte'
   import { call } from '../lib/api'
   import { shopUrlFor } from '../lib/filaments'
-  import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState } from '../lib/util'
+  import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState, typedNumber } from '../lib/util'
   import { t, tn, logText } from '../lib/i18n.svelte'
   import { isConsumption } from '../lib/insights'
 
@@ -49,7 +49,7 @@
     if (!s) return
     const v = await app.prompt(t('Verbrauch buchen'), t('Wie viel Gramm wurden verbraucht?'), '', t('Buchen'))
     if (v == null) return
-    const g = Number(v.replace(',', '.'))
+    const g = typedNumber(v)
     if (!isFinite(g) || g === 0) return app.toast(t('Bitte eine Zahl eingeben'), 'warn')
     await app.run('spools.consume', { id: s.id, grams: g, note: 'Von Hand gebucht' }, t('{g} gebucht', { g: grams(g) }))
   }

@@ -58,7 +58,6 @@
   }
 
   function createFromTray() {
-    onclose()
     // Ohne Angabe (oder 0 bei Fremdspulen) die Standard-Nettomenge, für Netto und Rest gleich
     const net = tray.weight || app.data.settings.defaultNetWeight
     app.newSpool({
@@ -74,7 +73,8 @@
       rfidUuid: tray.uuid,
       trayInfoIdx: tray.infoIdx,
       location: 'AMS',
-    })
+    }, { printerId, slot: tray.slot })
+    onclose()   // zuletzt: danach gibt es das Fach hier nicht mehr
   }
 </script>
 

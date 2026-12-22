@@ -192,11 +192,11 @@
 
   // ------------------------------------------------------------ Auswahl und Menü
 
-  function click(e: MouseEvent, x: Spool) {
+  function click(e: MouseEvent, x: Spool, order: Spool[] = shownSpools) {
     if (e.ctrlKey || e.metaKey) {
       toggle(x.id)
     } else if (e.shiftKey && lastClicked) {
-      const ids = shownSpools.map((y) => y.id)
+      const ids = order.map((y) => y.id)
       const a = ids.indexOf(lastClicked), b = ids.indexOf(x.id)
       const next = new Set(selected)
       for (const id of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(id)

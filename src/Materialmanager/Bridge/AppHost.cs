@@ -1127,12 +1127,16 @@ public sealed class AppHost : IAsyncDisposable
         {
             // Mehrere Dateien auf einmal: Projekt setzen, Schlagwort hinzufügen oder entfernen
             foreach (var path in L(p, "paths"))
-                Library.SetNote(path, n =>
+                try
                 {
-                    if (p.TryGetProperty("project", out _)) n.Project = S(p, "project").Trim();
-                    if (SN(p, "addTag") is { Length: > 0 } add && !n.Tags.Contains(add.Trim(), StringComparer.CurrentCultureIgnoreCase)) n.Tags.Add(add.Trim());
-                    if (SN(p, "removeTag") is { Length: > 0 } rem) n.Tags.RemoveAll(t => t.Equals(rem, StringComparison.CurrentCultureIgnoreCase));
-                });
+                    Library.SetNote(path, n =>
+                    {
+                        if (p.TryGetProperty("project", out _)) n.Project = S(p, "project").Trim();
+                        if (SN(p, "addTag") is { Length: > 0 } add && !n.Tags.Contains(add.Trim(), StringComparer.CurrentCultureIgnoreCase)) n.Tags.Add(add.Trim());
+                        if (SN(p, "removeTag") is { Length: > 0 } rem) n.Tags.RemoveAll(t => t.Equals(rem, StringComparison.CurrentCultureIgnoreCase));
+                    });
+                }
+                catch (FileNotFoundException) { }   // eine inzwischen gelöschte hält die übrigen nicht auf
             return null;
         });
         On("files.collections", _ => Library.Collections());

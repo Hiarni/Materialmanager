@@ -89,7 +89,11 @@
         })
         if (!added) bookedTotal = total
         added = true
-        if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
+        if (archiveAfter && entry.location !== 'archive') {
+          await call('queue.archive', { path: req.path })
+          // Das Seitenfenster zeigte sonst weiter den alten Platz der Datei
+          if (app.fileDrawer === req.path) app.fileDrawer = null
+        }
       }
       const g = added ? bookedTotal : total
       app.toast(g > 0 ? t('{g} gebucht', { g: grams(g) }) : t('Druck erfasst'), 'ok')

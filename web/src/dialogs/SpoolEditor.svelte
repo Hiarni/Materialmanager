@@ -40,6 +40,10 @@
     }
     // Ein Refill sitzt auf einer Mehrwegspule: deren Gewicht gilt, nicht das aus der Liste
     if (s.mount === 'refill') setRefill()
+    // Gewogen: der Rest folgt der Waage (bei gleichem Leergewicht meldet sich der Effekt unten nicht).
+    // Nur vorbelegt: das Brutto folgt dem neuen Filament
+    if (weighMode && gross === prefilled) gross = prefilled = grossNow()
+    else fromGross()
     nameTouched = true
     activeColor = 0
     picking = false
@@ -56,13 +60,16 @@
     if (!nameTouched) s.colorName = colorName(s.colors[0])
   })
 
-  $effect(() => {
+  const grossNow = () => Math.round((s.remaining + s.spoolWeight) * 10) / 10
+  /** Gewogen: der Rest folgt aus Brutto minus Leergewicht. */
+  function fromGross() {
     if (weighMode && gross != null) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
-  })
+  }
+  $effect(fromGross)
 
   function toggleWeigh() {
     weighMode = !weighMode
-    gross = prefilled = weighMode ? Math.round((s.remaining + s.spoolWeight) * 10) / 10 : null
+    gross = prefilled = weighMode ? grossNow() : null
   }
 
   // Neue Spule: solange sie voll ist, geht die Restmenge mit
@@ -156,6 +163,8 @@
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
+      // Aus einem Fach heraus angelegt: gleich dort zuordnen
+      if (ed.tray) await app.run('printer.linkTray', { id: ed.tray.printerId, slot: ed.tray.slot, spoolId: saved.id, push: false })
     } catch (e) {
       app.error(e)
     } finally {

@@ -79,6 +79,14 @@ export function date(iso: string | null | undefined, withTime = false): string {
     (withTime ? ', ' + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '')
 }
 
+/** Eingetippte Zahl, auch mit Tausenderzeichen: „1.000“ sind auf Deutsch tausend, „1,000“ auf Englisch. Unlesbares ist NaN. */
+export function typedNumber(v: string): number {
+  const x = v.trim()
+  const de = i18n.lang === 'de'
+  const grouped = de ? /^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/ : /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/
+  return Number((grouped.test(x) ? x.replace(de ? /\./g : /,/g, '') : x).replace(',', '.'))
+}
+
 /** Datum aus einer Tabelle als JJJJ-MM-TT: Excel macht daraus beim Speichern „05.01.2026“ oder „1/5/2026“. Unlesbares ist null. */
 export function isoDate(v: string): string | null {
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(v)

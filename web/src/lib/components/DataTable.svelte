@@ -29,7 +29,8 @@
     key: (r: T) => string
     cell: Snippet<[T, string]>
     selected?: Set<string>
-    onrowclick?: (e: MouseEvent, r: T) => void
+    /** `order`: die Zeilen, wie sie gerade zu sehen sind (für Umschalt+Klick). */
+    onrowclick?: (e: MouseEvent, r: T, order: T[]) => void
     onrowcontext?: (e: MouseEvent, r: T) => void
     ondblclick?: (r: T) => void
     rowclass?: (r: T) => string
@@ -221,7 +222,7 @@
           class={rowclass?.(r)}
           class:sel={selected?.has(key(r))}
           class:click={!!onrowclick}
-          onclick={(e) => onrowclick?.(e, r)}
+          onclick={(e) => onrowclick?.(e, r, sorted)}
           oncontextmenu={(e) => onrowcontext?.(e, r)}
           ondblclick={() => ondblclick?.(r)}
           draggable={rowdrag ? 'true' : undefined}

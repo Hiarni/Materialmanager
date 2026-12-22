@@ -108,9 +108,11 @@
   // Tastenkürzel Strg+1..7, Strg+B klappt die Seitenleiste
   function keys(e: KeyboardEvent) {
     if (scanner(e)) return
+    // Offener Dialog: nicht dahinter die Seite wechseln oder die Suche darüberlegen
+    const dialog = !!document.querySelector('.backdrop')
     // Strg+K (oder Strg+P wie in vielen Programmen): Befehle und Suche
     if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
-      app.palette = !app.palette
+      if (app.palette || !dialog) app.palette = !app.palette
       e.preventDefault()
       return
     }
@@ -121,7 +123,7 @@
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
       const i = Number(e.key) - 1
-      app.go(i < nav.length ? target(nav[i]) : 'settings')
+      if (!dialog) app.go(i < nav.length ? target(nav[i]) : 'settings')
       e.preventDefault()
       return
     }

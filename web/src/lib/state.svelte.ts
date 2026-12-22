@@ -72,7 +72,8 @@ class AppStore {
   promptReq = $state<PromptReq | null>(null)
 
   // Dialoge
-  spoolEditor = $state<{ spool: Spool; isNew: boolean; count: number } | null>(null)
+  /** `tray`: Fach, aus dem heraus die Spule angelegt wird; sie wird ihm nach dem Speichern zugeordnet. */
+  spoolEditor = $state<{ spool: Spool; isNew: boolean; count: number; tray?: { printerId: string; slot: string } } | null>(null)
   spoolDrawer = $state<string | null>(null)
   printDialog = $state<{ path: string; printerId?: string } | null>(null)
   bookDialog = $state<{ jobId?: string; path?: string } | null>(null)
@@ -359,9 +360,10 @@ class AppStore {
     this.spoolDrawer = id
   }
 
-  newSpool(base?: Partial<Spool>) {
+  newSpool(base?: Partial<Spool>, tray?: { printerId: string; slot: string }) {
     const s = this.data.settings
     this.spoolEditor = {
+      tray,
       isNew: true,
       count: 1,
       spool: {

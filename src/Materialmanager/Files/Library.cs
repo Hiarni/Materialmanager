@@ -954,6 +954,8 @@ public sealed class Library : IDisposable
     public FileNote SetNote(string path, Action<FileNote> change)
     {
         Guard(path);
+        // Inzwischen verschoben (nach dem Druck ins Archiv): die Notiz hinge sonst an einem Pfad, den niemand mehr öffnet
+        if (!StillThere(path)) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
         return _store.Write(d =>
         {
             var n = d.FileNotes.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
