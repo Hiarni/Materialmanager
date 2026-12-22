@@ -421,7 +421,7 @@ public sealed class PrinterManager : IAsyncDisposable
             // Gedruckt, ohne dass die App es sah: im Verlauf festhalten, damit geplante Drucke nicht auf sein Teil drucken
             // Nicht während eines Starts (die Antwort darauf kann schon den neuen Namen bei altem Stand tragen), und erst,
             // wenn derselbe Stand 30 Sekunden lang gemeldet wurde
-            else if (!printing && running == null && !_pending.ContainsKey(st.Id) && !_starting.ContainsKey(st.Id)
+            else if (!printing && running == null && !StartingNow(st.Id) && !_starting.ContainsKey(st.Id)
                      && _store.Read(d => ForeignEnd(d.Jobs, d.EndsSeen, st)))
             {
                 var key = EndKey(st);
@@ -602,6 +602,10 @@ public sealed class PrinterManager : IAsyncDisposable
         return last != null && !string.Equals(Library.StripExt(last.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Eben ein Start geschickt (die Antwort kommt in Sekunden); alte Vormerkungen zählen hier nicht.</summary>
+    private bool StartingNow(string printerId) =>
+        _pending.TryGetValue(printerId, out var pe) && DateTime.Now - pe.At < TimeSpan.FromMinutes(2);
+
     public static string EndKey(PrinterStatus st) => $"{st.Stage}|{Library.StripExt(st.File)}";
 
     /// <summary>Derselbe Dateiname, aber ein neuer Durchlauf: Fortschritt um mehr als 20 Punkte gesunken.</summary>
@@ -703,6 +707,8 @@ public sealed class PrinterManager : IAsyncDisposable
         _store.Write(d =>
         {
             d.Jobs.Add(job);
+            // Ein neuer Druck macht das alte Ende gegenstandslos: dieselbe Datei später vom Handy ist wieder ein neues Ende
+            d.EndsSeen.Remove(st.Id);
             Data.Maintenance.TrimJobs(d, 3000);
         });
         Notify?.Invoke("job.started", new { id = job.Id, name = job.Name, printer = st.Name });
@@ -948,7 +954,11 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
             if (j != null) j.EndSeenAt = seenEnd;
-            if (st.Stage is "FINISH" or "FAILED") d.EndsSeen[st.Id] = EndKey(st);
+            // Nur das Ende genau dieses Drucks: meldet der Drucker schon eine andere Datei (in der Lücke gedruckt),
+            // muss die noch als fremdes Ende erkannt werden
+            if (j != null && st.Stage is "FINISH" or "FAILED"
+                && string.Equals(Library.StripExt(j.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase))
+                d.EndsSeen[st.Id] = EndKey(st);
             if (j == null) return;
             j.Result = result;
             if (result != "finished")
