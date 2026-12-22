@@ -179,7 +179,7 @@
     <span class="grow"></span>
     {#if job}<button class="btn ghost" onclick={skip}>{t('Nicht buchen')}</button>{/if}
     <button class="btn ghost" onclick={() => (app.bookDialog = null)}>{t('Später')}</button>
-    <button class="btn primary" disabled={busy || (!!job && total <= 0)} onclick={book}>{total > 0 ? t('{g} buchen', { g: grams(total, 1) }) : t('Druck erfassen')}</button>
+    <button class="btn primary" disabled={busy || (job ? total <= 0 : !entry)} onclick={book}>{total > 0 ? t('{g} buchen', { g: grams(total, 1) }) : t('Druck erfassen')}</button>
   {/snippet}
 </Modal>
 

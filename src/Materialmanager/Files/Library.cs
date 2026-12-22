@@ -118,8 +118,15 @@ public sealed class Library : IDisposable
     public static List<string> TopRoots(IEnumerable<string> roots)
     {
         var list = roots.Select(r => r.TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return list.Where(r => !list.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase)
+        return list.Where(r => Special(r) || !list.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase)
             && r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
+
+        // Versteckte Ordner und Verknüpfungen (Junction) überspringt die Durchsuchung der äußeren Wurzel: die bleiben eigene
+        static bool Special(string dir)
+        {
+            try { return (File.GetAttributes(dir) & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) != 0; }
+            catch { return false; }
+        }
     }
 
     private static string Full(string p) => System.IO.Path.GetFullPath(p).TrimEnd('\\');
@@ -524,7 +531,11 @@ public sealed class Library : IDisposable
             {
                 // Dauerhafte Kopie, damit die Druckhistorie das Bild behält, auch wenn die Datei wandert
                 var keep = System.IO.Path.Combine(AppPaths.Thumbs, "job-" + key + ".img");
-                if (!File.Exists(keep)) File.Copy(ThumbFile(key), keep, true);
+                if (!File.Exists(keep))
+                {
+                    File.Copy(ThumbFile(key), keep, true);
+                    File.SetLastWriteTimeUtc(keep, DateTime.UtcNow);   // Kopie behält sonst das alte Datum (Aufräumen)
+                }
                 return $"https://app.local/thumb/job-{key}";
             }
         }
@@ -1090,10 +1101,11 @@ public sealed class Library : IDisposable
                 if (!roots.TryGetValue(r, out var ok)) roots[r] = ok = r.Length > 0 && Directory.Exists(r);
                 return ok;
             }
-            var snapshot = _cache.Where(kv => !prune || File.Exists(kv.Key) || !Reachable(kv.Key))
-                .ToDictionary(kv => kv.Key, kv => kv.Value);
+            var gone = prune ? _cache.Keys.Where(k => !File.Exists(k) && Reachable(k)).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
             // Aussortiertes auch aus dem Speicher nehmen, sonst schreibt es das nächste Speichern wieder zurück
-            if (prune) foreach (var k in _cache.Keys.Where(k => !snapshot.ContainsKey(k)).ToList()) _cache.TryRemove(k, out _);
+            // (nur genau diese: was während der Prüfung dazukam, bleibt)
+            foreach (var k in gone) _cache.TryRemove(k, out _);
+            var snapshot = _cache.Where(kv => !gone.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
             File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
         }
         catch (Exception ex) { Log.Error("Cache", ex); _cacheDirty = true; }

@@ -47,6 +47,7 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
     private readonly ConcurrentDictionary<string, byte> _starting = new();
+    private readonly ConcurrentDictionary<string, DateTime> _seenStored = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _usedSlots = new();
     private readonly System.Threading.Timer _scheduleTimer;
@@ -370,8 +371,11 @@ public sealed class PrinterManager : IAsyncDisposable
                 // In der Vorbereitung nie: dort steht noch 0 % oder, bei Druckern mit Teilmeldungen (P1/A1), der Wert des
                 // vorigen Drucks. Beides würde den Neustart derselben Datei verdecken oder vortäuschen.
                 var beforeRunning = st.Stage is "PREPARE" or "SLICING";
-                if (!beforeRunning && _lastPercent.GetValueOrDefault(running, -1) != st.Percent)
+                // Fortschritt geändert, oder seit 5 Minuten nicht gesichert: die letzte Meldung soll einen Neustart überstehen
+                var stale = DateTime.Now - _seenStored.GetValueOrDefault(running) > TimeSpan.FromMinutes(5);
+                if (!beforeRunning && (_lastPercent.GetValueOrDefault(running, -1) != st.Percent || stale))
                 {
+                    _seenStored[running] = DateTime.Now;
                     _lastPercent[running] = st.Percent;
                     var (jid, pct, at, rem) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin);
                     _store.WriteQuiet(d =>
@@ -380,7 +384,8 @@ public sealed class PrinterManager : IAsyncDisposable
                         j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem;
                     });
                 }
-                if (st.Stage == "RUNNING" && st.ActiveSlot is { } active)
+                // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin
+                if (st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
                     _usedSlots.GetOrAdd(running, _ => new ConcurrentDictionary<string, byte>()).TryAdd(active, 0);
                 RearmRecording(st, running);
                 Progress(st, running);
@@ -782,6 +787,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _lastPercent.TryRemove(jobId, out _);
         _recLost.TryRemove(jobId, out _);
         _usedSlots.TryRemove(jobId, out var usedSlots);
+        _seenStored.TryRemove(jobId, out _);
         var now = DateTime.Now;
         // Nach einer Lücke (Ruhezustand): ist die gemeldete Restzeit inzwischen um, war der Druck fertig,
         // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
@@ -789,7 +795,9 @@ public sealed class PrinterManager : IAsyncDisposable
         // Nach einem Programmneustart ist nichts im Speicher: dann die am Druck gesicherte letzte Meldung
         Sighting? seen = seenEntry != default ? seenEntry
             : _store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId) is { } sj ? StoredSighting(sj.SeenAt, sj.SeenRemainingMin) : null);
-        result = ResultAfterGap(result, seen, now);
+        // Nur ein geratenes „abgebrochen“ (bereit, andere Datei) kann in der Lücke fertig geworden sein.
+        // Einen Stopp meldet der Drucker selbst (FAILED): der bleibt abgebrochen.
+        if (st.Stage != "FAILED") result = ResultAfterGap(result, seen, now);
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);

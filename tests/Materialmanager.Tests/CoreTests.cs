@@ -702,3 +702,20 @@ public sealed class SystemPathTests
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), Library.Explorer);
     }
 }
+
+public sealed class HiddenRootTests
+{
+    [Fact]
+    public void AHiddenNestedQueueStaysItsOwnRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"mm-roots-{Guid.NewGuid():N}");
+        var hidden = Path.Combine(root, ".warteschlange");
+        Directory.CreateDirectory(hidden);
+        try
+        {
+            File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+            Assert.Equal([root, hidden], Library.TopRoots([root, hidden]));
+        }
+        finally { File.SetAttributes(hidden, FileAttributes.Normal); Directory.Delete(root, true); }
+    }
+}

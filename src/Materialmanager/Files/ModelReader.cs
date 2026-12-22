@@ -284,7 +284,6 @@ public static class ModelReader
             .FirstOrDefault();
     }
 
-    /// <summary>Vorschaubild als Bytes (PNG/JPEG) oder null.</summary>
     /// <summary>Foto als Vorschau: höchstens 512 Pixel. Ein Handyfoto in voller Größe (mehrere MB) wäre sonst
     /// im Vorschau-Speicher und in jeder Kachel. Kann Windows das Format nicht lesen (WebP), nur kleine Dateien direkt.</summary>
     public static byte[]? SmallImage(string path, int max = 512)
@@ -295,6 +294,18 @@ public static class ModelReader
             using var fs = File.OpenRead(path);
             using var src = System.Drawing.Image.FromStream(fs, false, false);
             if (src.Width <= max && src.Height <= max && len < 300_000) return File.ReadAllBytes(path);
+            // Handyfotos stehen oft nur per EXIF aufrecht; die neu erzeugte Vorschau hat diese Angabe nicht mehr
+            if (src.PropertyIdList.Contains(0x0112) && src.GetPropertyItem(0x0112)?.Value is { Length: > 0 } o)
+            {
+                var flip = o[0] switch
+                {
+                    2 => System.Drawing.RotateFlipType.RotateNoneFlipX, 3 => System.Drawing.RotateFlipType.Rotate180FlipNone,
+                    4 => System.Drawing.RotateFlipType.Rotate180FlipX, 5 => System.Drawing.RotateFlipType.Rotate90FlipX,
+                    6 => System.Drawing.RotateFlipType.Rotate90FlipNone, 7 => System.Drawing.RotateFlipType.Rotate270FlipX,
+                    8 => System.Drawing.RotateFlipType.Rotate270FlipNone, _ => System.Drawing.RotateFlipType.RotateNoneFlipNone,
+                };
+                src.RotateFlip(flip);
+            }
             var scale = Math.Min(1.0, (double)max / Math.Max(src.Width, src.Height));
             int w = Math.Max(1, (int)(src.Width * scale)), h = Math.Max(1, (int)(src.Height * scale));
             using var bmp = new System.Drawing.Bitmap(w, h);
@@ -310,6 +321,7 @@ public static class ModelReader
         catch { return len < 1_000_000 ? File.ReadAllBytes(path) : null; }
     }
 
+    /// <summary>Vorschaubild als Bytes (PNG/JPEG) oder null.</summary>
     public static byte[]? Thumbnail(string path, int plate = 0)
     {
         try
