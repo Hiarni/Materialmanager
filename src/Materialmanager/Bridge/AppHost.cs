@@ -441,6 +441,8 @@ public sealed class AppHost : IAsyncDisposable
         if (Directory.Exists(full)) return full;
         // Ohne Endung hängt Windows beim Öffnen selbst .exe/.cmd an, wenn es die Datei so nicht gibt
         if (mustExist && !File.Exists(full)) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
+        // Kurzname („X~1.APP“ für eine .appref-ms): Windows öffnet nach dem langen Namen, also den prüfen
+        if (mustExist) full = LongName(full);
         // Punkt oder Leerzeichen am Ende und Datenströme („a.txt:x.exe“): .NET sieht keine Endung, Windows startet trotzdem
         var name = Path.GetFileName(path);
         if (name.EndsWith('.') || name.EndsWith(' ') || full.IndexOf(':', 2) >= 0)
@@ -456,10 +458,41 @@ public sealed class AppHost : IAsyncDisposable
         return full;
     }
 
-    // Netzwerkpfad in jeder Schreibweise („\\host“, „//host“): erst der volle Pfad zeigt es
+    /// <summary>Kamerafotos: eigener Ordner unter „Bilder“.</summary>
+    public static string PhotoDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Materialmanager");
+
+    /// <summary>„Im Explorer zeigen“: nur vorhandene Dateien und Ordner aus den eigenen Ordnern oder dem Fotoordner.
+    /// Ein Pfad mit Anführungszeichen gibt es nie; er schöbe sonst eigene Schalter in die Befehlszeile des Explorers.</summary>
+    public static string RevealTarget(string path, Func<string, bool> allowed)
+    {
+        var full = Files.Library.Full(path);
+        if (full.Contains('"') || !File.Exists(full) && !Directory.Exists(full)) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
+        var inPhotos = string.Equals(Path.GetDirectoryName(full), Files.Library.Full(PhotoDir), StringComparison.OrdinalIgnoreCase);
+        if (!inPhotos && !allowed(full)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
+        return full;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetLongPathNameW(string shortPath, System.Text.StringBuilder longPath, uint size);
+
+    /// <summary>Der lange Name einer vorhandenen Datei (8.3-Kurznamen aufgelöst); im Zweifel der Pfad wie übergeben.</summary>
+    public static string LongName(string path)
+    {
+        var sb = new System.Text.StringBuilder(1024);
+        var n = GetLongPathNameW(path, sb, (uint)sb.Capacity);
+        if (n > sb.Capacity) { sb.Capacity = (int)n; n = GetLongPathNameW(path, sb, n); }
+        return n > 0 && n <= sb.Capacity ? sb.ToString() : path;
+    }
+
+    // Nur „X:\…“ gilt als lokal: „\\host“, „//host“, „\\?\UNC\…“ oder „\??\UNC\…“ führen alle ins Netz
     private static bool Unc(string path)
     {
-        try { return Path.GetFullPath(path).StartsWith(@"\\"); } catch { return true; }
+        try
+        {
+            var full = Path.GetFullPath(path);
+            return !(full.Length >= 3 && char.IsAsciiLetter(full[0]) && full[1] == ':' && full[2] == '\\');
+        }
+        catch { return true; }
     }
 
     private string? FolderDialog(string title, string? start)
@@ -940,7 +973,7 @@ public sealed class AppHost : IAsyncDisposable
             var id = S(p, "id");
             var img = await Printers.Snapshot(id) ?? throw new InvalidOperationException("Die Kamera hat kein Bild geliefert.");
             var name = $"{Store.Read(d => d.Printers.FirstOrDefault(x => x.Id == id)?.Name) ?? "Drucker"} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.jpg";
-            var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Materialmanager")).FullName;
+            var dir = Directory.CreateDirectory(PhotoDir).FullName;
             var file = Library.Unique(Path.Combine(dir, string.Join("_", name.Split(Path.GetInvalidFileNameChars()))));
             await File.WriteAllBytesAsync(file, img);
             return file;
@@ -1002,7 +1035,7 @@ public sealed class AppHost : IAsyncDisposable
         On("files.onNetwork", p => L(p, "paths").Any(Files.Library.IsNetworkPath));
         On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
         On("files.open", p => { var x = S(p, "path"); Library.Guard(x); Library.Open(GuardOpenable(x)); return null; });
-        On("files.reveal", p => { var x = S(p, "path"); Library.Guard(x); Library.Reveal(x); return null; });
+        On("files.reveal", p => { Library.Reveal(RevealTarget(S(p, "path"), Library.IsAllowed)); return null; });
         On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); Library.OpenInSlicer(GuardOpenable(x)); return null; });
         On("files.saveThumb", p => Library.SaveRenderedThumb(S(p, "path"), S(p, "data")));
         On("files.note", p => Library.SetNote(S(p, "path"), n =>

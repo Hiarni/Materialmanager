@@ -426,6 +426,8 @@ public sealed class MainForm : Form
             if (e.Uri.StartsWith("http://") || e.Uri.StartsWith("https://"))
                 Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
         };
+        // Die Oberfläche lädt nie etwas über den Browser herunter: so legt auch eine fremde Seite nichts in „Downloads“ ab
+        core.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
         core.NavigationStarting += (_, e) =>
         {
             if (!e.Uri.StartsWith(Origin)) e.Cancel = true;

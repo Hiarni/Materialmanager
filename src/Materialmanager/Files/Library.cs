@@ -769,6 +769,7 @@ public sealed class Library : IDisposable
 
     public static void Reveal(string path)
     {
+        if (path.Contains('"')) throw new InvalidOperationException("Ungültiger Pfad.");
         if (Directory.Exists(path)) Process.Start(Explorer, $"\"{path}\"");
         else Process.Start(Explorer, $"/select,\"{path}\"");
     }

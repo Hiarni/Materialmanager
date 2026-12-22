@@ -506,3 +506,44 @@ public class ScheduleConfirmTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public class OpenRound14Tests
+{
+    [Fact]
+    public void RevealOnlyTakesExistingAllowedPathsWithoutQuotes()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-rev-").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "teil.3mf");
+            File.WriteAllText(file, "x");
+            Assert.Equal(file, Materialmanager.Bridge.AppHost.RevealTarget(file, _ => true));
+            // Anführungszeichen schöben eigene Schalter in die Befehlszeile des Explorers
+            Assert.ThrowsAny<Exception>(() => Materialmanager.Bridge.AppHost.RevealTarget(dir + "\\x\" /root,\"" + file, _ => true));
+            Assert.ThrowsAny<Exception>(() => Materialmanager.Bridge.AppHost.RevealTarget(Path.Combine(dir, "fehlt.3mf"), _ => true));
+            Assert.ThrowsAny<Exception>(() => Materialmanager.Bridge.AppHost.RevealTarget(file, _ => false));
+            Assert.Throws<InvalidOperationException>(() => Library.Reveal("C:\\a\" /root,\"C:\\b.bat"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint GetShortPathNameW(string longPath, System.Text.StringBuilder shortPath, uint size);
+
+    [Fact]
+    public void OpenChecksTheLongNameBehindAShortName()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-short-").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "programm.appref-ms");
+            File.WriteAllText(file, "x");
+            var sb = new System.Text.StringBuilder(1024);
+            var n = GetShortPathNameW(file, sb, 1024);
+            var shortPath = n > 0 ? sb.ToString() : file;
+            Assert.Equal(file, Materialmanager.Bridge.AppHost.LongName(shortPath), ignoreCase: true);
+            Assert.Throws<InvalidOperationException>(() => Materialmanager.Bridge.AppHost.GuardOpenable(shortPath));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

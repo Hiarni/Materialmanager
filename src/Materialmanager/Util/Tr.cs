@@ -102,6 +102,7 @@ public static class Tr
         ["ffmpeg.exe fehlt im Paket."] = "ffmpeg.exe is missing from the package.",
         ["Die geladene Datei ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded file is damaged (checksum mismatch). Nothing was changed.",
         ["Dieser Pfad liegt außerhalb deiner Bibliotheksordner."] = "This path is outside your library folders.",
+        ["Ungültiger Pfad."] = "Invalid path.",
         ["Ordner bitte über „Ändern“ wählen."] = "Please choose the folder with “Change”.",
         ["Den Slicer bitte über „Wählen“ auswählen."] = "Please choose the slicer with “Choose”.",
         ["ffmpeg bitte aus der Liste oder über „Wählen“ auswählen."] = "Please pick ffmpeg from the list or with “Choose”.",
