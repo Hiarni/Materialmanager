@@ -87,6 +87,7 @@ public sealed class AppHost : IAsyncDisposable
         }
         catch (Exception ex) { Log.Error("Backup", ex); }
         try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
+        try { Library.RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }   // z. B. NAS war beim Start aus
         try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
         var (online, checkedAt) = Store.Read(d => (d.Settings.HmsOnline, d.Settings.HmsCheckedAt));
         if (online && (checkedAt == null || DateTime.Now - checkedAt > TimeSpan.FromDays(30)))
@@ -384,7 +385,7 @@ public sealed class AppHost : IAsyncDisposable
 
     private static string S(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
     private static string? SN(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
-    private static double D(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.TryParse(S(p, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
+    private static double D(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.TryParse(S(p, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : 0;
     private static bool B(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
     private static T O<T>(JsonElement p, string k) => p.GetProperty(k).Deserialize<T>(Store.Json)!;
     private static List<string> L(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.ToString()).ToList() : [];

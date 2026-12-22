@@ -29,9 +29,11 @@
     }
   }
 
+  // Nur bei geändertem Ordner neu laden, nicht bei jeder Speicherung (app.data wird dabei ersetzt)
+  const folder = $derived(app.data.settings.downloadsFolder)
   $effect(() => {
     app.filesVersion
-    app.data.settings.downloadsFolder
+    void folder
     untrack(load)
   })
 

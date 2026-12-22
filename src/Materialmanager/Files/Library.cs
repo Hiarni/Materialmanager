@@ -68,8 +68,8 @@ public sealed class Library : IDisposable
         _changeTimer = new System.Threading.Timer(_ => FireChanged(), null, Timeout.Infinite, Timeout.Infinite);
         _saveTimer = new System.Threading.Timer(_ => SaveCache(), null, Timeout.Infinite, Timeout.Infinite);
         LoadCache();
-        EnsureFolders();
-        RestartWatchers();
+        // Ordner anlegen und überwachen im Hintergrund: eine ausgeschaltete NAS würde sonst das Fenster um den Netzwerk-Timeout bremsen
+        Task.Run(() => { EnsureFolders(); RestartWatchers(); });
     }
 
     // ------------------------------------------------------------ Wurzeln
@@ -296,6 +296,16 @@ public sealed class Library : IDisposable
         if (!IsAllowed(path)) throw new InvalidOperationException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
     }
 
+    /// <summary>Eingerichtete Ordner (Bibliotheken, Warteschlange, Archiv, Downloads) und Ordner, die einen davon enthalten,
+    /// dürfen nicht umbenannt, verschoben oder gelöscht werden: die Einstellungen zeigten sonst ins Leere.</summary>
+    public void GuardNotRoot(string path)
+    {
+        var f = Full(path);
+        var fixedDirs = AllRootPaths().Append(Full(DownloadsDir));
+        if (fixedDirs.Any(r => r.Equals(f, StringComparison.OrdinalIgnoreCase) || r.StartsWith(f + "\\", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Dieser Ordner ist in den Einstellungen eingerichtet und lässt sich hier nicht umbenennen, verschieben oder löschen.");
+    }
+
     public string? LocationOf(string path)
     {
         var f = Full(path);
@@ -423,7 +433,8 @@ public sealed class Library : IDisposable
         if (_cache.TryGetValue(f.FullName, out var c) && c.Size == f.Length && c.Ticks == f.LastWriteTimeUtc.Ticks)
             return c;
         c = new CacheItem { Size = f.Length, Ticks = f.LastWriteTimeUtc.Ticks, Info = ModelReader.Read(f.FullName) };
-        _cache[f.FullName] = c;
+        // Lesefehler gleich nach dem Schreiben (Slicer hält die Datei noch offen) nicht merken, sonst bleibt sie „nicht geslict“
+        if (c.Info.Error == null || DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromMinutes(2)) _cache[f.FullName] = c;
         return c;
     }
 
@@ -447,7 +458,8 @@ public sealed class Library : IDisposable
 
     private static string ThumbKey(FileInfo f)
     {
-        var h = SHA1.HashData(Encoding.UTF8.GetBytes($"{f.FullName.ToLowerInvariant()}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
+        // Ohne Ordner: beim Archivieren bleiben Größe und Zeit gleich, das Bild muss nicht neu entstehen
+        var h = SHA1.HashData(Encoding.UTF8.GetBytes($"{f.Name.ToLowerInvariant()}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
         return Convert.ToHexString(h)[..20].ToLowerInvariant();
     }
 
@@ -521,6 +533,7 @@ public sealed class Library : IDisposable
     public string Rename(string path, string newName)
     {
         Guard(path);
+        GuardNotRoot(path);
         newName = newName.Trim();
         if (newName.Length == 0 || newName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidOperationException("Der Name enthält Zeichen, die Windows nicht erlaubt.");
@@ -540,7 +553,7 @@ public sealed class Library : IDisposable
         var result = new List<string>();
         foreach (var p in paths)
         {
-            if (!copy) Guard(p);
+            if (!copy) { Guard(p); GuardNotRoot(p); }
             var name = System.IO.Path.GetFileName(p.TrimEnd('\\'));
             if (string.Equals(System.IO.Path.GetDirectoryName(Full(p)), Full(targetDir), StringComparison.OrdinalIgnoreCase) && !copy)
             {
@@ -550,6 +563,9 @@ public sealed class Library : IDisposable
             var target = Unique(System.IO.Path.Combine(targetDir, name));
             if (Directory.Exists(p))
             {
+                // In sich selbst kopieren hört nie auf (jede Ebene enthält die nächste)
+                if ((Full(target) + "\\").StartsWith(Full(p) + "\\", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Ein Ordner lässt sich nicht in sich selbst kopieren oder verschieben.");
                 if (copy) CopyDir(p, target);
                 else
                 {
@@ -595,6 +611,7 @@ public sealed class Library : IDisposable
         foreach (var p in paths)
         {
             Guard(p);
+            GuardNotRoot(p);
             if (Directory.Exists(p))
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
             else if (File.Exists(p))
@@ -737,6 +754,7 @@ public sealed class Library : IDisposable
                                    && !n.Path.Equals(from, StringComparison.OrdinalIgnoreCase) && !n.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase));
         foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
         foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
+        foreach (var s in d.Scheduled) s.Path = Map(s.Path)!;
         for (int i = 0; i < d.Settings.QueueOrder.Count; i++)
             if (d.Settings.QueueOrder[i].StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
                 d.Settings.QueueOrder[i] = Map(d.Settings.QueueOrder[i])!;
@@ -853,8 +871,11 @@ public sealed class Library : IDisposable
                 var w = new FileSystemWatcher(r) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024 };
                 w.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size;
                 FileSystemEventHandler h = (_, e) => Touch(e.FullPath);
-                w.Created += h; w.Deleted += h; w.Changed += h;
-                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); };
+                // Liegt der Download-Ordner in einer Bibliothek, meldet dieser Wächter die neuen Downloads
+                w.Created += (_, e) => { Touch(e.FullPath); if (InDownloads(e.FullPath)) DownloadSeen(e.FullPath); };
+                w.Deleted += h; w.Changed += h;
+                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); if (InDownloads(e.FullPath)) DownloadSeen(e.FullPath); };
+                w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
             }
@@ -870,11 +891,25 @@ public sealed class Library : IDisposable
                 w.Created += (_, e) => { Touch(e.FullPath); DownloadSeen(e.FullPath); };
                 w.Deleted += (_, e) => Touch(e.FullPath);
                 w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); DownloadSeen(e.FullPath); };
+                w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
             }
         }
         catch (Exception ex) { Log.Error("Watcher", ex); }
+    }
+
+    private int _restartPending;
+
+    /// <summary>Wächter fällt aus (NAS weg, Netzwerk getrennt): in einer Minute alle neu aufsetzen.</summary>
+    private void RestartWatchersLater()
+    {
+        if (Interlocked.Exchange(ref _restartPending, 1) == 1) return;
+        Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
+        {
+            Interlocked.Exchange(ref _restartPending, 0);
+            try { RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }
+        });
     }
 
     private bool IsUnderRoots(string dir)
@@ -914,7 +949,9 @@ public sealed class Library : IDisposable
     {
         try
         {
-            var snapshot = _cache.Where(kv => File.Exists(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            // Einträge auf gerade nicht erreichbaren Laufwerken (NAS aus) behalten, sonst wird später alles neu gelesen
+            var snapshot = _cache.Where(kv => File.Exists(kv.Key) || !Directory.Exists(System.IO.Path.GetDirectoryName(kv.Key)))
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
             File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
         }
         catch (Exception ex) { Log.Error("Cache", ex); }

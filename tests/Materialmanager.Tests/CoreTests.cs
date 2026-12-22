@@ -49,6 +49,31 @@ public sealed class ModelReaderTests : IDisposable
     }
 
     [Fact]
+    public void BrokenNumbersAreIgnoredAndTheResultCanBeSaved()
+    {
+        // „nan“ aus einem kaputten Export: als JSON nicht speicherbar, darf nie ins Ergebnis
+        var f = Path.Combine(Path.GetTempPath(), $"mm-nan-{Guid.NewGuid():N}.gcode.3mf");
+        try
+        {
+            using (var zip = ZipFile.Open(f, ZipArchiveMode.Create))
+                Write(zip, "Metadata/slice_info.config", """<config><plate><metadata key="index" value="1"/><metadata key="prediction" value="nan"/><metadata key="weight" value="Infinity"/><filament id="1" type="PLA" color="#000000" used_m="1" used_g="NaN"/></plate></config>""");
+            var info = ModelReader.Read(f);
+            var json = System.Text.Json.JsonSerializer.Serialize(info, Store.Json);
+            Assert.DoesNotContain("NaN", json);
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
+    public void MovingAFileTakesScheduledPrintsAlong()
+    {
+        var d = new AppData();
+        d.Scheduled.Add(new ScheduledPrint { Path = @"C:\Warteschlange\Halter.3mf" });
+        Library.MovePaths(d, @"C:\Warteschlange\Halter.3mf", @"C:\Warteschlange\Halter v2.3mf");
+        Assert.Equal(@"C:\Warteschlange\Halter v2.3mf", d.Scheduled[0].Path);
+    }
+
+    [Fact]
     public void SummaryKeepsFilamentsPerPlate()
     {
         // Die Warteschlange prüft den Bestand anhand der Kurzfassung; ohne Gramm je Platte bleibt die Prüfung leer.

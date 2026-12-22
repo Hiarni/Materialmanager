@@ -592,8 +592,9 @@ public static class ModelReader
     }
 
     private static int? ToInt(string? s) =>
-        double.TryParse(s, NumberStyles.Float, Inv, out var d) ? (int)Math.Round(d) : null;
+        double.TryParse(s, NumberStyles.Float, Inv, out var d) && double.IsFinite(d) ? (int)Math.Round(d) : null;
 
     private static double? ToDouble(string? s) =>
-        double.TryParse(s?.Replace(',', '.'), NumberStyles.Float, Inv, out var d) ? d : null;
+        // „nan“ oder „inf“ aus einem kaputten Slicer-Export nie übernehmen: JSON kann das nicht speichern
+        double.TryParse(s?.Replace(',', '.'), NumberStyles.Float, Inv, out var d) && double.IsFinite(d) ? d : null;
 }

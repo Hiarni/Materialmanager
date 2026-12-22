@@ -129,6 +129,7 @@ public sealed class Inventory
             {
                 if (s.Status != status) AddLog(s, StatusText(status));
                 s.Status = status;
+                AutoStatus(s);   // leere Spule zurück in den Bestand: gilt als leer, nicht als aktiv
                 s.UpdatedAt = Now.Iso();
             }
             if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
