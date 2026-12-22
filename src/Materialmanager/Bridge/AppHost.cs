@@ -299,8 +299,9 @@ public sealed class AppHost : IAsyncDisposable
         else if (result != "finished" && err) NotifyUser(result == "failed" ? Tr.T("Druck fehlgeschlagen", "Print failed") : Tr.T("Druck abgebrochen", "Print cancelled"), where, "error", "printers");
     }
 
-    private List<string> LowSpools() => Store.Read(d =>
-        d.Spools.Where(s => s.Status == "active" && s.Remaining > 0 && s.Remaining <= (s.LowStock ?? d.Settings.LowStockGrams)).Select(s => s.Id).ToList());
+    private List<string> LowSpools() => Store.Read(LowSpools);
+    private static List<string> LowSpools(AppData d) =>
+        d.Spools.Where(s => s.Status == "active" && s.Remaining > 0 && s.Remaining <= (s.LowStock ?? d.Settings.LowStockGrams)).Select(s => s.Id).ToList();
 
     /// <summary>Meldet eine Spule einmal, sobald sie unter die Warngrenze fällt.</summary>
     private void CheckLowStock()
@@ -1098,14 +1099,14 @@ public sealed class AppHost : IAsyncDisposable
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))
                 File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
+            // Schon knappe Spulen der Sicherung nicht alle auf einmal melden: vor dem Tausch, sonst prüft der Zeitgeber zuerst
+            lock (_lowNotified) { _lowNotified.Clear(); foreach (var id in LowSpools(data)) _lowNotified.Add(id); }
             Store.Replace(data);
             Library.EnsureFolders();
             Library.RestartWatchers();
             Printers.ApplyConfigs();
             // Andere PIN in der Sicherung meldet Handys ab; Sprache, Infobereich und Farben der Sicherung gleich anwenden
             ApplySettings(data.Settings, zoomBefore);
-            // Schon knappe Spulen der Sicherung nicht alle auf einmal melden
-            lock (_lowNotified) { _lowNotified.Clear(); foreach (var id in LowSpools()) _lowNotified.Add(id); }
             return null;
         });
         On("app.openUrl", p =>

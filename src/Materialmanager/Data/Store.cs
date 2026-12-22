@@ -30,13 +30,12 @@ public sealed class Store : IDisposable
 
     public Store()
     {
-        var tmpNewer = TmpIsNewer(_file);
-        (_data, LoadProblem, _readOnly, _fileReadable) = LoadFrom(_file);
+        (_data, LoadProblem, _readOnly, _fileReadable) = LoadFrom(_file, out var tmpNewer);
         Migrate(_data);
         _timer = new System.Threading.Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
         // Neuerer Stand kam aus der Zwischendatei: gleich in die Hauptdatei, sonst sichern Tagessicherung und
         // „Jetzt sichern“ noch den alten Stand
-        if (tmpNewer && LoadProblem == null) { lock (_gate) _dirty = true; Flush(); }
+        if (tmpNewer) { lock (_gate) _dirty = true; Flush(); }
         DailyBackup();
     }
 
@@ -172,8 +171,12 @@ public sealed class Store : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15)
+    public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15) => LoadFrom(file, out _, tries);
+
+    /// <param name="fromTmp">Der Stand kam aus der neueren Zwischendatei (dann gleich in die Hauptdatei schreiben).</param>
+    public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, out bool fromTmp, int tries = 15)
     {
+        fromTmp = false;
         if (!File.Exists(file))
         {
             // Beim Speichern wird die Datei kurz zur .bak, dann die fertige .tmp zur Datei. Absturz genau dazwischen
@@ -200,6 +203,7 @@ public sealed class Store : IDisposable
                 && JsonSerializer.Deserialize<AppData>(File.ReadAllText(tmp.FullName), Json) is { } newer)
             {
                 Log.Info("Store.Load", "Neuerer Stand aus der Zwischendatei übernommen");
+                fromTmp = true;
                 return (newer, null, false, true);
             }
         }

@@ -484,7 +484,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
             // Gleiche Datei, aber die zuletzt angekündigte Restzeit ist seit über 30 Minuten um: in der Lücke fertig
             // geworden und neu gestartet, auch wenn der Fortschritt dabei nicht weit genug zurückging
-            if (hasRunning && OverdueRun(seen, st, reportAt)) return ("finished", true);
+            if (hasRunning && OverdueRun(seen, st, reportAt, runningPct)) return ("finished", true);
             return (null, !hasRunning);
         }
         return (!printing && hasRunning ? EndResult(st.Stage, st.PrintErrorCode) : null, false);
@@ -531,8 +531,11 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Die laufende Meldung kommt mehr als 30 Minuten nach dem zuletzt angekündigten Ende: ein neuer Durchlauf.
     /// Ein Druck, der die ganze Lücke über pausiert war, wird damit geteilt (bekannte Grenze, wie bei der Pause sonst).</summary>
-    public static bool OverdueRun(Sighting? seen, PrinterStatus st, DateTime? reportAt) =>
-        st.Stage == "RUNNING" && seen is { } s && reportAt is { } at && s.At.AddMinutes(Math.Max(0, s.RemainingMin) + 30) < at;
+    /// Nur mit bekannter Restzeit und wenn der Fortschritt jetzt kleiner ist: ein fortgesetzter (pausierter oder länger
+    /// laufender) Druck steht mindestens beim alten Wert, sonst würde er zweimal gebucht.
+    public static bool OverdueRun(Sighting? seen, PrinterStatus st, DateTime? reportAt, int? runningPct) =>
+        st.Stage == "RUNNING" && seen is { } s && s.RemainingMin > 0 && reportAt is { } at
+        && runningPct is int old && st.Percent < old && s.At.AddMinutes(s.RemainingMin + 30) < at;
 
     /// <summary>Gilt die vom AMS gemeldete Restmenge? Nur wenn nach dem Druck nicht gebucht wird (sonst zählt der Verbrauch
     /// doppelt) und kein Druck läuft; „unbekannt“ (gerade neu verbunden) zählt wie ein laufender Druck.</summary>
@@ -650,8 +653,10 @@ public sealed class PrinterManager : IAsyncDisposable
         catch (Exception ex)
         {
             Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) });
-            // z. B. NAS schläft noch: alle 2 Minuten erneut versuchen, solange der Druck läuft
-            if (_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) _recLost.TryAdd(jobId, (1, DateTime.Now));
+            // NAS schläft noch, Ordner gesperrt: alle 2 Minuten erneut versuchen, solange der Druck läuft.
+            // Nicht bei Fehlern, die bleiben (Kamera aus, kein ffmpeg): die kämen sonst den ganzen Druck lang
+            if (ex is IOException or UnauthorizedAccessException && _store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running")))
+                _recLost.TryAdd(jobId, (1, DateTime.Now));
         }
     });
 
@@ -1112,7 +1117,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Länger als 30 Minuten überfällig (Programm war zu, PC schlief, Drucker belegt): nicht Stunden später loslegen
                 if (DateTime.TryParse(sp.At, out var at) && now - at > TimeSpan.FromMinutes(30))
                 {
-                    FailScheduled(sp, name, sp.Error is { Length: > 0 } last ? last
+                    FailScheduled(sp, name, sp.Error is { Length: > 0 } last && free ? last
                         : p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
                         : !free ? Tr.T($"{p.Config.Name} war nicht frei.", $"{p.Config.Name} was not free.")
                         : Tr.T($"Startzeit {at:HH:mm} verpasst (Programm lief nicht).", $"Start time {at:HH:mm} missed (app was not running)."));

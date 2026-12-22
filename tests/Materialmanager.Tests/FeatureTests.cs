@@ -269,6 +269,23 @@ public class PrinterRound12Tests
     }
 
     [Fact]
+    public void APrintPausedThroughTheGapIsNotSplit()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        // Filament ging nachts aus, morgens fortgesetzt: Fortschritt steht beim alten Wert oder darüber
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 40, S("RUNNING", "a", 40), new PrinterManager.Sighting(now.AddHours(-10), 120), now));
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 40, S("RUNNING", "a", 41), new PrinterManager.Sighting(now.AddHours(-10), 120), now));
+    }
+
+    [Fact]
+    public void AJobSeenOnlyInPreparationIsNotSplit()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        // In der Vorbereitung angelegt, Restzeit noch unbekannt: kein zweiter Druck, sonst würde doppelt gebucht
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 0, S("RUNNING", "a", 5), new PrinterManager.Sighting(now.AddHours(-2), 0), now));
+    }
+
+    [Fact]
     public void AStaleReplayAfterWakeIsNotANewRun()
     {
         var at = new DateTime(2026, 12, 21, 23, 0, 0);

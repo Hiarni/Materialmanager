@@ -30,9 +30,9 @@
     s.variant = e.variant
     s.colorName = e.colorName
     s.colors = [...e.colors]
-    s.netWeight = e.netWeight
-    // Beim Bearbeiten nur Marke, Material und Farbe: der Rest einer angebrochenen Spule bleibt
+    // Beim Bearbeiten nur Marke, Material und Farbe: Nettogewicht und Rest einer angebrochenen Spule bleiben
     if (ed.isNew) {
+      s.netWeight = e.netWeight
       s.remaining = e.netWeight
       s.spoolWeight = app.data.settings.brandSpoolWeights[e.brand] ?? e.spoolWeight
     }
