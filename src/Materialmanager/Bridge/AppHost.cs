@@ -49,7 +49,8 @@ public sealed class AppHost : IAsyncDisposable
         foreach (var id in LowSpools()) _lowNotified.Add(id);
 
         _storeTimer = new System.Threading.Timer(_ => { Emit("store.changed", null); CheckLowStock(); }, null, Timeout.Infinite, Timeout.Infinite);
-        Store.Changed += () => _storeTimer.Change(120, Timeout.Infinite);
+        // Beim Beenden schreiben Drucker noch (Ende einer Aufnahme), wenn der Zeitgeber schon weg ist
+        Store.Changed += () => { try { _storeTimer.Change(120, Timeout.Infinite); } catch (ObjectDisposedException) { } };
         Library.Changed += dirs => Emit("files.changed", dirs);
         Library.DownloadAdded += OnDownloadAdded;
         Printers.StatusChanged += st => { Emit("printer.status", st); UpdateTray(); };
@@ -1002,12 +1003,20 @@ public sealed class AppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        Web.Dispose();
-        _storeTimer.Dispose();
-        if (_housekeeping != null) await _housekeeping.DisposeAsync();
-        await Printers.DisposeAsync();
-        Library.Dispose();
-        Store.Dispose();
+        try
+        {
+            Web.Dispose();
+            if (_housekeeping != null) await _housekeeping.DisposeAsync();
+            await Printers.DisposeAsync();
+            Library.Dispose();
+        }
+        catch (Exception ex) { Log.Error("Beenden", ex); }
+        finally
+        {
+            // Zuletzt, was auf keinen Fall ausfallen darf: das endgültige Speichern
+            _storeTimer.Dispose();
+            Store.Dispose();
+        }
     }
 
 /// <summary>Antwort von „printer.objects“ (Namen wie bisher für die Oberfläche).</summary>

@@ -253,8 +253,10 @@ public sealed class FileSafetyTests
     [InlineData("""{"name":"PLA Basic","type":"filament","nozzle_temperature":["220"]}""", false)]
     [InlineData("kein json", false)]
     [InlineData("""{"settings":{},"spools":[]}""", true)]
-    [InlineData("""{"Spools":[]}""", true)]
-    [InlineData("{\"spools\": [], // Hand-Notiz\n}", true)]
+    [InlineData("""{"Settings":{},"Spools":[]}""", false)]   // würde zu leeren Daten eingelesen
+    [InlineData("""{"printers":[]}""", false)]
+    [InlineData("""{"settings":null,"spools":[]}""", false)]
+    [InlineData("{\"settings\": {}, \"spools\": [], // Hand-Notiz\n}", true)]
     public void OnlyRealBackupsCanBeImported(string json, bool ok) => Assert.Equal(ok, Store.LooksLikeBackup(json));
 }
 
@@ -393,5 +395,52 @@ public sealed class DownloadAndVideoTests
         using var cts = new CancellationTokenSource(50);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             Materialmanager.Util.AppUpdate.ReadOrStall(new Silent(), new byte[16], cts.Token, TimeSpan.FromSeconds(30)));
+    }
+}
+
+
+public sealed class StoreFileTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("mm-store-").FullName;
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
+
+    [Fact]
+    public void ALockedFileIsNeverReplacedByEmptyData()
+    {
+        var file = Path.Combine(_dir, "daten.json");
+        File.WriteAllText(file, """{"settings":{},"spools":[{"id":"a"}]}""");
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var r = Store.LoadFrom(file, tries: 2);
+            Assert.True(r.ReadOnly);
+            Assert.NotNull(r.Problem);
+        }
+        Assert.Contains("\"a\"", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void ABrokenFileFallsBackToTheLastGoodState()
+    {
+        var file = Path.Combine(_dir, "daten.json");
+        File.WriteAllText(file, "{ kaputt");
+        File.WriteAllText(file + ".bak", """{"settings":{},"spools":[{"id":"b"}]}""");
+        var r = Store.LoadFrom(file);
+        Assert.False(r.ReadOnly);
+        Assert.Equal("b", Assert.Single(r.Data.Spools).Id);
+        Assert.Single(Directory.GetFiles(_dir, "daten.json.defekt-*"));
+    }
+
+    [Fact]
+    public void MissingListsInABackupBecomeEmpty()
+    {
+        var d = System.Text.Json.JsonSerializer.Deserialize<AppData>(
+            """{"settings":{"queueOrder":null,"libraries":null},"spools":[{"id":"x","colors":null,"pa":null},null],"jobs":null}""", Store.Json)!;
+        Store.Repair(d);
+        Assert.NotNull(d.Jobs);
+        Assert.NotNull(d.Settings.QueueOrder);
+        Assert.NotNull(d.Settings.Libraries);
+        var s = Assert.Single(d.Spools);
+        Assert.NotNull(s.Pa);
+        Assert.NotNull(s.Colors);
     }
 }

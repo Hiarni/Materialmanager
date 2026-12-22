@@ -98,7 +98,11 @@ public sealed class MainForm : Form
             }
             if (_startHidden) BeginInvoke(Hide);
             if (_host.Store.LoadProblem is string problem)
-                BeginInvoke(() => MessageBox.Show(this, problem, Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning));
+                BeginInvoke(() =>
+                {
+                    MessageBox.Show(this, problem, Program.AppTitle, MessageBoxButtons.OK, _host.Store.ReadOnly ? MessageBoxIcon.Error : MessageBoxIcon.Warning);
+                    if (_host.Store.ReadOnly) ExitApp();
+                });
         };
     }
 
@@ -274,6 +278,8 @@ public sealed class MainForm : Form
         }
         e.Cancel = true;
         try { await _host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4)); } catch { }
+        // Hat das Aufräumen länger gebraucht (Drucker, NAS): wenigstens die Daten sicher schreiben
+        try { _host.Store.Flush(); } catch (Exception ex) { Log.Error("Store", ex); }
         _showWait.Unregister(null);
         _showSignal.Dispose();
         _tray.Dispose();

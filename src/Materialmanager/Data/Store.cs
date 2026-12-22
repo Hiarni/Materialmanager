@@ -30,7 +30,7 @@ public sealed class Store : IDisposable
 
     public Store()
     {
-        _data = Load();
+        (_data, LoadProblem, _readOnly, _fileReadable) = LoadFrom(_file);
         Migrate(_data);
         _timer = new System.Threading.Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
         DailyBackup();
@@ -39,13 +39,16 @@ public sealed class Store : IDisposable
     public string FilePath => _file;
 
     /// <summary>Sieht der Text wie eine Sicherung des Materialmanagers aus? Ein Studio-Profil oder „{}“ würde sonst alles leeren.</summary>
+    /// <summary>Genau so geschrieben, wie das Einlesen es erwartet: „Settings“ statt „settings“ würde sonst still zu leeren Daten.</summary>
     public static bool LooksLikeBackup(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-            return doc.RootElement.EnumerateObject().Any(p => p.Name.ToLowerInvariant() is "settings" or "spools" or "jobs" or "printers");
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("settings", out var s) && s.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("spools", out var sp) && sp.ValueKind == JsonValueKind.Array;
         }
         catch (JsonException) { return false; }
     }
@@ -54,6 +57,9 @@ public sealed class Store : IDisposable
     public string? LoadProblem { get; private set; }
     // false, solange auf der Platte noch die unlesbare Datei liegt (bis zum ersten Schreiben guter Daten)
     private volatile bool _fileReadable = true;
+    // Die Datei war beim Start gesperrt: nie darüber schreiben, das Programm beendet sich (MainForm)
+    private readonly bool _readOnly;
+    public bool ReadOnly => _readOnly;
 
     public T Read<T>(Func<AppData, T> f)
     {
@@ -103,6 +109,7 @@ public sealed class Store : IDisposable
     /// <summary>Schreibt ungespeicherte Änderungen. Gibt false zurück, wenn das Schreiben scheiterte.</summary>
     public bool Flush()
     {
+        if (_readOnly) return false;
         lock (_fileGate)
         {
             string json;
@@ -115,8 +122,14 @@ public sealed class Store : IDisposable
             try
             {
                 var tmp = _file + ".tmp";
-                File.WriteAllText(tmp, json);
-                if (File.Exists(_file)) File.Replace(tmp, _file, null);
+                // Erst ganz auf der Platte, dann umbenennen: sonst bleibt nach einem Stromausfall eine leere Datei
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(System.Text.Encoding.UTF8.GetBytes(json));
+                    fs.Flush(true);
+                }
+                // Der vorige Stand bleibt als .bak: ist die neue Datei doch kaputt, startet das Programm damit
+                if (File.Exists(_file)) File.Replace(tmp, _file, _file + ".bak");
                 else File.Move(tmp, _file);
                 _fileReadable = true;
                 return true;
@@ -132,29 +145,89 @@ public sealed class Store : IDisposable
         }
     }
 
-    private AppData Load()
+    /// <summary>
+    /// Liest die Datendatei. Gesperrt (Sicherungsprogramm, Virenscanner): einige Sekunden neu versuchen, sonst nur lesend
+    /// (das Programm beendet sich, statt die guten Daten mit leerem Bestand zu überschreiben). Kaputt: den letzten Stand
+    /// (.bak) nehmen, sonst leer beginnen; die kaputte Datei bleibt daneben liegen.
+    /// </summary>
+    public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15)
     {
-        try
+        if (!File.Exists(file)) return (new AppData(), null, false, true);
+        string? text = null;
+        for (var i = 0; i < tries && text == null; i++)
         {
-            if (File.Exists(_file))
-                return JsonSerializer.Deserialize<AppData>(File.ReadAllText(_file), Json) ?? new AppData();
+            try { text = File.ReadAllText(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (i == tries - 1)
+                {
+                    Log.Error("Store.Load", ex);
+                    return (new AppData(), $"Die Datei mit deinen Daten ist gerade gesperrt (z. B. durch ein Sicherungsprogramm):\n{file}\n\n" +
+                        "Damit nichts überschrieben wird, beendet sich der Materialmanager jetzt. Bitte gleich noch einmal starten.", true, false);
+                }
+                Thread.Sleep(300);
+            }
         }
+        try { return (JsonSerializer.Deserialize<AppData>(text!, Json) ?? new AppData(), null, false, true); }
+        catch (JsonException ex) { Log.Error("Store.Load", ex); }
+
+        // Defekte Datei nicht überschreiben, sondern beiseitelegen. Geht das nicht, nur lesend.
+        var aside = file + $".defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
+        try { File.Copy(file, aside, true); }
         catch (Exception ex)
         {
             Log.Error("Store.Load", ex);
-            // Defekte Datei nicht überschreiben, sondern beiseitelegen.
-            var aside = _file + $".defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
-            try { File.Copy(_file, aside, true); } catch { }
-            _fileReadable = false;
-            LoadProblem = "Die gespeicherten Daten ließen sich nicht lesen, deshalb startet der Materialmanager mit leerem Bestand.\n\n" +
-                          $"Die alte Datei liegt unverändert als\n{aside}\n\n" +
-                          $"Tägliche Sicherungen findest du in\n{AppPaths.Backups}\n\nEine davon lässt sich unter Einstellungen → Daten → Sicherung einspielen.";
+            return (new AppData(), $"Die Datei mit deinen Daten ist beschädigt und ließ sich nicht sichern:\n{file}\n\n" +
+                "Damit nichts verloren geht, beendet sich der Materialmanager jetzt.", true, false);
         }
-        return new AppData();
+        try
+        {
+            if (File.Exists(file + ".bak") && JsonSerializer.Deserialize<AppData>(File.ReadAllText(file + ".bak"), Json) is { } bak)
+                return (bak, "Die gespeicherten Daten waren beschädigt. Der Materialmanager hat den Stand vor der letzten Änderung geladen.\n\n" +
+                    $"Die beschädigte Datei liegt als\n{aside}", false, true);
+        }
+        catch (Exception ex) { Log.Error("Store.Load", ex); }
+        return (new AppData(), "Die gespeicherten Daten ließen sich nicht lesen, deshalb startet der Materialmanager mit leerem Bestand.\n\n" +
+            $"Die alte Datei liegt unverändert als\n{aside}\n\n" +
+            $"Tägliche Sicherungen findest du in\n{AppPaths.Backups}\n\nEine davon lässt sich unter Einstellungen → Daten → Sicherung einspielen.", false, false);
     }
+
+    /// <summary>Fehlende Listen („"jobs": null“ in einer Sicherung) als leer: sonst stürzt danach jeder Start ab.</summary>
+    public static void Repair(object? obj, int depth = 0)
+    {
+        if (obj == null || depth > 4) return;
+        foreach (var p in obj.GetType().GetProperties())
+        {
+            if (!p.CanRead || !p.CanWrite || p.GetIndexParameters().Length > 0) continue;
+            var t = p.PropertyType;
+            var value = p.GetValue(obj);
+            if (t.IsGenericType && (t.GetGenericTypeDefinition() == typeof(List<>) || t.GetGenericTypeDefinition() == typeof(Dictionary<,>)))
+            {
+                if (value == null) p.SetValue(obj, value = Activator.CreateInstance(t));
+                if (value is System.Collections.IList list)
+                {
+                    for (var i = list.Count - 1; i >= 0; i--)
+                        if (list[i] == null && !t.GetGenericArguments()[0].IsValueType) list.RemoveAt(i);
+                    if (t.GetGenericArguments()[0].Namespace == typeof(AppData).Namespace)
+                        foreach (var item in list) Repair(item, depth + 1);
+                }
+            }
+            else if (t == typeof(string) && value == null && !IsNullable(p)) p.SetValue(obj, "");
+            else if (t.Namespace == typeof(AppData).Namespace && t.IsClass)
+            {
+                if (value == null && !IsNullable(p) && t.GetConstructor(Type.EmptyTypes) != null) p.SetValue(obj, value = Activator.CreateInstance(t));
+                Repair(value, depth + 1);
+            }
+        }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.PropertyInfo, bool> NullableCache = new();
+    private static bool IsNullable(System.Reflection.PropertyInfo p) => NullableCache.GetOrAdd(p, x =>
+        new System.Reflection.NullabilityInfoContext().Create(x).WriteState == System.Reflection.NullabilityState.Nullable);
 
     private static void Migrate(AppData d)
     {
+        Repair(d);
         d.Settings ??= new Settings();
         d.Settings.BrandSpoolWeights = new Dictionary<string, double>(d.Settings.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
         if (d.Settings.Libraries.Count == 0)
