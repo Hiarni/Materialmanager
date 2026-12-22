@@ -470,3 +470,35 @@ public class BrandWeightCaseTests
         Assert.Equal(240, d["BAMBU LAB"]);
     }
 }
+
+public class ScheduleConfirmTests
+{
+    private static ScheduledPrint Sent() => new() { PrinterId = "p", Path = @"C:\Lib\Halter (v2)#1.gcode.3mf", State = "started", SentAt = "2026-12-22T02:00:00" };
+
+    [Fact]
+    public void AStartWithoutTheNoteStillCountsWhenTheJobExists()
+    {
+        var jobs = new[] { new PrintJob { PrinterId = "p", Name = "Halter (v2)_1.gcode.3mf", StartedAt = "2026-12-22T02:01:00" } };
+        Assert.True(PrinterManager.SeenStarted(Sent(), null, jobs));
+        // Älterer Druck derselben Datei zählt nicht
+        var old = new[] { new PrintJob { PrinterId = "p", FilePath = @"C:\Lib\Halter (v2)#1.gcode.3mf", StartedAt = "2026-12-21T02:01:00" } };
+        Assert.False(PrinterManager.SeenStarted(Sent(), null, old));
+    }
+
+    [Fact]
+    public void ThePrinterReportingTheFileCountsAsStarted()
+    {
+        var st = new PrinterStatus { Stage = "RUNNING", File = "Halter (v2)_1.gcode.3mf" };
+        Assert.True(PrinterManager.SeenStarted(Sent(), st, []));
+        Assert.False(PrinterManager.SeenStarted(Sent(), new PrinterStatus { Stage = "IDLE", File = "Halter (v2)_1.gcode.3mf" }, []));
+        Assert.False(PrinterManager.SeenStarted(Sent(), new PrinterStatus { Stage = "RUNNING", File = "anderes.gcode.3mf" }, []));
+    }
+
+    [Fact]
+    public void AnOldRecordingFolderThatIsGoneDoesNotKeepEntries()
+    {
+        var s = new Settings { RecordFolder = @"Q:\gibt-es-nicht\Aufnahmen" };
+        Assert.True(PrinterManager.OfflineRecording(@"Q:\gibt-es-nicht\Aufnahmen\a.mp4", s));
+        Assert.False(PrinterManager.OfflineRecording(@"Q:\alter-ordner\a.mp4", s));
+    }
+}

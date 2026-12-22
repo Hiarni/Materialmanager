@@ -55,7 +55,7 @@ public static class PrinterStorage
         await using var c = await Connect(cfg, ct);
         var p = progress == null ? null : new Util.InlineProgress<FtpProgress>(x => progress.Report(x.Progress));
         var status = await c.UploadFile(local, remote, FtpRemoteExists.Overwrite, true, FtpVerify.None, p, ct);
-        if (status == FtpStatus.Failed) throw new IOException("Der Drucker hat die Datei nicht angenommen.");
+        if (status == FtpStatus.Failed) throw new RejectedException("Der Drucker hat die Datei nicht angenommen.");
     }
 
     public static async Task Download(PrinterConfig cfg, string remote, string local, CancellationToken ct = default)
@@ -78,4 +78,7 @@ public static class PrinterStorage
         var items = await c.GetListing("/", ct);
         return $"{items.Length} Einträge im Druckerspeicher";
     }
+
+    /// <summary>Der Drucker hat die Datei abgelehnt (kein Netzaussetzer): ein neuer Versuch hilft nicht.</summary>
+    public sealed class RejectedException(string message) : IOException(message);
 }

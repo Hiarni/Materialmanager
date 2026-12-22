@@ -100,7 +100,7 @@
 
   // Geplante Drucke
   const scheduled = $derived((app.data.scheduled ?? []).slice().sort((a, b) => a.at.localeCompare(b.at)))
-  const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && x.state === 'waiting')
+  const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && (x.state === 'waiting' || x.state === 'started'))
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
   const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Drucker||einer')
@@ -283,7 +283,9 @@
               <span class="when num">{when(sp.at)}</span>
               <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
               {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
-              <button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>
+              <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf -->
+              {#if sp.state === 'started'}<span class="badge accent"><Icon name="send" size={12} /> {t('an den Drucker geschickt')}</span>
+              {:else}<button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>{/if}
             </div>
             {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
           {/each}
@@ -346,7 +348,7 @@
                 {#if fileSec(e)}<span><Icon name="clock" size={13} /> {shortDuration(fileSec(e))}</span>{/if}
                 {#if fileGrams(e)}<span><Icon name="weight" size={13} /> {grams(fileGrams(e), 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
-                {#if e.info?.error}<span class="warn" title={e.info.error}>{t('gerade nicht lesbar')}</span>{:else if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
+                {#if e.info?.error}<span class="warn" title={e.info.error}>{t('nicht lesbar')}</span>{:else if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => parseFloat(x)).filter((x) => x > 0).map((x) => mm(x)).join(' / ')}</span>{/if}
                 {#if plan}<span class="planned"><Icon name="clock" size={13} /> {t('geplant {at}', { at: when(plan.at) })}</span>
                 {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? t('Läuft in die Ruhezeit ({from}–{to})', { from: cfg.quietFrom, to: cfg.quietTo }) : t('Start etwa {at}', { at: dayHm(tp.start) })}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> {t('fertig {at}', { at: dayHm(tp.end) })}</span>{/if}

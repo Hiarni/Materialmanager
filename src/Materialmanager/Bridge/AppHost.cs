@@ -456,6 +456,12 @@ public sealed class AppHost : IAsyncDisposable
         return full;
     }
 
+    // Netzwerkpfad in jeder Schreibweise („\\host“, „//host“): erst der volle Pfad zeigt es
+    private static bool Unc(string path)
+    {
+        try { return Path.GetFullPath(path).StartsWith(@"\\"); } catch { return true; }
+    }
+
     private string? FolderDialog(string title, string? start)
     {
         using var dlg = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true, ShowNewFolderButton = true };
@@ -1063,7 +1069,7 @@ public sealed class AppHost : IAsyncDisposable
         {
             // Startordner vorher im Hintergrund prüfen: ein ausgeschaltetes NAS hielte sonst das Fenster bis zu einer Minute fest.
             // Fremde Netzwerkpfade gar nicht anfassen.
-            var start = S(p, "start") is { Length: > 0 } s0 && (!s0.StartsWith(@"\\") || Library.IsAllowed(s0)) ? s0 : null;
+            var start = S(p, "start") is { Length: > 0 } s0 && (!Unc(s0) || Library.IsAllowed(s0)) ? s0 : null;
             if (start != null)
             {
                 var dir = start;

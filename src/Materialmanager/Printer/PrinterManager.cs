@@ -1108,7 +1108,14 @@ public sealed class PrinterManager : IAsyncDisposable
             var now = DateTime.Now;
             // An den Drucker geschickt, aber nach 10 Minuten nicht angelaufen: abgelehnt (Fehlermeldung am Drucker, falsche Düse …)
             foreach (var sent in _store.Snapshot(d => d.Scheduled.Where(x => x.State == "started" && SentTooLong(x, now)).ToList()))
-                FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen.");
+            {
+                // Lief doch an, nur ohne Vormerkung erkannt (Programm neu gestartet, PC schlief): gestartet, nicht gescheitert
+                var stNow = _printers.TryGetValue(sent.PrinterId, out var pp) ? pp.Status() : null;
+                if (_store.Read(d => SeenStarted(sent, stNow, d.Jobs)))
+                    ConfirmScheduled(sent.PrinterId, sent.Path, pp?.Config.Name ?? "");
+                else
+                    FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen.");
+            }
             var due = _store.Snapshot(d => d.Scheduled.Where(x => x.State == "waiting" && DateTime.TryParse(x.At, out var a) && a <= now).OrderBy(x => x.At).ToList());
             var startedNow = new HashSet<string>();
             foreach (var sp in due)
@@ -1158,19 +1165,24 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     startedNow.Add(sp.PrinterId);
                     _lastScheduledStart[sp.PrinterId] = DateTime.Now;
-                    await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { });
-                    // Erst gestartet, wenn der Drucker ihn meldet (ConfirmScheduled); lehnt er ab, nach 10 Minuten als gescheitert
+                    // Schon vor dem Senden „geschickt“: meldet der Drucker den Start, bevor StartPrint zurückkommt, findet ConfirmScheduled ihn
                     _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "started"; x.SentAt = Now.Iso(); x.Error = null; } });
-                    Notify?.Invoke("toast", new { kind = "info", text = Tr.T($"Geplanter Druck „{name}“ an {p.Config.Name} geschickt", $"Scheduled print “{name}” sent to {p.Config.Name}") });
+                    await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { });
+                    // Erst gestartet, wenn der Drucker ihn meldet (ConfirmScheduled); lehnt er ab, 10 Minuten nach dem Senden als gescheitert
+                    var still = false;
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id && x.State == "started") is { } x) { x.SentAt = Now.Iso(); still = true; } });
+                    if (still) Notify?.Invoke("toast", new { kind = "info", text = Tr.T($"Geplanter Druck „{name}“ an {p.Config.Name} geschickt", $"Scheduled print “{name}” sent to {p.Config.Name}") });
                 }
-                catch (Exception ex) when (ex is IOException or TimeoutException or System.Net.Sockets.SocketException
-                    or FluentFTP.Exceptions.FtpException and not (FluentFTP.Exceptions.FtpAuthenticationException or FluentFTP.Exceptions.FtpInvalidCertificateException))
+                // Nur Netzaussetzer warten; was der Drucker ablehnt (voll, keine Karte, Anmeldung), scheitert sofort
+                catch (Exception ex) when (ex is IOException and not PrinterStorage.RejectedException or TimeoutException or System.Net.Sockets.SocketException
+                    or FluentFTP.Exceptions.FtpException and not (FluentFTP.Exceptions.FtpAuthenticationException or FluentFTP.Exceptions.FtpInvalidCertificateException
+                        or FluentFTP.Exceptions.FtpCommandException))
                 {
                     // Kurzer Netzaussetzer (Datei auf dem NAS, Hochladen): weiter warten (nächster Versuch in 5 Minuten),
                     // die 30-Minuten-Regel greift trotzdem
                     var msg = (ex is Library.ReadFailedException ? Tr.T("Datei gerade nicht lesbar: ", "File not readable right now: ")
                         : Tr.T("Hochladen fehlgeschlagen: ", "Upload failed: ")) + Tr.Message(ex.Message);
-                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) x.Error = msg; });
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.Error = msg; x.State = "waiting"; x.SentAt = null; } });
                 }
                 catch (Exception ex) { FailScheduled(sp, name, ex.Message); }
                 Notify?.Invoke("schedule.changed", new { });
@@ -1204,6 +1216,22 @@ public sealed class PrinterManager : IAsyncDisposable
         return null;
     }
 
+    /// <summary>Der geschickte Plan lief an, auch wenn die Vormerkung fehlte: ein Druck dieser Datei auf dem Drucker seit dem
+    /// Senden, oder der Drucker meldet gerade diese Datei.</summary>
+    public static bool SeenStarted(ScheduledPrint sp, PrinterStatus? st, IEnumerable<PrintJob> jobs)
+    {
+        if (!DateTime.TryParse(sp.SentAt, out var sent)) return false;
+        var since = sent.AddMinutes(-2).ToString("yyyy-MM-ddTHH:mm:ss");
+        if (jobs.Any(j => j.PrinterId == sp.PrinterId && string.CompareOrdinal(j.StartedAt, since) >= 0
+                && (string.Equals(j.FilePath, sp.Path, StringComparison.OrdinalIgnoreCase) || SameName(j.Name, sp.Path))))
+            return true;
+        return st != null && st.Stage is "PREPARE" or "RUNNING" or "PAUSE" or "FINISH" && SameName(st.File, sp.Path);
+
+        // Der Drucker kennt nur den bereinigten Namen (wie in StartPrint)
+        static bool SameName(string? reported, string path) => reported != null && string.Equals(Library.StripExt(reported),
+            Library.StripExt(Regex.Replace(Path.GetFileName(path), @"[^\w\-. ()]", "_")), StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool SentTooLong(ScheduledPrint sp, DateTime now) =>
         sp.State == "started" && (!DateTime.TryParse(sp.SentAt, out var sent) || now - sent > TimeSpan.FromMinutes(10));
 
@@ -1213,7 +1241,9 @@ public sealed class PrinterManager : IAsyncDisposable
         ScheduledPrint? done = null;
         _store.Write(d =>
         {
-            done = d.Scheduled.FirstOrDefault(x => x.State == "started" && x.PrinterId == printerId && x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+            // Auch schon als gescheitert markiert: der Drucker wartete z. B. auf eine Bestätigung am Bildschirm
+            done = d.Scheduled.FirstOrDefault(x => (x.State == "started" || x.State == "failed" && x.SentAt != null)
+                && x.PrinterId == printerId && x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
             if (done != null) d.Scheduled.Remove(done);
         });
         if (done == null) return;
@@ -1497,8 +1527,8 @@ public sealed class PrinterManager : IAsyncDisposable
             try
             {
                 if (File.Exists(v.Path)) File.Delete(v.Path);
-                // Ordner gerade nicht erreichbar (NAS aus): Eintrag behalten, sonst bliebe die Datei für immer liegen
-                else if (!Directory.Exists(Path.GetDirectoryName(v.Path))) continue;
+                // Aufnahmeordner gerade nicht erreichbar (NAS aus): Eintrag behalten, sonst bliebe die Datei für immer liegen
+                else if (OfflineRecording(v.Path, s)) continue;
                 ids.Add(v.Id);
             }
             catch (Exception ex) { Log.Info("Aufnahme", $"{v.Path}: {ex.Message}"); }   // z. B. gerade im Player offen: nächstes Mal
@@ -1511,7 +1541,17 @@ public sealed class PrinterManager : IAsyncDisposable
             _store.Write(d => d.Videos.RemoveAll(v => ids.Contains(v.Id)));
             Notify?.Invoke("recording.changed", new { });
         }
-        return drop.Count;
+        return drop.Count(v => ids.Contains(v.Id));
+    }
+
+    /// <summary>Liegt die Aufnahme im eingestellten Aufnahmeordner, und der ist gerade nicht erreichbar? Ein alter Ordner,
+    /// den es nicht mehr gibt, zählt nicht: dessen Einträge gehen weg.</summary>
+    public static bool OfflineRecording(string path, Settings s)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (dir == null || Directory.Exists(dir)) return false;
+        try { return Library.Full(path).StartsWith(Library.Sep(Library.Full(RecordDir(s))), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
     }
 
     /// <summary>Bei mehreren Druckern kommt der Druckername in Aufnahme- und Zeitraffer-Namen (gleiche Datei auf zwei Druckern).</summary>
@@ -1523,7 +1563,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (_recs.Values.Any(r => r.VideoId == videoId)) throw new InvalidOperationException("Diese Aufnahme läuft noch.");
         var v = _store.Read(d => d.Videos.FirstOrDefault(x => x.Id == videoId)) ?? throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
         if (File.Exists(v.Path)) File.Delete(v.Path);
-        else if (!Directory.Exists(Path.GetDirectoryName(v.Path))) throw new DirectoryNotFoundException("Der Ordner der Aufnahme ist gerade nicht erreichbar.");
+        else if (OfflineRecording(v.Path, _store.Read(d => d.Settings))) throw new DirectoryNotFoundException("Der Ordner der Aufnahme ist gerade nicht erreichbar.");
         _store.Write(d => d.Videos.RemoveAll(x => x.Id == videoId));
         Notify?.Invoke("recording.changed", new { });
     }

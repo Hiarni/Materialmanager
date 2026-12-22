@@ -167,7 +167,7 @@
                 {#if fileSec(f)}<span><Icon name="clock" size={13} /> {shortDuration(fileSec(f))}</span>{/if}
                 {#if fileGrams(f)}<span><Icon name="weight" size={13} /> {grams(fileGrams(f), 1)}</span>{/if}
                 {#if f.info?.plates && f.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: f.info.plates.length })}</span>{/if}
-                {#if f.info?.error}<span class="warn" title={f.info.error}>{t('gerade nicht lesbar')}</span>{:else if f.kind === '3mf' && !f.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
+                {#if f.info?.error}<span class="warn" title={f.info.error}>{t('nicht lesbar')}</span>{:else if f.kind === '3mf' && !f.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 <span>{bytes(f.size)}</span>
                 <span title={f.modified}>{t('geladen {when}', { when: relative(f.modified) })}</span>
               </div>
