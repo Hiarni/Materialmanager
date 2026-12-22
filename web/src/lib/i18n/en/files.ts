@@ -52,6 +52,8 @@ export default {
   'Umbenennen': 'Rename',
   '{n} Treffer für „{q}“': '{n} results for “{q}”',
   '{n} Treffer': '{n} results',
+  'Ein Treffer': '1 result',
+  'Ein Treffer für „{q}“': '1 result for “{q}”',
   'Suche beenden': 'End search',
   'Ordner nicht erreichbar': 'Folder not reachable',
   'Nichts gefunden': 'Nothing found',

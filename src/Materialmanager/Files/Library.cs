@@ -208,7 +208,7 @@ public sealed class Library : IDisposable
     {
         var list = paths.ToList();
         foreach (var p in list)
-            if (!InDownloads(p)) throw new InvalidOperationException("Diese Datei liegt nicht (mehr) im Download-Ordner.");
+            if (!InDownloads(p) || !File.Exists(p)) throw new InvalidOperationException("Diese Datei liegt nicht (mehr) im Download-Ordner.");
         if (target != "queue") return Move(list, target);
         var moved = Move(list, S.QueueFolder);
         _store.Write(d => AddToQueue(d.Settings, moved));
@@ -823,11 +823,8 @@ public sealed class Library : IDisposable
     {
         Guard(targetDir);
         var list = new List<string>();
-        foreach (var s in sources)
-        {
-            if (IsAllowed(s)) list.AddRange(Move([s], targetDir));
-            else list.AddRange(Move([s], targetDir, copy: true));
-        }
+        // Von außen abgelegt wird immer kopiert, wie der Hinweis sagt: auch aus einem eigenen Ordner (NAS) bleibt das Original
+        foreach (var s in sources) list.AddRange(Move([s], targetDir, copy: true));
         return list;
     }
 
@@ -990,11 +987,17 @@ public sealed class Library : IDisposable
         return Describe(files);
     }
 
+    /// <summary>Kann das in die Warteschlange? Nur einzelne Modelldateien: die Warteschlange zeigt nichts anderes,
+    /// und ein Ordner käme mit allen Nebendateien hinein.</summary>
+    public static bool Queueable(string path) => ModelReader.IsModelFile(path) && !Directory.Exists(path);
+
     public List<string> Enqueue(IEnumerable<string> paths)
     {
         var s = S;
         var moved = new List<string>();
-        foreach (var p in paths)
+        var list = paths.Where(Queueable).ToList();
+        if (list.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
+        foreach (var p in list)
         {
             if (LocationOf(p) == "queue") { moved.Add(p); continue; }
             var copy = s.QueueMode == "copy" || !IsAllowed(p);

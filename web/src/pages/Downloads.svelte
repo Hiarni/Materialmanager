@@ -75,13 +75,21 @@
     selected = next
   }
 
+  // Ein Doppelklick schickte dieselben Dateien zweimal los (Fehlermeldung oder „X (2).3mf“ in der Warteschlange)
+  let taking = false
   async function toQueue(paths: string[]) {
-    const r = await app.run<string[]>('downloads.take', { paths, target: 'queue' })
-    if (!r) return
-    app.toast(tn(r.length, 'Datei in der Warteschlange', '{n} Dateien in der Warteschlange'), 'ok', { label: t('Anzeigen'), run: () => app.go('queue') })
-    selected = new Set()
-    app.loadRoots()
-    load()
+    if (taking) return
+    taking = true
+    try {
+      const r = await app.run<string[]>('downloads.take', { paths, target: 'queue' })
+      if (!r) return
+      app.toast(tn(r.length, 'Datei in der Warteschlange', '{n} Dateien in der Warteschlange'), 'ok', { label: t('Anzeigen'), run: () => app.go('queue') })
+      selected = new Set()
+      app.loadRoots()
+      await load()
+    } finally {
+      taking = false
+    }
   }
 
   function toArchive(paths: string[]) {

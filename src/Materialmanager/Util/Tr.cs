@@ -113,6 +113,7 @@ public static class Tr
         ["Die Datei ließ sich nicht löschen (noch geöffnet?)."] = "The file could not be deleted (still open?).",
         ["Löschen abgebrochen."] = "Deleting cancelled.",
         ["Diese Spule ist schon archiviert."] = "This spool is already archived.",
+        ["In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien."] = "Only 3MF, G-code, STL, OBJ or STEP files can go into the print queue.",
         ["Kopiert, aber das Original ließ sich nicht löschen (Ordner nicht erreichbar)."] = "Copied, but the original could not be deleted (folder not reachable).",
         ["Ordner bitte über „Ändern“ wählen."] = "Please choose the folder with “Change”.",
         ["Den Slicer bitte über „Wählen“ auswählen."] = "Please choose the slicer with “Choose”.",

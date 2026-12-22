@@ -1107,6 +1107,9 @@ public sealed class AppHost : IAsyncDisposable
             if (paths.Count == 0) throw new InvalidOperationException("Es wurden keine Dateien übergeben.");
             // Die Pfade müssen auf dem Fenster-Thread gelesen werden, das Kopieren läuft im Hintergrund.
             var queue = B(p, "queue");
+            // Für die Warteschlange erst aussortieren, sonst läge eine ZIP oder ein Ordner unsichtbar im Warteschlangen-Ordner
+            if (queue) paths = paths.Where(Library.Queueable).ToList();
+            if (paths.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
             return Task.Run<object?>(() => queue
                 ? Library.Enqueue(paths.Select(x => Library.IsAllowed(x) ? x : Library.Import([x], Library.S.QueueFolder)[0]).ToList())
                 : Library.Import(paths, target));

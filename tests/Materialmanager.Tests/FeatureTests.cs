@@ -1110,3 +1110,53 @@ public class RecordingRound17Tests
         Assert.True(j.RecordStopped);
     }
 }
+
+public class FilesRound17Tests
+{
+    private static string Root()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return dir!.FullName;
+    }
+    private static string Web(string rel) => File.ReadAllText(Path.Combine(Root(), "web", "src", rel));
+
+    [Theory]
+    [InlineData("Benchy.3mf", true)]
+    [InlineData("Halter.gcode.3mf", true)]
+    [InlineData("Teil.STL", true)]
+    [InlineData("model.zip", false)]
+    [InlineData("Anleitung.pdf", false)]
+    public void OnlyModelFilesGoIntoTheQueue(string name, bool ok) => Assert.Equal(ok, Materialmanager.Files.Library.Queueable(Path.Combine(Path.GetTempPath(), name)));
+
+    [Fact]
+    public void AFolderNeverGoesIntoTheQueue()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "mm-q-" + Guid.NewGuid().ToString("N") + ".3mf"));
+        try { Assert.False(Materialmanager.Files.Library.Queueable(dir.FullName)); }
+        finally { dir.Delete(); }
+    }
+
+    [Fact]
+    public void DroppingFromExplorerAlwaysCopies()
+    {
+        var lib = File.ReadAllText(Path.Combine(Root(), "src", "Materialmanager", "Files", "Library.cs"));
+        var import = lib[lib.IndexOf("public List<string> Import(")..];
+        import = import[..import.IndexOf("return list;")];
+        Assert.Contains("copy: true", import);
+        Assert.DoesNotContain("IsAllowed", import);
+    }
+
+    [Fact]
+    public void SearchViewAndDoubleClicksAreGuarded()
+    {
+        var files = Web("pages/Files.svelte");
+        // Freie Fläche nimmt in Suche und Projekt nichts an (der Ordner dahinter ist nicht zu sehen)
+        Assert.Contains("if (!results) dropOn(e, path)", files);
+        Assert.Contains("ev.defaultPrevented || app.spoolDrawer", files);
+        Assert.Contains("coll && results && !query.trim()", files);
+        var dl = Web("pages/Downloads.svelte");
+        var q = dl[dl.IndexOf("async function toQueue(")..];
+        Assert.True(q.IndexOf("if (taking) return") is > 0 and var i && i < q.IndexOf("downloads.take"));
+    }
+}

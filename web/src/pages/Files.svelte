@@ -292,6 +292,8 @@
     const el = ev.target as HTMLElement | null
     // In Eingabe- und Auswahlfeldern gehören Entf und Rücktaste dem Feld, nicht der Dateiliste
     if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable) || app.fileDrawer || menu || document.querySelector('.backdrop')) return
+    // Schon behandelt (Etikett-Scanner öffnet eine Spule) oder Spulen-Schublade offen: Entf und Enter gehören nicht der Dateiliste
+    if (ev.defaultPrevented || app.spoolDrawer) return
     const sel = all.filter((e) => selected.has(e.path))
     if (ev.key === 'Delete' && sel.length) remove(sel.map((e) => e.path)).then((ok) => { if (ok) refresh() })
     else if (ev.key === 'F2' && sel.length === 1) rename(sel[0]).then(() => refresh())
@@ -387,7 +389,7 @@
           title={r.path}
         >
           <Icon name={rootIcon[r.kind]} size={17} />
-          <span class="grow ellipsis">{r.name}</span>
+          <span class="grow ellipsis">{t(r.name)}</span>
           {#if !r.exists}<Icon name="alert" size={14} class="warn" />{:else}<span class="faint small num">{r.count}</span>{/if}
         </button>
       {/each}
@@ -415,22 +417,22 @@
       class="content"
       class:drop={dropTarget === path}
       oncontextmenu={bgContext}
-      ondragover={(e) => dragOverTarget(e, path)}
+      ondragover={(e) => { if (!results) dragOverTarget(e, path) }}
       ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropTarget = null }}
-      ondrop={(e) => dropOn(e, path)}
+      ondrop={(e) => { if (!results) dropOn(e, path) }}
       onclick={(e) => { if (!(e.target as HTMLElement).closest('.tile, tr')) selected = new Set() }}
       onkeydown={() => {}}
     >
       <div class="crumbs">
         <button class="btn ghost icon sm" onclick={back} disabled={history.length === 0} title={t('Zurück (Rücktaste)')}><Icon name="left" size={16} /></button>
-        {#if coll && results}
+        {#if coll && results && !query.trim() && !kind}
           <Icon name={coll.kind === 'project' ? 'folder2' : 'tag'} size={16} />
           <strong>{coll.kind === 'tag' ? '#' : ''}{coll.name}</strong>
           <span class="muted">{tn(results.length, '{n} Datei', '{n} Dateien')}{(() => { const sum = results.reduce((a, x) => a + (costFor(x)?.total ?? 0), 0); return sum > 0 ? t(', zusammen etwa {x}', { x: money(sum, app.data.settings.currency) }) : '' })()}</span>
           <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> {t('Umbenennen')}</button>
           <button class="btn sm ghost" onclick={() => { searchSeq++; coll = null; results = null }}>{t('Schließen')}</button>
         {:else if results}
-          <span class="muted">{query ? t('{n} Treffer für „{q}“', { n: results.length, q: query }) : t('{n} Treffer', { n: results.length })}</span>
+          <span class="muted">{query ? tn(results.length, 'Ein Treffer für „{q}“', '{n} Treffer für „{q}“', { q: query }) : tn(results.length, 'Ein Treffer', '{n} Treffer')}</span>
           <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>{t('Suche beenden')}</button>
         {:else if listing}
           {#each listing.crumbs as c, i}
@@ -551,7 +553,7 @@
               {:else if c === 'note'}<span class="muted">{[...(e.note?.tags ?? []), e.note?.note].filter(Boolean).join(' · ')}</span>
               {:else if c === 'modified'}<span class="muted">{date(e.modified, true)}</span>
               {:else if c === 'ext'}<span class="muted">{e.isDir ? t('Ordner') : e.ext.toUpperCase()}</span>
-              {:else if c === 'size'}<span class="num muted">{e.isDir ? t('{n} Einträge', { n: e.count ?? 0 }) : bytes(e.size)}</span>{/if}
+              {:else if c === 'size'}<span class="num muted">{e.isDir ? tn(e.count ?? 0, '{n} Eintrag', '{n} Einträge') : bytes(e.size)}</span>{/if}
             {/snippet}
           </DataTable>
         {/if}

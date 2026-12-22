@@ -50,7 +50,7 @@
   <div class="box">
     {#if !path}
       {#each app.roots as r}
-        <button class="item" onclick={() => (path = r.path)}><Icon name={r.kind === 'queue' ? 'queue' : r.kind === 'archive' ? 'archive' : 'folder'} size={17} /> <span class="grow">{r.name}</span><Icon name="right" size={14} /></button>
+        <button class="item" onclick={() => (path = r.path)}><Icon name={r.kind === 'queue' ? 'queue' : r.kind === 'archive' ? 'archive' : 'folder'} size={17} /> <span class="grow">{t(r.name)}</span><Icon name="right" size={14} /></button>
       {/each}
     {:else if listing}
       <div class="crumbs">
