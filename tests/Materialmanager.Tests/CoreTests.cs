@@ -535,3 +535,25 @@ public sealed class RepairAndMaterialTests
     public void MaterialsMatchLikeInTheInterface(string a, string b, bool same) =>
         Assert.Equal(same, PrinterManager.SameType(a, b));
 }
+
+
+public sealed class PrintStartTests
+{
+    [Fact]
+    public void APrintSeenHalfwayStartedAsLongAgoAsItStillNeeds()
+    {
+        var now = new DateTime(2026, 12, 23, 8, 0, 0);
+        Assert.Equal(now.AddMinutes(-120), PrinterManager.EstimatedStart(now, 50, 120));
+        Assert.Equal(now.AddMinutes(-360), PrinterManager.EstimatedStart(now, 75, 120));
+    }
+
+    [Theory]
+    [InlineData(0, 120)]
+    [InlineData(100, 0)]
+    [InlineData(40, 0)]
+    public void WithoutUsefulValuesItStartsNow(int pct, int remaining)
+    {
+        var now = new DateTime(2026, 12, 23, 8, 0, 0);
+        Assert.Equal(now, PrinterManager.EstimatedStart(now, pct, remaining));
+    }
+}
