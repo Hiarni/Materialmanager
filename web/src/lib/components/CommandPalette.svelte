@@ -169,7 +169,7 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.key === 'Escape') { e.preventDefault(); onclose() }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onclose() }   // sonst schließt das Seitenfenster dahinter mit
     else if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(results.length - 1, idx + 1) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(0, idx - 1) }
     else if (e.key === 'PageDown') { e.preventDefault(); idx = Math.min(results.length - 1, idx + 8) }

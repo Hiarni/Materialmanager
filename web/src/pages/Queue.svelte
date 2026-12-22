@@ -8,8 +8,8 @@
   import FileDrawer from '../dialogs/FileDrawer.svelte'
   import MovePicker from '../dialogs/MovePicker.svelte'
   import type { FileEntry, FilamentUse, ScheduledPrint } from '../lib/types'
-  import { matchStock } from '../lib/match'
-  import { duration, shortDuration, grams, colorDistance, money } from '../lib/util'
+  import { matchStock, shortages } from '../lib/match'
+  import { duration, shortDuration, grams, money } from '../lib/util'
   import { mm } from '../lib/nozzles'
   import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf, fileSec, fileGrams } from '../lib/insights'
   import { slotName } from '../lib/state.svelte'
@@ -52,18 +52,12 @@
 
   const totals = $derived.by(() => {
     let sec = 0, g = 0
-    const agg: FilamentUse[] = []
     // Gedruckt wird die erste geslicte Platte: Zeit und Gewicht überall von ihr, nicht die Summe aller Platten
     for (const e of items) {
       sec += fileSec(e)
       g += fileGrams(e)
-      for (const f of needsOf(e)) {
-        const same = agg.find((a) => a.type === f.type && colorDistance(a.color, f.color) < 12)
-        if (same) same.grams += f.grams
-        else agg.push({ ...f })
-      }
     }
-    return { sec, g, agg: agg.sort((a, b) => b.grams - a.grams) }
+    return { sec, g }
   })
   // Nur nennen, was bekannt ist: ungeslicte Dateien haben weder Zeit noch Gewicht
   const summary = $derived.by(() => {
@@ -87,8 +81,6 @@
       reportDuplicates(r)
     }
   }
-
-  const stock = $derived(matchStock(totals.agg, app.data.spools))
 
   // Düse: gegen den Drucker, der gerade verbunden ist (sonst den ersten)
   const mainPrinter = $derived(app.printerList.find((p) => p.link === 'online') ?? app.printerList[0])
@@ -114,7 +106,7 @@
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
   const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Drucker||einer')
-  const missing = $derived(stock.filter((s) => !s.enough))
+  const missing = $derived(shortages(items.flatMap(needsOf), app.data.spools))
 
   // ---- Kosten, Zeitplan und „Reicht die Spule?“
   let clock = $state(Date.now())
@@ -312,7 +304,7 @@
             <strong>{t('Für die ganze Warteschlange fehlt Material')}</strong>
             <div class="miss">
               {#each missing as m}
-                <span class="badge"><span class="swatch" style:background={m.need.color}></span>{m.need.type} {grams(m.need.grams)}{m.spool && m.close ? t(', da: {g}', { g: grams(m.spool.remaining) }) : ''}</span>
+                <span class="badge"><span class="swatch" style:background={m.color}></span>{m.type} {grams(m.grams)}{m.have == null ? '' : m.have >= m.grams ? t(', da: {g}, aber keine Spule reicht für den ganzen Druck', { g: grams(m.have) }) : t(', da: {g}', { g: grams(m.have) })}</span>
               {/each}
             </div>
           </div>

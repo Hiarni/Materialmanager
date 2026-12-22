@@ -201,7 +201,7 @@
       const next = new Set(selected)
       for (const id of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(id)
       selected = next
-    } else if (selected.size > 0) {
+    } else if (picked.length > 0) {
       toggle(x.id)
     } else {
       app.openSpool(x.id)
@@ -221,9 +221,16 @@
     return brandShop(x.brand, x.shopUrl || info?.url).url
   }
 
+  // Aktionen gelten nur für ausgewählte Spulen, die auch zu sehen sind (nicht für weggefilterte oder schon archivierte)
+  const picked = $derived(shownSpools.filter((x) => selected.has(x.id)).map((x) => x.id))
+
   function context(e: MouseEvent, x: Spool) {
     e.preventDefault()
-    const ids = selected.has(x.id) ? [...selected] : [x.id]
+    const ids = picked.includes(x.id) ? picked : [x.id]
+    const setStatus = async (status: string, msg?: string) => {
+      await app.run('spools.status', { ids, status }, msg)
+      if (ids.some((id) => selected.has(id))) selected = new Set()
+    }
     const many = ids.length > 1
     menu = {
       x: e.clientX,
@@ -240,8 +247,8 @@
         { label: many ? t('Etiketten drucken ({n})', { n: ids.length }) : t('Etikett drucken'), icon: 'qr', run: () => (app.labelSpools = ids) },
         { label: t('Ort festlegen …'), icon: 'pin', run: () => setLocation(ids) },
         x.status === 'archived'
-          ? { label: t('Zurück in den Bestand'), icon: 'inbox', run: () => app.run('spools.status', { ids, status: 'active' }) }
-          : { label: t('Archivieren'), icon: 'archive', run: () => app.run('spools.status', { ids, status: 'archived' }, many ? t('{n} Spulen archiviert', { n: ids.length }) : t('Spule archiviert')) },
+          ? { label: t('Zurück in den Bestand'), icon: 'inbox', run: () => setStatus('active') }
+          : { label: t('Archivieren'), icon: 'archive', run: () => setStatus('archived', many ? t('{n} Spulen archiviert', { n: ids.length }) : t('Spule archiviert')) },
         { sep: true },
         { label: many ? t('{n} Spulen löschen', { n: ids.length }) : t('Löschen'), icon: 'trash', danger: true, run: () => remove(ids) },
       ],
@@ -281,7 +288,7 @@
     // Spulen-Fenster, Menü oder Dialog offen: Esc und Rücktaste gehören denen, nicht der Ansicht dahinter
     if (app.spoolDrawer || menu || document.querySelector('.backdrop')) return
     if (e.key === 'Escape') {
-      if (selected.size) selected = new Set()
+      if (picked.length) selected = new Set()
       else if (browse === 'brands' && sortSel) openSort(null)
       else if (browse === 'brands' && brand != null) openBrand(null)
     }
@@ -293,7 +300,7 @@
       selected = new Set(shownSpools.map((x) => x.id))
       e.preventDefault()
     }
-    if (e.key === 'Delete' && selected.size) remove([...selected])
+    if (e.key === 'Delete' && picked.length) remove(picked)
     if (e.key === 'n' && e.ctrlKey) {
       newInContext()
       e.preventDefault()
@@ -600,15 +607,15 @@
     {/if}
   </div>
 
-  {#if selected.size > 0}
+  {#if picked.length > 0}
     <div class="bulk">
-      <strong>{t('{n} ausgewählt', { n: selected.size })}</strong>
+      <strong>{t('{n} ausgewählt', { n: picked.length })}</strong>
       <button class="btn sm ghost" onclick={() => (selected = new Set(shownSpools.map((x) => x.id)))}>{t('Alle')}</button>
       <span class="grow"></span>
-      <button class="btn sm" onclick={() => setLocation([...selected])}><Icon name="pin" size={15} /> {t('Ort')}</button>
-      <button class="btn sm" onclick={() => (app.labelSpools = [...selected])}><Icon name="qr" size={15} /> {t('Etiketten')}</button>
-      <button class="btn sm" onclick={async () => { await app.run('spools.status', { ids: [...selected], status: 'archived' }, t('Archiviert')); selected = new Set() }}><Icon name="archive" size={15} /> {t('Archivieren')}</button>
-      <button class="btn sm danger" onclick={() => remove([...selected])}><Icon name="trash" size={15} /> {t('Löschen')}</button>
+      <button class="btn sm" onclick={() => setLocation(picked)}><Icon name="pin" size={15} /> {t('Ort')}</button>
+      <button class="btn sm" onclick={() => (app.labelSpools = picked)}><Icon name="qr" size={15} /> {t('Etiketten')}</button>
+      <button class="btn sm" onclick={async () => { await app.run('spools.status', { ids: picked, status: 'archived' }, t('Archiviert')); selected = new Set() }}><Icon name="archive" size={15} /> {t('Archivieren')}</button>
+      <button class="btn sm danger" onclick={() => remove(picked)}><Icon name="trash" size={15} /> {t('Löschen')}</button>
       <button class="btn sm ghost icon" onclick={() => (selected = new Set())} aria-label={t('Auswahl aufheben')}><Icon name="close" size={15} /></button>
     </div>
   {/if}

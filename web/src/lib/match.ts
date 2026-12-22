@@ -31,6 +31,35 @@ export function sameType(a: string, b: string): boolean {
   return x === y || x.startsWith(y) || y.startsWith(x)
 }
 
+export interface Shortage {
+  type: string
+  color: string
+  /** Bedarf der ganzen Warteschlange an diesem Filament */
+  grams: number
+  /** Rest aller passenden Spulen; null = keine in dieser Farbe */
+  have: number | null
+}
+
+/**
+ * Was fehlt für mehrere Drucke zusammen? Jeder Druck braucht eine Spule, die für ihn reicht: zwei Drucke dürfen sich auf zwei
+ * Spulen verteilen. Darum einzeln zuordnen (große zuerst) und erst das Fehlende nach Sorte und Farbe zusammenfassen.
+ */
+export function shortages(needs: FilamentUse[], spools: Spool[]): Shortage[] {
+  const same = (a: { type: string; color: string }, b: FilamentUse) => a.type === b.type && colorDistance(a.color, b.color) < 12
+  const out: Shortage[] = []
+  for (const m of matchStock([...needs].sort((a, b) => b.grams - a.grams), spools)) {
+    if (m.enough || out.some((o) => same(o, m.need))) continue
+    const fits = spools.filter((s) => s.status === 'active' && sameType(s.material, m.need.type) && s.colors.some((c) => colorDistance(c, m.need.color) < 40))
+    out.push({
+      type: m.need.type,
+      color: m.need.color,
+      grams: needs.filter((n) => same(m.need, n)).reduce((sum, n) => sum + n.grams, 0),
+      have: fits.length ? fits.reduce((sum, s) => sum + s.remaining, 0) : null,
+    })
+  }
+  return out
+}
+
 /** Sucht für jedes benötigte Filament die passendste Spule im Bestand. */
 export function matchStock(needs: FilamentUse[], spools: Spool[]): StockMatch[] {
   const active = spools.filter((s) => s.status === 'active')

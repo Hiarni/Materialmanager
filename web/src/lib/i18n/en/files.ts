@@ -103,6 +103,7 @@ export default {
   'Nicht starten': "Don't start",
   'Für die ganze Warteschlange fehlt Material': 'Not enough material for the whole print queue',
   ', da: {g}': ', available: {g}',
+  ', da: {g}, aber keine Spule reicht für den ganzen Druck': ', available: {g}, but no single spool is enough for the whole print',
   'Zeitplan der Warteschlange': 'Print queue schedule',
   'Ruhezeit {from}–{to}': 'Quiet hours {from}–{to}',
   'läuft noch {d}': '{d} remaining',
