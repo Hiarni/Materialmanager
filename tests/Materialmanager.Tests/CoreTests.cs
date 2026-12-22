@@ -723,6 +723,12 @@ public sealed class TrackPlanTests
         PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")]);
         Assert.Equal(("ams:0:1", "neu"), (f[0].Slot, f[0].SpoolId));
         f = F(guessed: false);
+        PrinterManager.ConfirmGuesses(f, ["ams:0:1"]);
+        Assert.False(f[0].Guessed);
+        var late = F();
+        PrinterManager.ConfirmGuesses(late, ["ams:0:0"]);      // der Drucker nennt das geratene Fach erst später
+        PrinterManager.UseRealSlot(late, [("ams:0:1", "neu")]);
+        Assert.Equal("ams:0:0", late[0].Slot);
         PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")]);   // genannt, nicht geraten: echter Wechsel
         Assert.Equal("ams:0:0", f[0].Slot);
         f = F();

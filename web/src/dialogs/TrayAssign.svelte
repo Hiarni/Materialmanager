@@ -57,6 +57,9 @@
     onclose()
   }
 
+  // Ist die zugeordnete Spule wirklich die mit diesem Chip? Von Hand zugeordnet kann es noch die vorige sein
+  const known = $derived(!!tray.uuid && app.spoolsById.get(tray.spoolId ?? '')?.rfidUuid?.toLowerCase() === tray.uuid.toLowerCase())
+
   function createFromTray() {
     // Ohne Angabe (oder 0 bei Fremdspulen) die Standard-Nettomenge, für Netto und Rest gleich
     const net = tray.weight || app.data.settings.defaultNetWeight
@@ -126,7 +129,7 @@
   {/if}
   {#snippet footer()}
     <!-- Eine über ihren Chip erkannte Spule gibt es schon: die Zuordnung spränge zu ihr zurück -->
-    {#if !tray.empty && !(tray.uuid && tray.spoolId)}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
+    {#if !tray.empty && !known}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
     <button class="btn primary" onclick={save}>{t('Übernehmen')}</button>

@@ -419,7 +419,11 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin. Nicht in der
                 // Meldung, die den Druck anlegt: die Zuordnung der Fächer folgt erst danach, dort steht noch die vorige Spule
                 if (running == runningId && st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
+                {
+                    // Erstes gesehenes Fach, aber schon über Schicht 2 (PC schlief): davor kann es ein anderes gewesen sein
+                    if (st.Layer > 2 && !_usedSlots.ContainsKey(running)) _fromStart.TryRemove(running, out _);
                     _usedSlots.GetOrAdd(running, _ => new()).TryAdd((active, _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == active)?.SpoolId)), 0);
+                }
                 if (st.Mapping.Any(x => x != null)) _mapping[running] = st.Mapping;
                 RearmRecording(st, running);
                 RetryJobFile(p, st, running);
@@ -516,9 +520,17 @@ public sealed class PrinterManager : IAsyncDisposable
         (real[0].Slot, real[0].SpoolId, real[0].Guessed) = (seen[0].Slot, seen[0].SpoolId, false);
     }
 
+    /// <summary>Hat der Drucker das geratene Fach später genannt, war es richtig: kein Raten mehr.</summary>
+    public static void ConfirmGuesses(List<JobFilament> filaments, List<string?> mapping)
+    {
+        foreach (var f in filaments)
+            if (f.Guessed && f.Slot != null && mapping.ElementAtOrDefault(f.Index - 1) == f.Slot) f.Guessed = false;
+    }
+
     /// <summary>Verbrauchsliste mit den wirklich benutzten Fächern abgleichen. Ergebnis: wurde die Spule gewechselt?</summary>
     private bool MatchUsed(string jobId, List<JobFilament> filaments)
     {
+        ConfirmGuesses(filaments, _mapping.GetValueOrDefault(jobId) ?? []);
         if (!_usedSlots.TryGetValue(jobId, out var used)) return false;
         // Erst mittendrin gesehen: davor kann es ein anderes Fach gewesen sein, dann lieber nachfragen
         if (_fromStart.ContainsKey(jobId)) UseRealSlot(filaments, used.Keys);
@@ -1005,8 +1017,12 @@ public sealed class PrinterManager : IAsyncDisposable
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally
             {
-                _fetching.TryRemove(jobId, out _);
-                if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) ForgetSlots(jobId);
+                // Nicht mitten im Druckende: das kann eben einen neuen Abruf starten, der sie noch braucht
+                lock (_jobGate)
+                {
+                    _fetching.TryRemove(jobId, out _);
+                    if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) ForgetSlots(jobId);
+                }
             }
             // Druck vorbei, die Datei war nicht zu bekommen, es gibt nur vorläufige Mengen: nachfragen
             if (_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { Booked: false, Result: not "running" } j && Provisional(j)))
@@ -1102,6 +1118,8 @@ public sealed class PrinterManager : IAsyncDisposable
         // Lag die Lücke bei uns (Programm neu gestartet, PC schlief)? Sonst war der Drucker weg (ausgeschaltet)
         var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
         var other = OtherFile(_store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId)?.Name), st);
+        // Nach einem Programmneustart erst beim Ende gesehen: neuere Firmware nennt die Fächer auch dort noch
+        if (!other && st.Mapping.Any(x => x != null)) _mapping.TryAdd(jobId, st.Mapping);
         (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now, other);
         late = LateEnd(now, seen);
         var lateEnd = late;

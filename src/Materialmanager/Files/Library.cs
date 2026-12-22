@@ -789,7 +789,7 @@ public sealed class Library : IDisposable
     /// Verknüpfte Ordner bleiben außen vor: ihr Inhalt gehört nicht dazu.</summary>
     public static void DeleteTree(string dir)
     {
-        if (new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint)) { Directory.Delete(dir); return; }   // selbst nur eine Verknüpfung
+        if (new DirectoryInfo(dir).LinkTarget != null) { Directory.Delete(dir); return; }   // selbst nur eine Verknüpfung
         var inside = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint });
         foreach (var e in inside.Prepend(new DirectoryInfo(dir)))
             if (e.Attributes.HasFlag(FileAttributes.ReadOnly)) e.Attributes &= ~FileAttributes.ReadOnly;

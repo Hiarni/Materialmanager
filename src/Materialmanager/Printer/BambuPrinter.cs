@@ -262,7 +262,7 @@ public sealed class BambuPrinter : IAsyncDisposable
                 if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
                 else _raw[kv.Key] = part.DeepClone();
                 // Druck vorbei: ältere Firmware meldet die Zuordnung nur einmal beim Start, sie gälte sonst auch für den nächsten
-                if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE")
+                if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE" && !part.ContainsKey("mapping"))
                     ForgetMapping(_raw["print"] as JsonObject);
             }
         }
