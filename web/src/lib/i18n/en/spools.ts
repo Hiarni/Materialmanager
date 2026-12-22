@@ -287,6 +287,8 @@ export default {
   'Abgebrochen oder misslungen': 'Cancelled or failed',
   'Gedruckt bis': 'Printed up to',
   'Datei wird gelesen …': 'Reading file …',
+  'Während des Drucks wurde die Spule gewechselt. Teile die Menge auf die Spulen auf.':
+    'The spool was changed during the print. Split the amount between the spools.',
   'Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.':
     'No filament amounts are known for this print (file not sliced or not found). Enter the amount yourself.',
   'Spule hinzufügen': 'Add spool',

@@ -885,6 +885,9 @@ public sealed class AppHost : IAsyncDisposable
             var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
             var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == slot);
             Spool? spool = spoolId == null ? null : Store.Snapshot(d => d.Spools.FirstOrDefault(s => s.Id == spoolId));
+            // Ohne Senden meldet der Drucker das Fach weiter leer, und die Zuordnung wäre gleich wieder weg
+            if (spool != null && tray is { Empty: true } && !pushToAms)
+                throw new InvalidOperationException("Das Fach ist leer. Bitte die Angaben ans AMS mitsenden oder die Spule zuerst einlegen.");
             if (spool != null && pushToAms && tray != null && !tray.Rfid)
             {
                 var mat = Catalog.Find(spool.Material);
@@ -902,11 +905,12 @@ public sealed class AppHost : IAsyncDisposable
                 d.SlotLinks.RemoveAll(l => l.PrinterId == printerId && (l.Slot == slot || (spoolId != null && l.SpoolId == spoolId)));
                 if (spoolId != null)
                 {
-                    var pushed = spool != null && pushToAms && tray is { Rfid: false } && tray.Fingerprint != fp;
+                    var sent = spool != null && pushToAms && tray is { Rfid: false };
+                    var changes = sent && (tray!.Empty || tray.Fingerprint != fp);
                     d.SlotLinks.Add(new SlotLink
                     {
                         PrinterId = printerId, Slot = slot, SpoolId = spoolId, Fingerprint = fp,
-                        OldFingerprint = pushed ? tray!.Fingerprint : null, PushedAt = pushed ? Now.Iso() : null,
+                        OldFingerprint = changes ? tray!.Fingerprint : null, PushedAt = sent ? Now.Iso() : null,
                     });
                     var s = d.Spools.FirstOrDefault(x => x.Id == spoolId);
                     if (s != null) { s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }

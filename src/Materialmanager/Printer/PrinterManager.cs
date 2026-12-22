@@ -60,7 +60,7 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, (int Count, DateTime At)> _fetchTries = new();
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _usedSlots = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<(string Slot, string? SpoolId), byte>> _usedSlots = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
 
@@ -238,7 +238,9 @@ public sealed class PrinterManager : IAsyncDisposable
             var link = snapshot.Links.FirstOrDefault(l => l.Slot == t.Slot);
             if (t.Empty)
             {
-                if (link.SpoolId != null) changes.Add(d => d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && l.Slot == t.Slot));
+                // Eben zugeordnet und gesendet: der Drucker meldet noch kurz das leere Fach
+                if (link.SpoolId != null && StillSending(link.OldFingerprint, link.PushedAt, t.Fingerprint, DateTime.Now)) t.SpoolId = link.SpoolId;
+                else if (link.SpoolId != null) changes.Add(d => d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && l.Slot == t.Slot));
                 continue;
             }
             if (t.Uuid != null)
@@ -298,7 +300,9 @@ public sealed class PrinterManager : IAsyncDisposable
         // K-Werte merken, die der Drucker für zugeordnete Fächer meldet (nur echte Kalibrierungen, nicht den Standard)
         if (s.KLearn && NozzleOf(st) is { } nozzle)
         {
-            var learn = trays.Where(t => t.SpoolId != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0).ToList();
+            // Eben ins Fach gesendet: dort steht noch der K-Wert der vorigen Spule
+            var learn = trays.Where(t => t.SpoolId != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0
+                && !JustSent(snapshot.Links.FirstOrDefault(l => l.Slot == t.Slot).PushedAt, DateTime.Now)).ToList();
             if (learn.Count > 0)
             {
                 var known = _store.Read(d => learn.ToDictionary(t => t.Slot, t =>
@@ -410,7 +414,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin
                 if (st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
-                    _usedSlots.GetOrAdd(running, _ => new ConcurrentDictionary<string, byte>()).TryAdd(active, 0);
+                    _usedSlots.GetOrAdd(running, _ => new()).TryAdd((active, _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == active)?.SpoolId)), 0);
                 RearmRecording(st, running);
                 RetryJobFile(p, st, running);
                 Progress(st, running);
@@ -434,8 +438,10 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Eben ins AMS geschickt: bis der Drucker die neuen Werte meldet (höchstens 2 Minuten), zählt auch der alte Stand.</summary>
     public static bool StillSending(string? oldFingerprint, string? pushedAt, string reported, DateTime now) =>
-        oldFingerprint != null && reported == oldFingerprint
-        && DateTime.TryParse(pushedAt, out var at) && now - at < TimeSpan.FromMinutes(2);
+        oldFingerprint != null && reported == oldFingerprint && JustSent(pushedAt, now);
+
+    public static bool JustSent(string? pushedAt, DateTime now) =>
+        DateTime.TryParse(pushedAt, out var at) && now - at < TimeSpan.FromMinutes(2);
 
     /// <summary>Wo die Datei des laufenden Drucks auf dem Drucker liegen kann, die neueste zuerst. Aus Bambu Studio landet sie
     /// im Cache, aus der App oder vom Speicher im Hauptordner; ein älterer gleichnamiger Stand darf nicht gewinnen.</summary>
@@ -483,6 +489,13 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         var planned = filaments.Where(f => f.Slot != null && f.Grams > 0).Select(f => f.Slot!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return planned.Count > 0 && used.Any(s => !planned.Contains(s));
+    }
+
+    /// <summary>Steckte in einem benutzten Fach zeitweise eine andere Spule als die eingeplante (leer gelaufen und ersetzt)?</summary>
+    public static bool SwitchedSpools(IEnumerable<(string Slot, string? SpoolId)> used, IEnumerable<JobFilament> filaments)
+    {
+        var planned = filaments.Where(f => f.Slot != null && f.SpoolId != null && f.Grams > 0).ToList();
+        return used.Any(u => planned.Any(f => string.Equals(f.Slot, u.Slot, StringComparison.OrdinalIgnoreCase) && f.SpoolId != u.SpoolId));
     }
 
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
@@ -539,7 +552,7 @@ public sealed class PrinterManager : IAsyncDisposable
     /// war die angekündigte Restzeit bis dahin um, gilt der Druck als fertig.</summary>
     /// <summary>
     /// Ende nach einer Lücke: Ergebnis und ob der gedruckte Anteil unbekannt ist (dann nachfragen statt buchen).
-    /// Einen Stopp meldet der Drucker selbst (FAILED): der bleibt, wie er ist. Ein geratenes „abgebrochen“ wird zu
+    /// Einen Stopp meldet der Drucker selbst (FAILED): der bleibt, wie er ist, nur der Anteil stammt nach einer Lücke von davor. Ein geratenes „abgebrochen“ wird zu
     /// „fertig“, wenn die Lücke bei uns lag oder der Drucker inzwischen eine andere Datei hat (nach einem fertigen Druck
     /// meldet er „fertig“ bis zum nächsten). Meldet er „bereit“, war er aus (Neustart): dann ist es offen. Ebenso offen: in der
     /// Vorbereitung angelegt (0 %) und seither lange nichts gesehen, denn der Druck kann gelaufen sein.
@@ -547,11 +560,12 @@ public sealed class PrinterManager : IAsyncDisposable
     public static (string Result, bool AskShare) AfterGap(string result, string stage, int? percent, Sighting? seen, bool gapOurs, DateTime now, bool otherFile = false)
     {
         // Der Fehlschlag einer anderen Datei sagt nichts über unseren Druck: dann entscheidet die Restzeit
-        if (stage == "FAILED" && !otherFile) return (result, false);
+        var stale = result != "finished" && LateEnd(now, seen);
+        if (stage == "FAILED" && !otherFile) return (result, stale);
         var flipped = ResultAfterGap(result, seen, now);
         if (flipped != result) return gapOurs || stage != "IDLE" ? (flipped, false) : (result, true);
-        if (result == "cancelled" && percent == 0 && (seen is not { } s || now - s.At > TimeSpan.FromMinutes(10))) return (result, true);
-        return (result, false);
+        if (result == "cancelled" && percent == 0 && seen == null) return (result, true);
+        return (result, stale);
     }
 
     public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
@@ -919,6 +933,10 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool NeedsPrinterFile(PrintJob j) =>
         !j.FileFetched && !j.Booked && (!j.StartedByApp || !j.Filaments.Any(f => f.Grams > 0));
 
+    /// <summary>Beendet, aber ohne Verbrauchsliste? Vor dem ersten Prozent abgebrochen zählt nicht, da wurde nichts gedruckt.</summary>
+    public static bool UsageMissing(PrintJob j) =>
+        j.Result != "running" && !j.Booked && j.Filaments.Count == 0 && !(j.Result != "finished" && j.Percent is null or 0);
+
     /// <summary>Wieder versuchen (WLAN weg, Programm neu gestartet)? Alle 5 Minuten, höchstens 5 Versuche je Druck.</summary>
     public static bool FetchDue(int count, DateTime lastTry, DateTime now) => count < 5 && now - lastTry >= TimeSpan.FromMinutes(5);
 
@@ -945,6 +963,9 @@ public sealed class PrinterManager : IAsyncDisposable
             try { await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally { _fetching.TryRemove(jobId, out _); }
+            // Druck vorbei und die Datei war nicht zu bekommen: den Verbrauch von Hand eintragen lassen
+            if (_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j && UsageMissing(j)))
+                Notify?.Invoke("job.review", new { id = jobId });
         });
     }
 
@@ -1059,6 +1080,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (!askShare && j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
                 else unknownShare = j.Filaments.Any(f => f.Grams > 0);
             }
+            // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
+            j.SpoolSwitched = usedSlots != null && (SwitchedSlots(usedSlots.Keys.Select(u => u.Slot), j.Filaments) || SwitchedSpools(usedSlots.Keys, j.Filaments));
             if (j.FilePath != null)
             {
                 var n = d.FileNotes.FirstOrDefault(x => x.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase));
@@ -1082,9 +1105,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var hasUsage = job.Filaments.Any(f => f.Grams > 0);
         try
         {
-            // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung): wie viel von welcher, weiß nur der Nutzer
-            var switched = usedSlots != null && SwitchedSlots(usedSlots.Keys, job.Filaments);
-            if (mode == "auto" && hasUsage && !unknownShare && !switched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
+            if (mode == "auto" && hasUsage && !unknownShare && !job.SpoolSwitched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
             {
                 Book(job.Id, job.Filaments);
                 Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });

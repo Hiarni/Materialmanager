@@ -105,6 +105,8 @@ export interface PrintJob {
   thumb: string | null
   filaments: JobFilament[]
   booked: boolean
+  /** Während des Drucks lief eine andere Spule als eingeplant */
+  spoolSwitched?: boolean
   note: string
   rating?: 'good' | 'bad' | null
   photo?: boolean

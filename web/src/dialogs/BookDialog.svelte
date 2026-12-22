@@ -144,6 +144,9 @@
     <p class="muted">{t('Datei wird gelesen …')}</p>
   {/if}
 
+  {#if job?.spoolSwitched}
+    <p class="muted">{t('Während des Drucks wurde die Spule gewechselt. Teile die Menge auf die Spulen auf.')}</p>
+  {/if}
   {#if rows.length === 0 && (job || info)}
     <div class="empty small-empty">
       <p>{t('Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.')}</p>

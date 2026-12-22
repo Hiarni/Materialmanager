@@ -88,6 +88,7 @@ public static class Tr
         ["Dem Fach ist keine Spule zugeordnet."] = "No spool is assigned to this slot.",
         ["Für diese Spule und Düse ist noch kein K-Wert gespeichert."] = "No K value has been saved yet for this spool and nozzle.",
         ["Dieses Fach gibt es nicht."] = "This slot does not exist.",
+        ["Das Fach ist leer. Bitte die Angaben ans AMS mitsenden oder die Spule zuerst einlegen."] = "The slot is empty. Send the details to the AMS as well, or load the spool first.",
         ["Die Datei konnte nicht vom Drucker geladen werden."] = "The file could not be downloaded from the printer.",
         ["Unbekannter Befehl."] = "Unknown command.",
         ["GitHub lässt gerade keine Abfrage zu (zu viele Anfragen). Später noch einmal versuchen."] = "GitHub is not accepting requests right now (too many requests). Try again later.",

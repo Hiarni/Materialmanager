@@ -1293,10 +1293,10 @@ public sealed class PrinterRound18Tests
     {
         // Seit 6 Stunden nichts gesehen, 2 Stunden Rest: unser Druck war fertig, bevor der andere scheiterte
         Assert.Equal(("finished", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, new(Now.AddHours(-6), 120), true, Now, otherFile: true));
-        // 8 Stunden Rest, nach 7 Stunden schon eine andere Datei: abgebrochen
-        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FINISH", 20, new(Now.AddHours(-7), 480), true, Now, otherFile: true));
-        // Eigener Fehlschlag bleibt einer
-        Assert.Equal(("failed", false), PrinterManager.AfterGap("failed", "FAILED", 50, new(Now.AddHours(-6), 120), true, Now));
+        // 8 Stunden Rest, nach 7 Stunden schon eine andere Datei: abgebrochen, der Anteil ist von vor 7 Stunden
+        Assert.Equal(("cancelled", true), PrinterManager.AfterGap("cancelled", "FINISH", 20, new(Now.AddHours(-7), 480), true, Now, otherFile: true));
+        // Eigener Fehlschlag bleibt einer, bei welchem Stand ist offen
+        Assert.Equal(("failed", true), PrinterManager.AfterGap("failed", "FAILED", 50, new(Now.AddHours(-6), 120), true, Now));
     }
 
     [Fact]

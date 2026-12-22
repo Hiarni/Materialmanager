@@ -365,6 +365,10 @@ public sealed class PrinterGapTests
         Assert.False(PrinterManager.StillSending("PLA|FFFFFFFF", "2026-12-22T11:50:00", "PLA|FFFFFFFF", now));
         Assert.False(PrinterManager.StillSending("PLA|FFFFFFFF", "2026-12-22T11:59:30", "PETG|000000FF", now));
         Assert.False(PrinterManager.StillSending(null, null, "PLA|FFFFFFFF", now));
+        // Gleiche Angaben gesendet: der K-Wert im Fach gehört trotzdem noch zur vorigen Spule
+        Assert.True(PrinterManager.JustSent("2026-12-22T11:59:30", now));
+        Assert.False(PrinterManager.JustSent("2026-12-22T11:57:00", now));
+        Assert.False(PrinterManager.JustSent(null, now));
     }
 }
 
@@ -665,6 +669,27 @@ public sealed class TrackPlanTests
         Assert.True(PrinterManager.SwitchedSlots(["ams:0:0", "ams:0:1"], f));
         Assert.False(PrinterManager.SwitchedSlots(["ams:0:1"], [new JobFilament { Grams = 10 }]));   // ohne Zuordnung nichts zu vergleichen
     }
+
+    [Fact]
+    public void AnotherSpoolInTheSameSlotIsNoticed()
+    {
+        var f = new List<JobFilament> { new() { Slot = "ams:0:1", SpoolId = "A", Grams = 200 } };
+        Assert.False(PrinterManager.SwitchedSpools([("ams:0:1", "A")], f));
+        Assert.True(PrinterManager.SwitchedSpools([("ams:0:1", "A"), ("ams:0:1", "B")], f));
+        Assert.True(PrinterManager.SwitchedSpools([("ams:0:1", null)], f));   // herausgenommen, neue noch nicht zugeordnet
+        Assert.False(PrinterManager.SwitchedSpools([("ams:0:1", "B")], [new JobFilament { Slot = "ams:0:1", Grams = 200 }]));
+    }
+
+    [Fact]
+    public void AFinishedPrintWithoutUsageListIsOfferedForBooking()
+    {
+        Assert.True(PrinterManager.UsageMissing(new PrintJob { Result = "finished" }));
+        Assert.True(PrinterManager.UsageMissing(new PrintJob { Result = "failed", Percent = 40 }));
+        Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "cancelled", Percent = 0 }));
+        Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "running", Percent = 40 }));
+        Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "finished", Booked = true }));
+        Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "finished", Filaments = [new JobFilament { Grams = 5 }] }));
+    }
 }
 
 
@@ -788,7 +813,11 @@ public sealed class AfterGapTests
 
     [Fact]
     public void StopAtThePrinterStaysAsReported() =>
-        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, Seen(3, 120), gapOurs: true, Now));
+        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, new PrinterManager.Sighting(Now.AddMinutes(-1), 120), gapOurs: true, Now));
+
+    [Fact]
+    public void FailureAfterAGapAsksForTheShare() =>
+        Assert.Equal(("failed", true), PrinterManager.AfterGap("failed", "FAILED", 30, Seen(10, 600), gapOurs: true, Now));
 
     [Fact]
     public void CreatedInPrepareAndNotSeenSinceAsks() =>

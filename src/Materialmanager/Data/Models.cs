@@ -167,6 +167,8 @@ public sealed class PrintJob
     public List<string?>? StartSlots { get; set; }
     /// <summary>Verbrauchsliste stammt aus der Datei vom Drucker (die gedruckte): nicht noch einmal holen.</summary>
     public bool FileFetched { get; set; }
+    /// <summary>Während des Drucks lief eine andere Spule als eingeplant: Mengen beim Buchen aufteilen.</summary>
+    public bool SpoolSwitched { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
     public bool AlmostSent { get; set; }
     public bool FirstLayerSent { get; set; }

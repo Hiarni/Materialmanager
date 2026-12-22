@@ -241,8 +241,8 @@
               {/if}
               <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? t('Ausschuss') : t(resultLabel[j.result])}</span>
               <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
-              {#if !j.booked && j.result !== 'running' && jobGrams(j) > 0}
-                <button class="btn sm primary" onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
+              {#if !j.booked && j.result !== 'running' && (jobGrams(j) > 0 || !j.filaments.length)}
+                <button class={['btn sm', jobGrams(j) > 0 && 'primary']} onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
               {:else if j.booked}
                 <span class="faint small booked"><Icon name="check" size={14} /> {t('gebucht')}</span>
               {:else}
