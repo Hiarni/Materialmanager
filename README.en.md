@@ -8,7 +8,7 @@
 
 **Filament, models and Bambu Lab printers in one place. Fully local, no account.**
 
-Spool stock with shop links · files with previews · queue and archive · printers on the home network · usage, costs and maintenance
+Spools by brand and type · nozzles and hotends · print files with archive, queue and downloads · printers on the home network · usage, costs and maintenance
 
 ![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
 ![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
@@ -26,8 +26,8 @@ Spool stock with shop links · files with previews · queue and archive · print
 ## Quick start
 
 1. From [Releases](../../releases/latest) run the **setup** (`Materialmanager-Setup-…exe`, installs for your own account) or unzip the **ZIP** (portable) and start `Materialmanager.exe`.
-2. Under **Spulen** (spools) add your first spools: pick brand and filament from the list, enter the weight.
-3. Under **Dateien** (files) add the folder with your 3D models (default: `Documents\3D-Druck`).
+2. Under **Spulen** (spools) add your first spools: pick brand and filament from the list, enter the weight. The brand then shows up as its own tile.
+3. Under **Druckdateien → Archiv** (print files, archive) add the folder with your 3D models (default: `Documents\3D-Druck`).
 4. Optionally connect your printer on the home network under **Drucker** (see below).
 
 > On a SmartScreen warning: *More info* → *Run anyway*.
@@ -36,36 +36,45 @@ Spool stock with shop links · files with previews · queue and archive · print
 
 | Area | What it does |
 |---|---|
-| **Spools** | Stock as shelf or table, remaining grams and metres, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
+| **Spools** | Sorted by brand and type (Bambu Lab → PLA Basic → spools) or all at once, as shelf or table. Remaining grams and metres, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
+| **Brands** | Create your own with shop link, notes and types; a new brand also appears on its own with its first spool. Missing types from the filament list are one click away |
 | **Filament list** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from. One shop link per spool, “Reorder” opens it |
 | **Running low** | Warning limit for all or per spool, “lasts for” forecast, shopping list with shop links to copy |
 | **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
-| **Files** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes |
-| **Queue** | Plain folders on disk, order by dragging, check whether the filament suffices, then into the archive |
+| **Print files** | One section with three tabs: archive, queue and downloads |
+| **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, list with selectable columns |
+| **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive |
+| **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
 | **Printer** | Live status, temperatures, AMS slots linked to spools, pause, cancel, speed, light, camera, printer storage, start prints |
+| **Nozzles** | Installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
 | **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows |
 | **Notifications** | Cards at the bottom right for finished or failed prints, low spools, maintenance and updates, with quiet hours |
+| **Customise** | Tables with columns to show, hide, move, resize and sort; interface size, row height and card size; everything is saved and can be reset |
 | **Updates** | Checks for new versions, shows the changelog and installs signed packages only |
 
 <table>
 <tr>
-<td><img src="docs/screenshots/spools.png" alt="Spools by material"></td>
+<td><img src="docs/screenshots/spools.png" alt="Spools by brand"></td>
+<td><img src="docs/screenshots/brand.png" alt="Types of one brand"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/nozzles.png" alt="Nozzles and hotends"></td>
 <td><img src="docs/screenshots/printers.png" alt="Printer with AMS slots"></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/files.png" alt="Files with previews"></td>
+<td><img src="docs/screenshots/files.png" alt="Archive with previews"></td>
+<td><img src="docs/screenshots/queue.png" alt="Queue with drop area"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/downloads.png" alt="Downloads"></td>
 <td><img src="docs/screenshots/history.png" alt="History with rating and costs"></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/queue.png" alt="Queue"></td>
 <td><img src="docs/screenshots/settings.png" alt="Settings"></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Tray menu"></td>
-<td align="center"><img src="docs/screenshots/toast.png" width="368" alt="Notification card"></td>
+<td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Tray menu"><br><br><img src="docs/screenshots/toast.png" width="368" alt="Notification card"></td>
 </tr>
 </table>
 

@@ -8,6 +8,29 @@
 
 </div>
 
+## 0.4.0
+
+- Spulen nach Marke und Sorte: erst die Marken, dann Sorten wie PLA Basic oder PETG HF, dann die Spulen
+- Marken selbst anlegen, mit Shop-Link, Notizen und Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule
+- Düsen und Hotends verwalten: Durchmesser, Material, Fluss und Zustand neu, gebraucht, eingebaut oder ausgemustert, mit Druckstunden
+- Düsen mit einem Klick ein- und ausbauen, Hinweis wenn für eine eingebaute Düse kein Ersatz da ist; Düsen auch im Menü des Infobereichs
+- Druckdateien als ein Bereich mit den Reitern Archiv, Warteschlange und Downloads
+- Downloads: neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis
+- Warteschlange: Ordner direkt auf der Seite wählen, Ablagebereich zum Hineinziehen und Knopf „Dateien hinzufügen“
+- Tabellen anpassbar: Spalten ein- und ausblenden, verschieben, breiter ziehen und sortieren; alles wird gespeichert
+- Größe der Oberfläche (auch Strg + Plus und Strg + Minus), Zeilenhöhe und Größe der Spulenkarten einstellbar
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-1.svg" alt="1 Fehlerbehebung – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Ausgewählte Spulen- und Dateikarten werden nicht mehr zu einem schmalen Streifen zusammengedrückt |
+
+</details>
+
 ## 0.3.1
 
 - Sechs Fehlerbehebungen: Setup und Updates, ffmpeg für die Kamera, Notizen beim Löschen und bündige Seitenkanten

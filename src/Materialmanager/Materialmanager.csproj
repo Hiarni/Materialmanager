@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Materialmanager</AssemblyName>
     <RootNamespace>Materialmanager</RootNamespace>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
     <Product>Materialmanager</Product>
     <Description>Filament- und Dateiverwaltung für Bambu-Lab-Drucker, komplett lokal</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>

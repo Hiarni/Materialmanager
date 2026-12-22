@@ -8,6 +8,29 @@
 
 </div>
 
+## 0.4.0
+
+- Spools by brand and type: first the brands, then types such as PLA Basic or PETG HF, then the spools
+- Create brands yourself with shop link, notes and types; a new brand also appears on its own with its first spool
+- Manage nozzles and hotends: diameter, material, flow and state new, used, installed or retired, with print hours
+- Install and remove nozzles with one click, with a notice when an installed nozzle has no spare; nozzles also in the tray menu
+- Print files as one section with the tabs Archive, Queue and Downloads
+- Downloads: new 3MF, STL and STEP files from the download folder go to the queue or the archive with one click, optionally with a notification
+- Queue: choose its folder right on the page, drop area for dragging files in and an "Add files" button
+- Customisable tables: show, hide, move, resize and sort columns; everything is saved
+- Adjustable interface size (also Ctrl + Plus and Ctrl + Minus), row height and spool card size
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-1.svg" alt="1 bug fix – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Selected spool and file cards are no longer squashed into a thin strip |
+
+</details>
+
 ## 0.3.1
 
 - Six fixes: setup and updates, ffmpeg for the camera, notes when deleting and flush page edges
