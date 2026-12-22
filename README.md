@@ -8,7 +8,7 @@
 
 **Filament, Modelle und Bambu-Lab-Drucker an einem Ort. Komplett lokal, ohne Konto.**
 
-Spulen nach Marke und Sorte · Düsen und Hotends · Druckdateien mit Archiv, Warteschlange und Downloads · Drucker im Heimnetz · Verbrauch, Kosten und Wartung
+Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends · Druckdateien mit Archiv, Warteschlange und Downloads · Drucker im Heimnetz mit Videoaufnahme · Handy-Seite · Verbrauch, Kosten und Wartung
 
 ![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
 ![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
@@ -17,7 +17,7 @@ Spulen nach Marke und Sorte · Düsen und Hotends · Druckdateien mit Archiv, Wa
 
 [**Herunterladen**](../../releases/latest) · [**Alle Versionen**](../../releases) · [**Änderungen**](CHANGELOG.md)
 
-<sub>Windows 11 (64 Bit) · Setup oder portable EXE, keine Adminrechte · keine Cloud, kein Konto · Oberfläche Deutsch</sub>
+<sub>Windows 11 (64 Bit) · Setup oder portable EXE, keine Adminrechte · keine Cloud, kein Konto · Oberfläche Deutsch und Englisch</sub>
 
 </div>
 
@@ -39,26 +39,36 @@ Spulen nach Marke und Sorte · Düsen und Hotends · Druckdateien mit Archiv, Wa
 | **Spulen** | Nach Marke und Sorte geordnet (Bambu Lab → PLA Basic → Spulen) oder alle auf einmal, als Regal oder Tabelle. Rest in Gramm und Metern, Wiegen mit Leergewicht je Marke, Orte, Preise, Etiketten mit QR-Code, CSV-Export und -Import |
 | **Marken** | Selbst anlegen mit Shop-Link, Notizen und eigenen Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule. Fehlende Sorten aus der Filament-Liste mit einem Klick anlegen |
 | **Filament-Liste** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen. Je Spule ein Shop-Link, „Nachkaufen“ öffnet ihn |
-| **Wird knapp** | Warngrenze für alle oder je Spule, Vorhersage „reicht noch“, Einkaufsliste mit Shop-Links zum Kopieren |
+| **Wird knapp** | Warngrenze für alle oder je Spule, Prognose, wann eine Sorte leer ist, knappe Spulen mit einem Klick auf die Einkaufsliste |
+| **Einkaufsliste** | Was als Nächstes gekauft wird: Marke, Sorte, Farbe, Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material, offen, bestellt und gekauft; Gekauftes wird zur Spule im Bestand |
+| **Refill und Spule** | Jede Spule und jeder Eintrag ist entweder mit Spule oder Refill ohne Spule; Refills fallen sofort durch Farbe und Form auf. Warnung, wenn mehr Refills kommen, als leere Mehrwegspulen da sind |
+| **Leere Spulen** | Leere Spulen mit Art, Leergewicht und Lagerort zählen, Mehrwegspulen für Refills; leer gedruckte Spulen mit einem Klick aufheben |
 | **Trocknen** | Protokoll je Spule, Erinnerung nach offenen Tagen je nach Material, Feuchte im AMS |
 | **Druckdateien** | Ein Bereich mit drei Reitern: Archiv, Warteschlange und Downloads |
-| **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Liste mit wählbaren Spalten |
+| **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen, Liste mit wählbaren Spalten |
 | **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv |
 | **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis |
-| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen, Pause, Abbrechen, Tempo, Licht, Kamera, Speicher des Druckers, Druck starten |
+| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert, Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse, Fehlermeldungen (HMS) als verständlicher Text |
+| **Zeitplan** | Eine Datei zu einer Uhrzeit starten; vorher wird geprüft, ob der Drucker frei ist und nichts mehr auf der Platte liegt |
+| **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
+| **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Hinweise aufs Handy über ntfy oder Telegram |
 | **Düsen** | Eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
 | **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; ohne Drucker über „Gedruckt“ |
 | **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
-| **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows |
-| **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, knappen Spulen, Wartung und Updates, mit Ruhezeit |
-| **Anpassen** | Tabellen mit Spalten zum Ein- und Ausblenden, Verschieben, Breiterziehen und Sortieren; Größe der Oberfläche, Zeilenhöhe und Kartengröße; alles wird gespeichert und lässt sich zurücksetzen |
+| **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
+| **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, „Teil kann runter“, knappen Spulen, Wartung und Updates, mit Ruhezeit |
+| **Anpassen** | Tabellen mit Spalten zum Ein- und Ausblenden, Verschieben, Breiterziehen und Sortieren; Größe der Oberfläche, Zeilenhöhe und Kartengröße; Sprache Deutsch oder Englisch; Befehlssuche mit Strg + K; alles wird gespeichert und lässt sich zurücksetzen |
 | **Updates** | Prüft auf neue Versionen, zeigt den Changelog und installiert nur signierte Pakete |
 
 <table>
 <tr>
 <td><img src="docs/screenshots/spools.png" alt="Spulen nach Marke"></td>
 <td><img src="docs/screenshots/brand.png" alt="Sorten einer Marke"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/shopping.png" alt="Einkaufsliste mit Refills"></td>
+<td><img src="docs/screenshots/emptyspools.png" alt="Leere Spulen"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/nozzles.png" alt="Düsen und Hotends"></td>
@@ -84,15 +94,15 @@ Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in de
 
 - Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App geht dann nur im selben Netz.
 - Ob die **H3C** den Entwicklermodus wie H2D und H2C anbietet, ist noch nicht bestätigt.
-- Ohne Verbindung geht alles außer Live-Status, Kamera und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
+- Ohne Verbindung geht alles außer Live-Status, Kamera, Aufnahmen und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
 
 Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build von gyan.dev) und hält es über das Programm-Update aktuell. Wer schon ein ffmpeg installiert hat, kann es unter **Einstellungen → Programme** wählen.
 
 ## Was geht und was nicht
 
-- **Geht:** alles lokal auf dem PC, Drucker im selben Netz, Filament von jeder Marke, eigene Shop-Links.
+- **Geht:** alles lokal auf dem PC, Drucker im selben Netz, Filament von jeder Marke, eigene Shop-Links, Handy im Heimnetz (oder über Tailscale).
 - **Geht nicht:** Verbindung über die Bambu-Cloud, automatische Preise aus Shops (die Links führen zum Shop oder Preisvergleich).
-- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage). Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
+- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage), auf Wunsch zusätzlich in einen eigenen Ordner (z. B. NAS). Aufnahmen standardmäßig unter `Videos\Materialmanager Aufnahmen`. Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
 - **Updates** kommen nur, wenn die Release-Signatur passt. Ohne Internet läuft alles weiter, nur die Update-Prüfung nicht.
 
 ## Lizenz und Rechtliches

@@ -8,7 +8,7 @@
 
 **Filament, models and Bambu Lab printers in one place. Fully local, no account.**
 
-Spools by brand and type · nozzles and hotends · print files with archive, queue and downloads · printers on the home network · usage, costs and maintenance
+Spools by brand and type · shopping list with refills · nozzles and hotends · print files with archive, queue and downloads · printers on the home network with video recording · phone page · usage, costs and maintenance
 
 ![Version](https://img.shields.io/github/v/release/Hiarni/Materialmanager?label=Version&color=F2A33A)
 ![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
@@ -17,7 +17,7 @@ Spools by brand and type · nozzles and hotends · print files with archive, que
 
 [**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changes**](CHANGELOG.en.md)
 
-<sub>Windows 11 (64-bit) · setup or portable EXE, no admin rights · no cloud, no account · interface in German</sub>
+<sub>Windows 11 (64-bit) · setup or portable EXE, no admin rights · no cloud, no account · interface in English and German</sub>
 
 </div>
 
@@ -39,26 +39,36 @@ Spools by brand and type · nozzles and hotends · print files with archive, que
 | **Spools** | Sorted by brand and type (Bambu Lab → PLA Basic → spools) or all at once, as shelf or table. Remaining grams and metres, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
 | **Brands** | Create your own with shop link, notes and types; a new brand also appears on its own with its first spool. Missing types from the filament list are one click away |
 | **Filament list** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from. One shop link per spool, “Reorder” opens it |
-| **Running low** | Warning limit for all or per spool, “lasts for” forecast, shopping list with shop links to copy |
+| **Running low** | Warning limit for all or per spool, forecast of when a sort runs out, low spools onto the shopping list with one click |
+| **Shopping list** | What to buy next: brand, type, colour, quantity, price, shop link and priority, grouped by shop, brand or material, open, ordered and bought; bought items become spools in stock |
+| **Refill or spool** | Every spool and entry is either on a spool or a refill without one; refills stand out at once by colour and shape. Warning when more refills are coming than empty reusable spools are at hand |
+| **Empty spools** | Count empty spools with kind, empty weight and location, reusable spools for refills; keep spools printed empty with one click |
 | **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
 | **Print files** | One section with three tabs: archive, queue and downloads |
-| **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, list with selectable columns |
+| **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, projects and tags, cost per file, duplicate files detected by content, list with selectable columns |
 | **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive |
 | **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
-| **Printer** | Live status, temperatures, AMS slots linked to spools, pause, cancel, speed, light, camera, printer storage, start prints |
+| **Printer** | Live status, temperatures, AMS slots linked to spools and K-value, pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check, printer errors (HMS) as plain text |
+| **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
+| **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
+| **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
 | **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
-| **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows |
-| **Notifications** | Cards at the bottom right for finished or failed prints, low spools, maintenance and updates, with quiet hours |
-| **Customise** | Tables with columns to show, hide, move, resize and sort; interface size, row height and card size; everything is saved and can be reset |
+| **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
+| **Notifications** | Cards at the bottom right for finished or failed prints, “part can come off”, low spools, maintenance and updates, with quiet hours |
+| **Customise** | Tables with columns to show, hide, move, resize and sort; interface size, row height and card size; language English or German; command search with Ctrl + K; everything is saved and can be reset |
 | **Updates** | Checks for new versions, shows the changelog and installs signed packages only |
 
 <table>
 <tr>
 <td><img src="docs/screenshots/spools.png" alt="Spools by brand"></td>
 <td><img src="docs/screenshots/brand.png" alt="Types of one brand"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/shopping.png" alt="Shopping list with refills"></td>
+<td><img src="docs/screenshots/emptyspools.png" alt="Empty spools"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/nozzles.png" alt="Nozzles and hotends"></td>
@@ -80,19 +90,19 @@ Spools by brand and type · nozzles and hotends · print files with archive, que
 
 ## Connecting a printer
 
-Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code under **Drucker** in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
+Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code under **Printers** in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
 
 - In developer mode the printer is not connected to the Bambu cloud. The phone app then only works on the same network.
 - Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
-- Without a connection everything works except live status, camera and printing directly. Usage is then booked via “Printed” in the queue.
+- Without a connection everything works except live status, camera, recordings and printing directly. Usage is then booked via “Printed” in the queue.
 
-For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Einstellungen → Programme**.
+For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Settings → Programs**.
 
 ## What works and what doesn't
 
-- **Works:** everything locally on the PC, printers on the same network, filament from any brand, your own shop links.
+- **Works:** everything locally on the PC, printers on the same network, filament from any brand, your own shop links, phone in the home network (or via Tailscale).
 - **Doesn't:** connecting through the Bambu cloud, automatic prices from shops (the links lead to the shop or a price comparison).
-- **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, daily backup in `Sicherungen` (14 days). Previews, WebView2 data and log in `%LOCALAPPDATA%\Materialmanager`.
+- **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, daily backup in `Sicherungen` (14 days), optionally also to a folder of your choice (e.g. a NAS). Recordings by default under `Videos\Materialmanager Aufnahmen`. Previews, WebView2 data and log in `%LOCALAPPDATA%\Materialmanager`.
 - **Updates** are only installed when the release signature matches. Without internet everything keeps working except the update check.
 
 ## License and legal

@@ -8,6 +8,244 @@
 
 </div>
 
+## 1.0.0
+
+- Videoaufnahme während des Drucks in voller Kameraqualität, mit Grenze nach Tagen und Größe; dazu Fotos nach der ersten Schicht und am Druckende und der Zeitraffer vom Drucker
+- Fehlermeldungen des Druckers (HMS) als verständlicher Text auf Deutsch und Englisch
+- Handy-Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale erreichbar
+- Hinweise aufs Handy über ntfy oder Telegram: Druck fertig oder fast fertig, Fehler, Spule knapp
+- Geplante Drucke: eine Datei zu einer Uhrzeit starten, mit Prüfung, ob die Platte frei ist
+- Einkaufsliste mit Shop, Preis, Menge und Wichtigkeit; Refill oder Spule auf einen Blick, leere Mehrwegspulen werden mitgezählt
+- K-Wert je Spule, Prognose, wann eine Sorte leer ist, und Kosten je Datei und Druck
+- Düse gegen die Datei prüfen, bevor ein Druck startet; einzelne Objekte während des Drucks überspringen
+- Projekte und Schlagwörter für Druckdateien, doppelte Dateien am Inhalt erkennen, Sicherung zusätzlich in einen eigenen Ordner
+- Befehlssuche mit Strg + K, Fortschritt in der Taskleiste und Hinweis „Teil kann runter“, sobald das Bett abgekühlt ist
+- Oberfläche auch auf Englisch, Abschnitt „Über“ mit Link zu GitHub
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-214.svg" alt="214 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Eine leere Spule, die aus dem Archiv zurückgeholt wird, gilt wieder als leer |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Speichern im Spulen-Editor behält, was das Programm inzwischen geändert hat (Ort, Zustand, K-Wert) |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | PLA-CF gilt nicht mehr als PLA, PETG nicht als PET, PCTG nicht als PC |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Doppelklick beim Trocknen oder Wiegen trägt nur einmal ein |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | PET-GF gilt nicht mehr als PETG, die automatische Fachwahl unterscheidet Fasermaterial |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | PPA-CF und PPS-CF bekommen im AMS ihre eigenen Temperaturen statt der von PP; Richtwerte für weitere Fasermaterialien |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Duplizierte Spulen übernehmen den Ort „AMS“ nicht |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Neue Spule aus einem AMS-Fach: Netto und Rest passen zusammen |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Bambu-Studio-Profil für PA6-CF, PPA-CF, PCTG erbt das passende Grundprofil statt PLA |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Die AMS-Restmenge zieht den Verbrauch nicht mehr doppelt ab: sie gilt nur noch bei „Nicht buchen“ und ist standardmäßig aus |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Auswahl aus der Filament-Liste beim Bearbeiten setzt die Restmenge nicht mehr auf voll |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Wiegen mit Tara 0 speichert, was angezeigt wird |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Spulen-Editor meldet geleerte Zahlenfelder, statt mit einem JSON-Fehler zu scheitern |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Kommazahlen in Temperatur-, Wartungs- und Dauerfeldern führen nicht mehr zu einem Fehler |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | „Wird knapp“-Meldung und Spulenliste nutzen dieselbe Grenze |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Spulen mit Nachkommastelle in Restmenge oder Leergewicht lassen sich wieder speichern |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Leergewichte je Marke gelten unabhängig von Groß- und Kleinschreibung |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | K-Wert und Warnschwelle nehmen jeden Wert an |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Esc und Rücktaste springen nicht hinter offenem Fenster oder Menü zurück |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Doppelklick auf Duplizieren legt nur eine Kopie an |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | CSV-Export und -Import behalten, ob eine Spule ein Refill ist |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Nachkauf übernimmt Temperaturen nur vom selben Filament und nie den Lagerort „AMS“ |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Gleiches Filament neu eingetragen: Notiz, Wichtigkeit, Shop und Artikelnummer bleiben erhalten |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Leere Spule aufheben zählt nur einmal, löst die AMS-Zuordnung und kehrt zur richtigen Mehrwegspule zurück |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Ein Refill verfälscht nicht mehr das gelernte Spulengewicht seiner Marke |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Leere Zahlenfelder, Doppelklicks und schnelle Mengen-Klicks führen nicht mehr zu Fehlern oder doppelten Einträgen |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Namen leerer Spulen erscheinen in der eingestellten Sprache, „1 leere Mehrwegspule“ in der Einzahl |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Nach dem Ändern eines Druckers entstehen keine doppelten Drucke und Buchungen mehr |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Im Druckdialog springt die eigene Fachwahl nicht mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Wird ein Drucker während des Drucks entfernt, bleibt der Druck nicht ewig „läuft“ |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Die Materialprüfung rechnet ab, was andere Farben schon von derselben Spule brauchen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Nach einer Verbindungslücke kein Geisterdruck mehr, und ein neu gestarteter gleicher Druck zählt extra |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Druckdauer zählt die Zeit ohne Verbindung nicht mehr mit (Wartung, Düsenstunden) |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Start aus der App nur bei freiem Drucker, ein gescheiterter Start bleibt nicht vorgemerkt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Eben ins AMS geschickte Spule bleibt zugeordnet |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Nach dem PC-Ruhezustand stimmt die Druckdauer, ein in der Lücke fertig gewordener Druck gilt als fertig |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Fortschritt beim Hochladen auf den Drucker springt nicht mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein Druck, den das Programm erst mittendrin sieht, beginnt zur richtigen Zeit (Dauer und Wartungsstunden stimmen) |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein Druck, der bei ausgeschaltetem PC fertig wurde, gilt als fertig, mit richtigem Ende und voller Buchung |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein Stopp am Drucker zählt als abgebrochen, nicht als Fehldruck |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein ausgeschalteter Drucker macht aus einem Abbruch kein „fertig“ mehr, das Programm fragt nach |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein erst pausiert gesehener Druck bekommt einen geschätzten Beginn |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Die Fachzuordnung eines Starts aus dem Programm geht bei Teilmeldungen nicht mehr verloren |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | „Teil kann runter“ entfällt beim nächsten Druck, spät erkannte Druckenden zählen für „zur Startzeit belegt“ |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Seriennummer in Kleinbuchstaben verbindet jetzt auch |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | „Anzeigen“ nach einem Kamerafoto öffnet den Fotoordner |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Doppelklick auf „In die Warteschlange laden“ lädt nur einmal |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Geplanter Druck wartet bei einem Netzfehler beim Hochladen auf den nächsten Versuch |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Geplanter Druck gilt erst als gestartet, wenn der Drucker ihn meldet, und nennt den echten Grund, wenn er nicht startet |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Geplanter Druck zeigt „an den Drucker geschickt“ und wird auch nach Neustart oder Schlaf richtig als gestartet erkannt |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Abgelehnte Uploads (Drucker voll, keine Karte) melden sich sofort |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ein geplanter Druck startet nicht, wenn seit dem Planen ein Druck fertig geworden ist und das Teil noch auf der Platte liegen kann |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ist der Drucker beim Start nicht verbunden, versucht es der Plan später erneut; ohne Bestätigung bleibt er „geschickt“ |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ein abgebrochener Plan wird nicht mehr gestartet, auch wenn gerade ein anderer Plan hochlädt |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | „Nicht gestartet“ wird erst entschieden, wenn der Drucker wieder meldet; ein später Start übernimmt Platte und Fächer des Plans |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Wartezeiten und Druckdauer stimmen auch über die Zeitumstellung |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Wartende Pläne bieten „Platte ist frei“, wenn seit dem Planen ein Druck fertig wurde |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Drucke, die liefen, während die App nicht zusah, stehen im Verlauf und halten geplante Drucke auf |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | „Platte ist frei“ bleibt bis 30 Minuten nach der Startzeit wählbar |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Bricht die Verbindung nach dem Senden ab, wartet der Plan auf die Bestätigung |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Nach dem Aufwachen startet kein Plan, bevor die Drucker gemeldet haben |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Bestätigung am Drucker-Bildschirm erst nach langer Zeit bestätigt den Plan trotzdem |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ein geplanter Druck wartet direkt nach dem Programmstart, bis ein ohne die App gedrucktes Teil erkannt ist, statt darauf zu drucken |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Wartet ein geplanter Start auf die Bestätigung am Drucker, startet kein anderer Plan auf demselben Drucker |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ein geplanter Druck, der hinter einem anderen wartenden Start nicht anlief, nennt diesen Grund |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Die Größengrenze löscht keine früheren Teile des gerade fertigen Drucks mehr |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Bei nicht erreichbarem Aufnahmeordner bleibt der Eintrag stehen, die Datei wird später aufgeräumt |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Einträge alter oder gelöschter Aufnahmeordner verschwinden wieder |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Aufräumen und Löschen entfernen nur eigene Aufnahmen, nie einen fremden Pfad aus einer Sicherung |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Laufende Aufnahmen enden mit einer Meldung, bevor weniger als 5 GB frei sind |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Kurze Kamera-Aussetzer verbrauchen keine Aufnahme-Teile mehr, die Aufnahme setzt später wieder ein |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Eine von Hand beendete Aufnahme startet nach einem Programmneustart nicht wieder |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Liefert die Kamera dauerhaft kein Bild, endet die Aufnahme nach 5 Versuchen mit dem Grund |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Kamera schnell ein- und ausschalten lässt keinen unsichtbaren Strom mehr weiterlaufen |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Die Kamera von P1 und A1 friert bei einem WLAN-Aussetzer nicht mehr still ein |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Beenden startet die Live-Kamera nicht mehr neu |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Kamerabild (H2/H3C/X1) friert nach dem Ruhezustand nicht mehr ein |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | ffmpeg wird automatisch nur aus geschützten Ordnern genommen (keine fremde Datei aus C:\ffmpeg oder dem Suchpfad) |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Die Liveansicht endet, wenn das Fenster in den Infobereich geht |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Dateilisten brechen nicht mehr ab, wenn eine archivierte Datei außerhalb gelöscht und neu gedruckt wurde |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Einen Ordner in sich selbst zu kopieren läuft nicht mehr endlos |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Eine 3MF mit ungültigen Zahlen („nan“) bricht die Listen und das Speichern nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Die eingerichteten Ordner für Warteschlange, Archiv und Downloads lassen sich nicht mehr versehentlich umbenennen, verschieben oder löschen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bibliothek auf einem NAS bremst den Start nicht mehr, die Ordnerüberwachung startet nach einem Aussetzer neu |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Archivieren legt keine neue Kopie des Vorschaubilds mehr an |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Eine Datei, die einmal nicht lesbar war (z. B. noch beim Kopieren), bleibt nicht mehr „nicht geslict“ |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bei Dateien mit mehreren Platten zeigen Übersicht und Dateien Zeit und Gewicht der gedruckten Platte |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Gitternetz und Farbwechsel in der 3D-Ansicht wirken wieder |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Löschen auf einem NAS fragt nach, denn dort gibt es keinen Papierkorb |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ordner lassen sich zwischen Laufwerken verschieben |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein kurzer Lesefehler (Datei noch offen) bleibt nicht dauerhaft „nicht geslict“ |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Notiz im Datei-Fenster geht beim Archivieren, Einreihen oder Umbenennen nicht verloren |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Verschieben-Auswahl zeigt immer den gewählten Ordner |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Weniger Last auf dem NAS: Dateiindex und Downloads prüfen nur noch, was sich geändert hat |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein Druck aus Bambu Studio wird der Datei in der Warteschlange zugeordnet, nicht einer alten Kopie im Archiv |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ist das NAS aus, bleibt die Reihenfolge der Warteschlange erhalten |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | G-Code von Bambu zeigt die Gesamtdruckzeit |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Neuer Download-Ordner zeigt sofort die richtigen Dateien |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Die Ablegefläche verschwindet nach dem Ablegen von Dateien |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Alte Vorschaubilder werden aufgeräumt, Fotos als kleine Vorschau gespeichert |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Die Suche findet auch die neuesten Dateien, wenn es viele Treffer gibt |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Warteschlange und Archiv in der Bibliothek werden nur einmal durchsucht (schneller auf dem NAS) |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Kopieren, Verschieben und Marke speichern lassen sich nicht doppelt auslösen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Downloads zeigen Zeit und Gewicht der ersten Platte wie überall sonst |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Nach dem Druck wird nicht archiviert, solange ein geplanter Druck dieselbe Datei braucht |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ausgeschaltetes NAS bremst Beenden, Projekte und Schlagwörter nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Die Suche findet nicht mehr jede Datei, wenn das Wort im Bibliotheksordner steht |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | G-Code mit JPG- oder PNG-Vorschau bekommt ein Vorschaubild |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Beim Wechsel der Datei landen Notiz und Stern nicht mehr auf der falschen Datei |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein kurzer Lesefehler auf dem NAS meldet nicht mehr „nicht geslict“ |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Liegt das Archiv im Warteschlangenordner, erscheinen gedruckte Dateien nicht mehr in der Warteschlange |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ordner mit vielen Unterordnern öffnen sich auf dem NAS deutlich schneller |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bei aktivem Typfilter verschwinden gelöschte und verschobene Dateien gleich aus der Liste |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein später Ladefehler der vorigen Datei verdeckt die Details der neuen nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bibliothek direkt auf einem Laufwerk (Z:\) benennt beim Verschieben nichts mehr um |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Warteschlange und Downloads zeigen „gerade nicht lesbar“ statt „nicht geslict“ |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Verschieben über Laufwerke meldet, wenn das Original stehen blieb |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ordnerauswahl friert bei ausgeschaltetem NAS nicht mehr ein |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Löschen auf USB-Stick oder SD-Karte warnt, dass es dort keinen Papierkorb gibt |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Eine präparierte 3MF hängt die 3D-Vorschau nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bleibt beim Verschieben das Original liegen, bleibt alles wie vorher; automatisches Archivieren meldet Fehlschläge |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Umbenennen einer Datei im Download-Ordner meldet keinen neuen Download |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Dateidetails und Druckdialog zeigen „nicht lesbar“, wenn das NAS schläft |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Entf in einer Auswahlliste löscht keine Dateien mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Präparierte 3MF-Dateien hängen die 3D-Vorschau nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Schreibgeschützte Dateien lassen sich über Laufwerke verschieben, ohne liegengebliebene Kopien |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Fällt ein NAS aus, wird die Überwachung alle 5 Minuten neu versucht |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Löschen fragt nach, bevor etwas endgültig gelöscht wird, weil es nicht in den Papierkorb passt |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Verschieben über Laufwerke verliert die Datei nicht mehr, wenn das NAS beim Löschen einen Fehler meldet |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein eigener Download-Ordner auf NAS oder USB, der beim Start fehlt, wird nach 5 Minuten neu versucht |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Verschieben über Laufwerke meldet, wenn das Original auf einem nicht erreichbaren NAS liegt, statt „verschoben“ |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ablegen in der Such- oder Projektansicht verschiebt nichts mehr in den verdeckten Ordner |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Aus dem Explorer abgelegte Dateien werden immer kopiert, das Original bleibt |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Tastenkürzel greifen nicht bei offener Spulen-Schublade, Suche im Projekt zeigt die Trefferzahl |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Einstellungen speichern setzt die Reihenfolge der Warteschlange nicht mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Geplante Drucke sind auch bei leerer Warteschlange zu sehen |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | In die Warteschlange kommen nur Modelldateien, keine Ordner oder ZIPs |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Ein Ordner auf der Warteschlange legt alle Modelle darin hinein |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Liegt der Downloads-Ordner in der Bibliothek, werden neue Dateien trotzdem gemeldet |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Seltener Absturz beim Erkennen neuer Downloads behoben |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Doppelklick auf „Warteschlange“ legt eine Datei nur einmal ab |
+| <picture><img src="https://img.shields.io/badge/D%C3%BCsen-F97316?style=flat-square" alt="Düsen"></picture> | Messing, Kupfer und englisch eingetragene Düsen werden bei CF/GF gewarnt |
+| <picture><img src="https://img.shields.io/badge/D%C3%BCsen-F97316?style=flat-square" alt="Düsen"></picture> | Durchmesserfilter bleibt nach dem Löschen nicht mehr hängen |
+| <picture><img src="https://img.shields.io/badge/D%C3%BCsen-F97316?style=flat-square" alt="Düsen"></picture> | Neue Düse: leeres Stundenfeld gibt keine Fehlermeldung mehr, „Neu“ speichert keine Stunden |
+| <picture><img src="https://img.shields.io/badge/Wartung-F97316?style=flat-square" alt="Wartung"></picture> | Pflegeaufgaben und Düsenstunden zählen auch nach 3000 Drucken weiter |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Wird eine Spule während des Drucks gelöscht, läuft das Druckende trotzdem vollständig ab und der Verbrauch wird zum Nachbuchen angeboten |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Abgebrochene Drucke buchen den richtigen Anteil, auch nach einem Neustart des Programms |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Drucke aus Bambu Studio nehmen nicht mehr eine gleichnamige lokale Datei, der Verbrauch stimmt |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Eine ungeslicte gleichnamige Datei auf dem Drucker löscht den Verbrauch nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Buchungsfenster nach einem Fehldruck zeigt nur den gedruckten Anteil |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Schlägt nach „Gedruckt“ nur das Archivieren fehl, wird nicht doppelt gebucht |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Wechselt das AMS mitten im Druck auf eine Ersatzspule, fragt das Programm nach, statt alles auf die erste zu buchen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Das Buchungsfenster zählt nur Filamente mit Spule; ohne Spule erfasste Drucke warten nicht auf eine Buchung |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Druck, der beim Aufheizen zuletzt gesehen wurde: nachfragen statt 0 g buchen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Wird die letzte Buchung eines Drucks zurückgenommen, lässt sich der Druck neu buchen |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Von Hand erfasste Drucke und neue Spulen bekommen die lokale Zeit, nicht UTC |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | „Fehlgeschlagen“, Erfolgsquote und Ausschuss folgen überall derselben Regel |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Der Verlauf bleibt auch mit tausenden Drucken flüssig |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | CSV-Export öffnet in deutschem Excel mit richtigen Zahlen |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Der Buchungsdialog bucht mindestens eine Kopie und höchstens 100 % |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | „Nicht gebucht“ zählt im gewählten Zeitraum |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Buchen und Drucken zeigen einen Lesefehler statt endlos „Datei wird gelesen …“ |
+| <picture><img src="https://img.shields.io/badge/Statistik-10B981?style=flat-square" alt="Statistik"></picture> | Verbrauch zählt überall gleich, Korrekturen durch Wiegen und RFID zählen nicht als Verbrauch |
+| <picture><img src="https://img.shields.io/badge/Statistik-10B981?style=flat-square" alt="Statistik"></picture> | Statistik und Düsenstunden rechnen mit allen Drucken, nicht nur den neuesten |
+| <picture><img src="https://img.shields.io/badge/Handy--Seite-14B8A6?style=flat-square" alt="Handy-Seite"></picture> | Eine neue PIN meldet wartende Anmeldungen mit der alten PIN sicher ab und hebt die Anmeldesperre auf |
+| <picture><img src="https://img.shields.io/badge/Handy--Seite-14B8A6?style=flat-square" alt="Handy-Seite"></picture> | Kamerabilder auf dem Handy belasten den PC nicht mehr mehrfach, „Erreichbar unter“ zeigt nur Heimnetz-Adressen |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | „Leer lassen“ in Eingabedialogen möglich, z. B. Ort oder Projekt entfernen |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Notiz im Datei-Fenster, Druckerspeicher und Einstellungen: ältere Antworten überschreiben keine neueren |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Verlaufstexte der Spulen erscheinen auf Englisch übersetzt |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Escape im Kontextmenü schließt das Seitenfeld nicht mit |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | „Liste“ kopiert auch Sorten aus der Prognose |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Ordner, Slicer und ffmpeg werden nur aus dem eigenen Auswahldialog übernommen; Öffnen nur für Modelle, Bilder und Ordner |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Öffnen startet nie ein Programm, auch nicht bei Pfaden ohne Endung, fremde Pfade werden nicht angefasst |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | „Im Explorer zeigen“ nimmt nur vorhandene Dateien an und lässt sich nicht mehr zum Starten von Programmen missbrauchen |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Die Öffnen-Sperre prüft auch Dateien hinter 8.3-Kurznamen |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Der Ordnerdialog erkennt jede Schreibweise von Netzwerkpfaden |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Die Oberfläche kann keine Dateien über den Browser herunterladen |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | „Im Explorer zeigen“ meldet sich bei keinem fremden Server mehr an |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Speichern aus der Oberfläche schreibt nur CSV- und JSON-Dateien |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | ffmpeg aus Ordnern, in die jedes Konto schreiben kann, nur nach eigener Auswahl |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Import nimmt nur echte Sicherungen an, eine fremde JSON-Datei löscht nichts mehr |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Ist die Datendatei beim Start kurz gesperrt, überschreibt das Programm sie nicht mehr mit leerem Bestand |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Kaputte Datendatei: der Stand vor der letzten Änderung wird geladen |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Speichern übersteht einen Stromausfall (erst ganz auf die Platte, dann umbenennen) |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Sicherungen mit fehlenden Listen lassen das Programm nicht mehr bei jedem Start abstürzen |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Sicherung einspielen liest die gewählte Datei selbst und behält Slicer und ffmpeg dieses PCs |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Scheitert beim Beenden das Speichern, wird der neuere Stand beim nächsten Start übernommen |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Wiederhergestellte Datendatei wird gleich gespeichert und gesichert |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | „Jetzt sichern“ überschreibt die Sicherung des Tages nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Eine unlesbare Datendatei wird nicht mehr als Sicherung abgelegt |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Eine Sicherung einspielen behält die Aufnahmeliste dieses PCs |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Eigenes ffmpeg wählen speichert wieder den ganzen Pfad |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Lässt sich der Autostart nicht ändern, werden die übrigen Einstellungen trotzdem übernommen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Schnell umgestellte Einstellungen springen nicht mehr zurück |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Speichern der Einstellungen verwirft keine neu angelegten Lagerorte mehr |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Ein geleertes Zahlenfeld speichert nicht mehr 0 |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Sicherung einspielen behält den Autostart dieses PCs und wendet Sprache, Infobereich, Zoom und Farben sofort an |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Abgelehntes Speichern holt den gespeicherten Stand zurück, statt alles Weitere zu blockieren |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | Sicherung speichern und CSV lesen/speichern halten das Fenster nicht mehr an |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Das Programm hält das Herunterfahren von Windows nicht mehr auf, ein fertiges Update wird dabei eingesetzt |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Autostart erkennt das Abschalten im Task-Manager, eine gesperrte Registry verhindert den Start nicht |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Ein maximiertes Fenster bleibt maximiert, auch beim Beenden aus dem Infobereich; ein abgesteckter Monitor wird erkannt |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Stürzt die Oberfläche ab, lädt sie sich neu statt leer zu bleiben |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Rückfragen wie „Löschen?“ reagieren auf Esc und Enter richtig |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Dauern wie „1 Std 60 Min“ erscheinen als „2 Std“ |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Startet die Oberfläche nicht, gibt es eine Meldung statt eines unsichtbaren Programms |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Wird das Herunterfahren abgebrochen, bleibt das Programm im Infobereich erreichbar |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Beim Beenden werden Aufnahmen und Drucker zuerst sauber beendet |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Die Meldung „Spule wird knapp“ kommt nur einmal |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Explorer und Systembibliotheken werden nur aus dem Windows-Ordner geladen |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Englische Oberfläche zeigt Changelog und Neuigkeiten auf Englisch |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Scheitert der Austausch beim Update, startet die bisherige Fassung wieder |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Hängender Download bricht nach 60 Sekunden mit Hinweis ab (Update, ffmpeg) |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | ffmpeg installieren friert das Fenster nicht mehr ein |
+
+</details>
+
 ## 0.4.1
 
 - Drei Fehlerbehebungen: Marken umbenennen und Downloads aus Firefox
