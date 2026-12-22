@@ -5,7 +5,7 @@
   import type { ChangelogEntry, FfmpegStatus, Settings, Spool } from '../lib/types'
   import { isoDate, parseCsv, uid } from '../lib/util'
   import { BRAND_NAMES } from '../lib/filaments'
-  import { t, tn, locale, numLocale } from '../lib/i18n.svelte'
+  import { setLang, t, tn, locale, numLocale } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
 
   const s = $derived(app.data.settings)
@@ -222,8 +222,20 @@
     if (!f) return
     const ok = await app.confirm(t('Sicherung einspielen?'), t('Alle Spulen, Drucke und Einstellungen werden durch den Inhalt der Datei ersetzt. Der jetzige Stand wird vorher im Sicherungsordner abgelegt.'), t('Einspielen'), true)
     if (!ok) return
-    await app.run('data.importJson', { path: f.path }, t('Sicherung eingespielt'))
+    const lang = s.language
+    try {
+      await call('data.importJson', { path: f.path })
+    } catch (e) {
+      return app.error(e)
+    }
     await app.reload()
+    // Andere Sprache in der Sicherung: wie beim Umschalten einmal neu laden
+    if (app.data.settings.language !== lang) {
+      setLang(app.data.settings.language)
+      location.reload()
+      return
+    }
+    app.toast(t('Sicherung eingespielt'), 'ok')
     await app.loadRoots()
   }
 

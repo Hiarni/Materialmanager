@@ -20,6 +20,18 @@ public sealed class NoticeOnce
         }
     }
 
+    /// <summary>Stand vom letzten Programmlauf übernehmen (siehe <see cref="Done"/>).</summary>
+    public void Restore(IEnumerable<string> shown, IEnumerable<string> pushed)
+    {
+        lock (_shown) { _shown.UnionWith(shown); _pushed.UnionWith(pushed); }
+    }
+
+    /// <summary>Was schon gemeldet ist, zum Speichern.</summary>
+    public (List<string> Shown, List<string> Pushed) Done()
+    {
+        lock (_shown) return (_shown.Order().ToList(), _pushed.Order().ToList());
+    }
+
     /// <summary>Was davon noch nicht gemeldet ist.</summary>
     public (List<string> Show, List<string> Push) Held(IEnumerable<string> current)
     {

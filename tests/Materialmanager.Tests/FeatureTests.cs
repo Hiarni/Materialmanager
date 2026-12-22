@@ -1605,6 +1605,14 @@ public sealed class FollowUpRound18Tests
         Assert.Single(Show("available"));
         Assert.Equal(["1.0.1ready"], Show("ready"));
         Assert.Empty(Show("available"));
+
+        // Nach einem Neustart auch nicht, erst bei der nächsten Version
+        var next = new Materialmanager.Util.NoticeOnce();
+        next.Restore(once.Done().Shown, once.Done().Pushed);
+        var again = next.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.1", "available"), false, false);
+        Assert.Empty(again.Show);
+        Assert.Empty(again.Push);
+        Assert.Single(next.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.2", "available"), false, false).Push);
     }
 
     [Fact]

@@ -46,6 +46,7 @@ public sealed class AppHost : IAsyncDisposable
         Printers = new PrinterManager(Store, Library);
         Web = new WebRemote(Store, Printers);
         Updater = new Updater(Store);
+        _updateOnce.Restore(Store.Read(d => d.UpdateShown.ToList()), Store.Read(d => d.UpdatePushed.ToList()));
         Updater.Changed += OnUpdateChanged;
         // Spulen, die beim Start schon knapp sind, nicht gleich melden
         _lowOnce.Seed(LowSpools(), Store.Read(d => d.LowHeld.ToList()), Store.Read(d => d.LowHeldPush.ToList()));
@@ -214,6 +215,9 @@ public sealed class AppHost : IAsyncDisposable
             if (ver == null) return;
             var (quiet, pushQuiet) = QuietNow();
             var (show, push) = _updateOnce.Take(UpdateKeys(ver, state), quiet, pushQuiet);
+            var done = _updateOnce.Done();
+            if (Store.Read(d => !d.UpdateShown.SequenceEqual(done.Shown) || !d.UpdatePushed.SequenceEqual(done.Pushed)))
+                Store.WriteQuiet(d => (d.UpdateShown, d.UpdatePushed) = done);
             if (show.Count > 0 && Store.Read(d => d.Settings.NotifyUpdate))
                 NotifyUser(state == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
                     state == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
@@ -875,6 +879,7 @@ public sealed class AppHost : IAsyncDisposable
             var id = S(p, "id");
             Store.Write(d => { d.Printers.RemoveAll(x => x.Id == id); d.SlotLinks.RemoveAll(l => l.PrinterId == id); d.Maintenance.RemoveAll(m => m.PrinterId == id); });
             Printers.ApplyConfigs();
+            UpdateTray();   // ohne Drucker kommt keine Meldung mehr, die es auffrischt
             return null;
         });
         On("printers.test", async p =>
@@ -1258,6 +1263,7 @@ public sealed class AppHost : IAsyncDisposable
             Library.EnsureFolders();
             Library.RestartWatchers();
             Printers.ApplyConfigs();
+            UpdateTray();
             // Andere PIN in der Sicherung meldet Handys ab; Sprache, Infobereich und Farben der Sicherung gleich anwenden
             ApplySettings(data.Settings, zoomBefore);
             return null;

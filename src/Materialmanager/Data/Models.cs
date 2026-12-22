@@ -538,6 +538,9 @@ public sealed class AppData
     /// <summary>Knappe Spulen, deren Hinweis (Windows, Handy) noch auf das Ende der Ruhezeit wartet: gilt auch nach einem Neustart.</summary>
     public List<string> LowHeld { get; set; } = [];
     public List<string> LowHeldPush { get; set; } = [];
+    /// <summary>Schon gemeldetes Programm-Update (Windows, Handy): kommt nicht bei jedem Start erneut.</summary>
+    public List<string> UpdateShown { get; set; } = [];
+    public List<string> UpdatePushed { get; set; } = [];
     public List<ShoppingItem> Shopping { get; set; } = [];
     public List<EmptySpool> EmptySpools { get; set; } = [];
 }
