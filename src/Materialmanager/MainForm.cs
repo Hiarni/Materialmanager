@@ -268,11 +268,12 @@ public sealed class MainForm : Form
         _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
         // Windows fährt herunter oder meldet ab: nicht aufhalten (sonst „verhindert das Herunterfahren“),
         // sofort speichern und ein fertiges Update noch einsetzen
+        // Das Herunterfahren lässt sich noch abbrechen („Word verhindert das Herunterfahren“ → Abbrechen): dann läuft das
+        // Programm weiter. Deshalb hier nichts abbauen (Symbol im Infobereich, Aufräumen beim nächsten Schließen);
+        // endet die Sitzung wirklich, räumt Windows das Symbol selbst weg.
         if (e.CloseReason == CloseReason.WindowsShutDown)
         {
-            _closingDone = true;
             try { _host.Store.Flush(); } catch (Exception ex) { Log.Error("Store", ex); }
-            try { _tray.Dispose(); } catch { }
             try { _host.Updater.ApplyOnExit(); } catch (Exception ex) { Log.Error("Update", ex); }
             return;
         }

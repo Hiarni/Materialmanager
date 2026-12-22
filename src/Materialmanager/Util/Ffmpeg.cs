@@ -201,10 +201,26 @@ public static partial class Ffmpeg
         var own = Own(extract);
         if (mode == "bundled") return own;
         installed ??= Installed();
-        return installed.Concat(own is null ? [] : [own])
+        // Automatisch nur aus Ordnern, in die kein anderer Benutzer schreiben kann: C:\ffmpeg oder ein Ordner im Suchpfad
+        // kann jeder anlegen, eine dort abgelegte „neuere“ Datei liefe sonst unter diesem Konto. Die gibt es nur gezielt gewählt.
+        return installed.Where(f => Trusted(f.Path)).Concat(own is null ? [] : [own])
             .OrderByDescending(f => f.Parsed ?? new Version(0, 0))
             .ThenBy(f => f.Source == "system" ? 1 : 0)
             .FirstOrDefault();
+    }
+
+    /// <summary>Unter „Programme“ (nur mit Administratorrechten beschreibbar) oder im eigenen WinGet-Ordner.</summary>
+    public static bool Trusted(string path)
+    {
+        string full;
+        try { full = System.IO.Path.GetFullPath(path); } catch { return false; }
+        var dirs = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Packages"),
+        };
+        return dirs.Any(d => d.Length > 0 && full.StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Eigene Fassung: die neuere aus nachgeladen und eingebettet. extract=false meldet die eingebettete, ohne sie zu entpacken.</summary>

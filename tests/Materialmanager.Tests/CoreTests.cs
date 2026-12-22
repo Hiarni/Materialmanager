@@ -600,3 +600,17 @@ public sealed class HistoryAndCatalogTests
         finally { File.Delete(f); }
     }
 }
+
+
+public sealed class FfmpegTrustTests
+{
+    [Fact]
+    public void OnlyFoldersOtherUsersCannotWriteCountAutomatically()
+    {
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        Assert.True(Materialmanager.Util.Ffmpeg.Trusted(Path.Combine(pf, "ffmpeg", "bin", "ffmpeg.exe")));
+        Assert.False(Materialmanager.Util.Ffmpeg.Trusted(@"C:\ffmpeg\bin\ffmpeg.exe"));
+        Assert.False(Materialmanager.Util.Ffmpeg.Trusted(@"C:\tools\ffmpeg.exe"));
+        Assert.False(Materialmanager.Util.Ffmpeg.Trusted(pf + "-evil\\ffmpeg.exe"));
+    }
+}

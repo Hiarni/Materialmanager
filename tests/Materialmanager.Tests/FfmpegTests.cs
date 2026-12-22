@@ -66,8 +66,18 @@ public sealed class FfmpegTests
     public void ResolveUsesTheListItIsGiven()
     {
         // ein Pfad, den es nicht gibt: würde Resolve selbst suchen, käme er nie in die Auswahl
-        var given = new List<FfmpegFound> { new(@"C:\gibt-es-nicht\ffmpeg.exe", "99.0-full_build", "system") };
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "gibt-es-nicht", "ffmpeg.exe");
+        var given = new List<FfmpegFound> { new(path, "99.0-full_build", "system") };
         var r = Ffmpeg.Resolve("auto", "", extract: false, given);
-        Assert.Equal(@"C:\gibt-es-nicht\ffmpeg.exe", r?.Path);
+        Assert.Equal(path, r?.Path);
+    }
+
+    [Fact]
+    public void AutoIgnoresFfmpegInFoldersAnyoneCanWrite()
+    {
+        // C:\ffmpeg kann jeder Benutzer anlegen: eine „neuere“ Datei dort wird automatisch nie gewählt
+        var given = new List<FfmpegFound> { new(@"C:\ffmpeg\bin\ffmpeg.exe", "99.0-full_build", "system") };
+        var r = Ffmpeg.Resolve("auto", "", extract: false, given);
+        Assert.NotEqual(@"C:\ffmpeg\bin\ffmpeg.exe", r?.Path);
     }
 }

@@ -1056,7 +1056,8 @@ public sealed class AppHost : IAsyncDisposable
     {
         // Jeder Schritt für sich: scheitert einer, laufen Aufnahmen (ffmpeg) sonst nach dem Programm weiter
         try { Web.Dispose(); } catch (Exception ex) { Log.Error("Beenden", ex); }
-        try { if (_housekeeping != null) await _housekeeping.DisposeAsync(); } catch (Exception ex) { Log.Error("Beenden", ex); }
+        // Nicht auf eine laufende Pflege warten (Sicherung aufs NAS): sonst kämen die Drucker nie dran, bevor das Fenster aufgibt
+        try { _housekeeping?.Dispose(); } catch (Exception ex) { Log.Error("Beenden", ex); }
         try { await Printers.DisposeAsync(); } catch (Exception ex) { Log.Error("Beenden", ex); }
         try { Library.Dispose(); } catch (Exception ex) { Log.Error("Beenden", ex); }
         // Zuletzt, was auf keinen Fall ausfallen darf: das endgültige Speichern

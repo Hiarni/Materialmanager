@@ -1357,7 +1357,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _disposing = true;   // eine endende Aufnahme startet sonst die Liveansicht neu
-        await _scheduleTimer.DisposeAsync();
+        _scheduleTimer.Dispose();   // nicht auf einen laufenden Durchgang warten, die Aufnahmen gehen vor
         StopAllCameras();
         List<string> recording;
         lock (_recGate) recording = _recs.Keys.ToList();
