@@ -732,8 +732,9 @@ public sealed class Library : IDisposable
             p.Equals(from, StringComparison.OrdinalIgnoreCase) ? to :
             p.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase) ? to + p[from.Length..] : p;
         // Alte Notizen am Ziel (Datei dort wurde außerhalb gelöscht) weichen, sonst gäbe es zwei für denselben Pfad
+        // (Nie die Notizen, die selbst gerade umziehen: Umbenennen nur in Groß-/Kleinschreibung oder auf denselben Namen)
         d.FileNotes.RemoveAll(n => (n.Path.Equals(to, StringComparison.OrdinalIgnoreCase) || n.Path.StartsWith(to + "\\", StringComparison.OrdinalIgnoreCase))
-                                   && Map(n.Path) == n.Path);
+                                   && !n.Path.Equals(from, StringComparison.OrdinalIgnoreCase) && !n.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase));
         foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
         foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
         for (int i = 0; i < d.Settings.QueueOrder.Count; i++)

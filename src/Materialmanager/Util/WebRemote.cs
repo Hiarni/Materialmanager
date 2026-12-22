@@ -142,7 +142,7 @@ public sealed class WebRemote : IDisposable
     public int SessionCount => _sessions.Count(x => x.Value > DateTime.UtcNow);
 
     /// <summary>Host-Kopf prüfen gegen DNS-Rebinding: nur IP-Adressen, localhost oder der Name dieses PCs.</summary>
-    public static bool HostOk(string? host, string machine)
+    public static bool HostOk(string? host, params string[] machines)
     {
         if (string.IsNullOrWhiteSpace(host)) return false;
         var name = host.Trim();
@@ -150,8 +150,11 @@ public sealed class WebRemote : IDisposable
         var colon = name.LastIndexOf(':');
         if (colon > 0) name = name[..colon];
         if (IPAddress.TryParse(name, out _) || name.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
-        return name.Equals(machine, StringComparison.OrdinalIgnoreCase) || name.StartsWith(machine + ".", StringComparison.OrdinalIgnoreCase);
+        return machines.Any(m => m.Length > 0 && (name.Equals(m, StringComparison.OrdinalIgnoreCase) || name.StartsWith(m + ".", StringComparison.OrdinalIgnoreCase)));
     }
+
+    private static readonly string HostName = SafeHostName();
+    private static string SafeHostName() { try { return System.Net.Dns.GetHostName(); } catch { return ""; } }
 
     public void Dispose() => Stop();
 
@@ -297,7 +300,14 @@ public sealed class WebRemote : IDisposable
     private async Task Route(NetworkStream s, Req r)
     {
         var settings = _store.Read(d => d.Settings);
-        if (!HostOk(r.Headers.GetValueOrDefault("Host"), Environment.MachineName)) { await Send(s, 403, "text/plain", "Forbidden"u8.ToArray()); return; }
+        // MachineName ist auf 15 Zeichen gekürzt, der DNS-Name nicht; andere Namen (Router-Aliase) bleiben gesperrt
+        if (!HostOk(r.Headers.GetValueOrDefault("Host"), Environment.MachineName, HostName))
+        {
+            await Send(s, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(Tr.T(
+                "Diese Adresse ist gesperrt. Bitte die Seite über die IP-Adresse des PCs öffnen (steht in den Einstellungen unter „Handy im Heimnetz“).",
+                "This address is blocked. Please open the page using the PC's IP address (shown in Settings under “Phone on home network”).")));
+            return;
+        }
         switch (r.Method, r.Path)
         {
             case ("GET", "/"):

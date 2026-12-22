@@ -77,6 +77,7 @@ public sealed class Store : IDisposable
         Migrate(data);
         lock (_gate) { _data = data; _dirty = true; }
         Flush();
+        LoadProblem = null;   // Sicherung eingespielt: ab jetzt wieder normal sichern und aufräumen
         Changed?.Invoke();
     }
 
@@ -170,8 +171,9 @@ public sealed class Store : IDisposable
     public List<string> Backup(bool force, bool extraFolder = true)
     {
         var written = new List<string>();
-        // Unlesbare Datendatei beim Start: nicht als Sicherung des Tages ablegen (und dafür eine gute verdrängen)
-        if (LoadProblem != null && !force) return written;
+        // Unlesbare Datendatei beim Start: weiter sichern (neue Eingaben sollen nicht verloren gehen),
+        // aber keine alte Sicherung löschen, solange darunter noch die guten von vor dem Fehler liegen
+        var prune = LoadProblem == null;
         var (keep, extra) = Read(d => (Math.Clamp(d.Settings.BackupKeepDays, 1, 3650), d.Settings.BackupFolder.Trim()));
         if (force) Flush();
         if (!File.Exists(_file)) return written;
@@ -191,8 +193,9 @@ public sealed class Store : IDisposable
                     File.Move(tmp, target, true);
                     written.Add(target);
                 }
-                foreach (var old in BackupsToDrop(new DirectoryInfo(dir).GetFiles("daten-*.json").Select(f => f.Name), keep))
-                    File.Delete(Path.Combine(dir, old));
+                if (prune)
+                    foreach (var old in BackupsToDrop(new DirectoryInfo(dir).GetFiles("daten-*.json").Select(f => f.Name), keep))
+                        File.Delete(Path.Combine(dir, old));
                 if (dir == extra) SetExtraError("");
             }
             catch (Exception ex)

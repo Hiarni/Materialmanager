@@ -533,13 +533,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (job == null || job.Booked) return;
                 job.Filaments.Clear();
                 FillFilaments(job, local, st, null);
-                // Druck ist schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
-                var ended = job.Result != "running";
-                if (ended && job.Result != "finished")
-                {
-                    var share = (job.Percent ?? 0) / 100.0;
-                    foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
-                }
+                var ended = false;
                 var thumb = ModelReader.Thumbnail(local, job.Plate) ?? ModelReader.Thumbnail(local);
                 string? thumbUrl = null;
                 if (thumb != null)
@@ -551,7 +545,15 @@ public sealed class PrinterManager : IAsyncDisposable
                 _store.Write(d =>
                 {
                     var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
-                    if (j == null) return;
+                    if (j == null || j.Booked) return;
+                    // Stand erst hier lesen: der Druck kann seit dem Schnappschuss geendet haben.
+                    // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
+                    ended = j.Result != "running";
+                    if (ended && j.Result != "finished")
+                    {
+                        var share = (j.Percent ?? 0) / 100.0;
+                        foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
+                    }
                     j.Filaments = job.Filaments;
                     if (j.Plate <= 0) j.Plate = 1;
                     j.Thumb ??= thumbUrl;
@@ -821,7 +823,13 @@ public sealed class PrinterManager : IAsyncDisposable
                     continue;
                 }
                 if (!free) continue;
-                if (SlotMismatch(sp, st) is { } wrong) { FailScheduled(sp, name, wrong); continue; }
+                if (SlotMismatch(sp, st, out var waitable) is { } wrong)
+                {
+                    // Leeres oder fehlendes Fach kurz nach dem Einschalten: das AMS meldet sich oft erst später, bis 5 Minuten warten
+                    if (waitable && (!DateTime.TryParse(sp.At, out var at2) || now - at2 < TimeSpan.FromMinutes(5))) continue;
+                    FailScheduled(sp, name, wrong);
+                    continue;
+                }
                 try
                 {
                     startedNow.Add(sp.PrinterId);
@@ -840,8 +848,12 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Liegt in einem der geplanten Fächer jetzt anderes Material als beim Planen?</summary>
-    public static string? SlotMismatch(ScheduledPrint sp, PrinterStatus st)
+    public static string? SlotMismatch(ScheduledPrint sp, PrinterStatus st) => SlotMismatch(sp, st, out _);
+
+    /// <summary>waitable = nur leer oder (noch) nicht gemeldet, kein anderes Material.</summary>
+    public static string? SlotMismatch(ScheduledPrint sp, PrinterStatus st, out bool waitable)
     {
+        waitable = false;
         var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
         for (var i = 0; i < sp.Slots.Count && i < sp.SlotTypes.Count; i++)
         {
@@ -849,7 +861,10 @@ public sealed class PrinterManager : IAsyncDisposable
             if (slot == null || string.IsNullOrEmpty(want)) continue;
             var t = trays.FirstOrDefault(x => x.Slot == slot);
             if (t == null || t.Empty)
+            {
+                waitable = true;
                 return Tr.T($"Das Fach für Filament {i + 1} ist leer.", $"The slot for filament {i + 1} is empty.");
+            }
             if (!string.Equals(t.Type, want, StringComparison.OrdinalIgnoreCase))
                 return Tr.T($"Im Fach für Filament {i + 1} liegt jetzt {t.Type} statt {want}.", $"The slot for filament {i + 1} now holds {t.Type} instead of {want}.");
         }

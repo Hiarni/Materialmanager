@@ -87,15 +87,19 @@
     s.pa!.push({ printerId: p.id, nozzle: free ? nozzleOf(app.printers[p.id]) : '', k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
   }
 
-  /** K-Liste aufräumen: Düse vereinheitlichen, leere Werte weg; doppelte Drucker/Düse ergeben einen Fehler. */
+  /** K-Liste aufräumen: Düse vereinheitlichen, leere Werte weg; bei doppeltem Drucker/Düse gilt der neueste Wert
+   *  (ältere Daten können „0.4“ und „0.40“ nebeneinander haben, das darf das Speichern nicht blockieren). */
   function cleanK(): string | null {
     const out: NonNullable<typeof s.pa> = []
     for (const e of s.pa ?? []) {
       const nozzle = normNozzle(e.nozzle)
       if (e.k == null || !Number.isFinite(+e.k)) continue
       if (!nozzle) return t('Bitte bei jedem K-Wert die Düse angeben, z. B. 0.4.')
-      if (out.some((x) => x.printerId === e.printerId && x.nozzle === nozzle))
-        return t('Für {printer} mit {nozzle} mm steht der K-Wert doppelt da.', { printer: printerName(e.printerId), nozzle })
+      const same = out.findIndex((x) => x.printerId === e.printerId && x.nozzle === nozzle)
+      if (same >= 0) {
+        if ((e.at ?? '') >= (out[same].at ?? '')) out[same] = { ...e, nozzle, k: +e.k }
+        continue
+      }
       out.push({ ...e, nozzle, k: +e.k })
     }
     s.pa = out

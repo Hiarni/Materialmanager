@@ -44,6 +44,14 @@ public sealed class WebRemoteTests
     public void OnlyOwnHostNamesAreServed(string? host, bool ok) => Assert.Equal(ok, WebRemote.HostOk(host, "WERKSTATT-PC"));
 
     [Fact]
+    public void LongPcNamesWorkWithTheFullDnsName()
+    {
+        // NetBIOS-Name auf 15 Zeichen gekürzt, der DNS-Name nicht
+        Assert.True(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", "WERKSTATT-DRUCK", "werkstatt-drucker"));
+        Assert.False(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", "WERKSTATT-DRUCK", ""));
+    }
+
+    [Fact]
     public void ManyAddressesTogetherLockAllLogins()
     {
         var g = new LoginGuard();
@@ -217,6 +225,16 @@ public sealed class PrinterFixTests
         Assert.Null(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "PLA", Empty = false })));
         Assert.NotNull(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "TPU", Empty = false })));
         Assert.NotNull(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "PLA", Empty = true })));
+    }
+
+    [Fact]
+    public void EmptySlotMayStillFillButOtherMaterialMayNot()
+    {
+        var sp = new Materialmanager.Data.ScheduledPrint { Slots = ["ams:0:1"], SlotTypes = ["PLA"] };
+        PrinterManager.SlotMismatch(sp, new PrinterStatus(), out var waitMissing);
+        PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "TPU", Empty = false }), out var waitOther);
+        Assert.True(waitMissing);
+        Assert.False(waitOther);
     }
 
     [Fact]

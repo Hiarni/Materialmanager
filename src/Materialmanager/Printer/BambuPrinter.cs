@@ -620,9 +620,13 @@ public sealed class BambuPrinter : IAsyncDisposable
     {
         var legacy = new JsonArray();
         var mapping2 = new JsonArray();
+        // Zwei externe Spulen (H2D/H3C): 254 und 255 sind zwei Fächer und bleiben auch im alten Feld getrennt.
+        // Eine externe Spule: wie bisher 254 im alten Feld, 255 im neuen.
+        var twoExternal = mapping.Any(m => m.amsId == 254);
         foreach (var (amsId, slotId) in mapping)
         {
             if (amsId < 0) { legacy.Add(-1); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 255 }); continue; }
+            if (amsId is 254 or 255 && twoExternal) { legacy.Add(amsId); mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = 0 }); continue; }
             if (amsId == 255) { legacy.Add(254); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 0 }); continue; }
             legacy.Add(amsId >= 128 ? amsId : amsId * 4 + slotId);
             mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = slotId });

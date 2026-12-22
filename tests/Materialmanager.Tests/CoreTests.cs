@@ -162,6 +162,16 @@ public sealed class MovePathTests
     }
 
     [Fact]
+    public void RenameOnlyInCaseKeepsTheNote()
+    {
+        var d = new AppData();
+        d.FileNotes.Add(new FileNote { Path = @"C:\Druck\Benchy.3mf", Printed = 3 });
+        Library.MovePaths(d, @"C:\Druck\benchy.3mf", @"C:\Druck\Benchy.3mf");
+        Library.MovePaths(d, @"C:\Druck\Benchy.3mf", @"C:\Druck\Benchy.3mf");
+        Assert.Equal(3, Assert.Single(d.FileNotes).Printed);
+    }
+
+    [Fact]
     public void MoveOntoAPathWithAnOldNoteLeavesOneNote()
     {
         // Archivierte Datei außerhalb gelöscht, Notiz blieb; eine neue gleichnamige landet am selben Pfad

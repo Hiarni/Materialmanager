@@ -931,6 +931,7 @@ public sealed class AppHost : IAsyncDisposable
             Library.EnsureFolders();
             Library.RestartWatchers();
             Printers.ApplyConfigs();
+            Web.Apply();   // andere PIN in der Sicherung: angemeldete Handys abmelden
             return null;
         });
         On("app.openUrl", p =>

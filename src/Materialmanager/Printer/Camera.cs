@@ -257,9 +257,11 @@ public sealed class CameraStream : IDisposable
             }
             catch { }
         }
+        // Encoder vor dem Abbrechen an uns nehmen, sonst beendet ihn Start() hart und das Ende des Videos fehlt
+        var enc = Interlocked.Exchange(ref _encoder, null);
         _cts.Cancel();
         Finish(Interlocked.Exchange(ref _proc, null), false);
-        if (Interlocked.Exchange(ref _encoder, null) is { } enc)
+        if (enc != null)
         {
             try { enc.StandardInput.Close(); } catch { }
             Finish(enc, true);
