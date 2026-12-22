@@ -439,6 +439,8 @@ public sealed class PrinterManager : IAsyncDisposable
             try
             {
                 StartRecording(printerId, jobId, false, lost.Part);
+                // Druck ist während des Startens zu Ende gegangen: die Aufnahme gehört zu keinem laufenden Druck mehr
+                if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) { StopRecording(printerId, jobId); return; }
                 _recLost.TryRemove(jobId, out _);
                 Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Videoaufnahme läuft wieder", "Video recording resumed") });
             }
