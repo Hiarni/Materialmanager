@@ -48,7 +48,12 @@ public sealed class AppHost : IAsyncDisposable
         // Spulen, die beim Start schon knapp sind, nicht gleich melden
         foreach (var id in LowSpools()) _lowNotified.Add(id);
 
-        _storeTimer = new System.Threading.Timer(_ => { Emit("store.changed", null); CheckLowStock(); }, null, Timeout.Infinite, Timeout.Infinite);
+        // Ausnahme in einem Zeitgeber-Thread beendet das ganze Programm: abfangen und protokollieren
+        _storeTimer = new System.Threading.Timer(_ =>
+        {
+            try { Emit("store.changed", null); CheckLowStock(); }
+            catch (Exception ex) { Log.Error("Store", ex); }
+        }, null, Timeout.Infinite, Timeout.Infinite);
         // Beim Beenden schreiben Drucker noch (Ende einer Aufnahme), wenn der Zeitgeber schon weg ist
         Store.Changed += () => { try { _storeTimer.Change(120, Timeout.Infinite); } catch (ObjectDisposedException) { } };
         Library.Changed += dirs => Emit("files.changed", dirs);
@@ -410,16 +415,47 @@ public sealed class AppHost : IAsyncDisposable
             throw new InvalidOperationException("ffmpeg bitte aus der Liste oder über „Wählen“ auswählen.");
     }
 
-    /// <summary>Öffnen und „im Slicer öffnen“: alles außer Programmen, Verknüpfungen und Skripten (die würde Windows ausführen).</summary>
-    public static void GuardOpenable(string path)
+    /// <summary>Nach dem Speichern der Einstellungen oder dem Einspielen einer Sicherung: Sprache, Handy-Seite, Infobereich,
+    /// Zoom und Farben gleich anwenden.</summary>
+    private void ApplySettings(Settings s, double zoomBefore)
     {
-        if (Directory.Exists(path)) return;
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        if (ext is ".exe" or ".com" or ".bat" or ".cmd" or ".ps1" or ".psm1" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".wsh"
-            or ".msi" or ".msp" or ".scr" or ".pif" or ".cpl" or ".hta" or ".lnk" or ".url" or ".reg" or ".jar" or ".msc" or ".chm"
-            or ".appref-ms" or ".application" or ".settingcontent-ms" or ".library-ms" or ".searchconnector-ms" or ".dll" or ".sys" or ".inf")
-            throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
+        if (Tr.En != (s.Language == "en"))
+        {
+            Tr.Set(s.Language);
+            _trayText = "";   // Text im Infobereich in der neuen Sprache neu setzen
+            UpdateTray();
+        }
+        Web.Apply();
+        _form.ApplyShellSettings();
+        if (Math.Abs(s.UiZoom - zoomBefore) > 0.001) _form.ApplyZoom(s.UiZoom);
+        _form.ApplyTheme(s.Theme);
     }
+
+    /// <summary>Öffnen und „im Slicer öffnen“: alles außer Programmen, Verknüpfungen und Skripten (die würde Windows ausführen).</summary>
+    /// <returns>Der volle Pfad, der geöffnet werden darf (so, wie Windows ihn auflöst).</returns>
+    public static string GuardOpenable(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (Directory.Exists(full)) return full;
+        // Punkt oder Leerzeichen am Ende und Datenströme („a.txt:x.exe“): .NET sieht keine Endung, Windows startet trotzdem
+        var name = Path.GetFileName(path);
+        if (name.EndsWith('.') || name.EndsWith(' ') || full.IndexOf(':', 2) >= 0)
+            throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
+        var ext = Path.GetExtension(full).ToLowerInvariant();
+        if (ext is ".exe" or ".com" or ".bat" or ".cmd" or ".ps1" or ".psm1" or ".psd1" or ".ps1xml" or ".psc1" or ".vbs" or ".vbe" or ".vb"
+            or ".js" or ".jse" or ".wsf" or ".wsh" or ".wsc" or ".ws" or ".msi" or ".msp" or ".mst" or ".scr" or ".pif" or ".cpl" or ".hta"
+            or ".lnk" or ".url" or ".website" or ".scf" or ".reg" or ".jar" or ".msc" or ".chm" or ".py" or ".pyw" or ".pyc" or ".pyz"
+            or ".appx" or ".appxbundle" or ".msix" or ".msixbundle" or ".appinstaller" or ".xll" or ".xbap" or ".diagcab" or ".gadget"
+            or ".shb" or ".shs" or ".appref-ms" or ".application" or ".settingcontent-ms" or ".library-ms" or ".searchconnector-ms"
+            or ".dll" or ".sys" or ".inf" || (ext.Length > 1 && AssocIsDangerous(ext)))
+            throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
+        return full;
+    }
+
+    // Windows' eigene Liste gefährlicher Dateiarten (auch die von installierten Programmen)
+    [System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool AssocIsDangerous(string assoc);
 
     private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => Task.Run(() => f(p) ?? Task.FromResult<object?>(null));
     // Synchrone Funktionen laufen im Hintergrund, damit lange Dateiaktionen das Fenster nicht blockieren.
@@ -450,7 +486,9 @@ public sealed class AppHost : IAsyncDisposable
     private static string? SN(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
     private static double D(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.TryParse(S(p, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : 0;
     private static bool B(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
-    private static T O<T>(JsonElement p, string k) => p.GetProperty(k).Deserialize<T>(Store.Json)!;
+    private static T O<T>(JsonElement p, string k) => R(p.GetProperty(k).Deserialize<T>(Store.Json)!);
+    /// <summary>Was die Oberfläche schickt, wie eine geladene Sicherung ausbessern: „null“ in Text oder Listen brächte sonst später Abstürze.</summary>
+    private static T R<T>(T o) { if (o != null && !typeof(T).IsValueType && typeof(T) != typeof(string)) Store.Repair(o); return o; }
     private static List<string> L(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(x => x.ToString()).ToList() : [];
 
     private void Register()
@@ -489,7 +527,7 @@ public sealed class AppHost : IAsyncDisposable
         });
         On("settings.save", p =>
         {
-            var s = p.Deserialize<Settings>(Store.Json)!;
+            var s = R(p.Deserialize<Settings>(Store.Json)!);
             // Was die Oberfläche geändert hat (ältere Fassungen schicken das nicht: dann alles wie geschickt)
             var changed = p.TryGetProperty("changed", out var ch) && ch.ValueKind == JsonValueKind.Array
                 ? ch.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
@@ -527,22 +565,13 @@ public sealed class AppHost : IAsyncDisposable
                     // Gespeichert wird, was wirklich gilt: sonst versucht es das nächste Speichern nie wieder
                     Store.Write(d => d.Settings.Autostart = autostartBefore);
                 }
-            if (Tr.En != (s.Language == "en"))
-            {
-                Tr.Set(s.Language);
-                _trayText = "";   // Text im Infobereich in der neuen Sprache neu setzen
-                UpdateTray();
-            }
-            Web.Apply();
-            _form.ApplyShellSettings();
+            ApplySettings(s, zoomBefore);
             var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)), s.DownloadsFolder);
-            if (Math.Abs(s.UiZoom - zoomBefore) > 0.001) _form.ApplyZoom(s.UiZoom);
             if (old != now)
             {
                 Library.EnsureFolders();
                 Library.RestartWatchers();
             }
-            _form.ApplyTheme(s.Theme);
             if (autostartError != null)
                 throw new InvalidOperationException(Tr.T("Gespeichert, aber der Autostart ließ sich nicht ändern: ", "Saved, but autostart could not be changed: ") + autostartError);
             return null;
@@ -588,14 +617,14 @@ public sealed class AppHost : IAsyncDisposable
         On("autostart.state", _ => new { on = Util.Autostart.IsOn() });
 
         // ---- Spulen
-        On("spools.save", p => Inventory.Save(p.Deserialize<Spool>(Store.Json)!,
+        On("spools.save", p => Inventory.Save(R(p.Deserialize<Spool>(Store.Json)!),
             p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null,
-            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? op.Deserialize<Spool>(Store.Json) : null));
+            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null));
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
-        On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!));
+        On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), R(p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!)));
         On("brands.delete", p => { Inventory.DeleteBrand(S(p, "name")); return null; });
-        On("nozzles.save", p => Nozzles.Save(p.GetProperty("nozzle").Deserialize<Nozzle>(Store.Json)!, Math.Max(1, (int)D(p, "count"))));
+        On("nozzles.save", p => Nozzles.Save(R(p.GetProperty("nozzle").Deserialize<Nozzle>(Store.Json)!), Math.Max(1, (int)D(p, "count"))));
         On("nozzles.install", p => Nozzles.Install(S(p, "id"), S(p, "printerId"), S(p, "position")));
         On("nozzles.remove", p => Nozzles.Remove(S(p, "id"), S(p, "state")));
         On("nozzles.delete", p => { Nozzles.Delete(L(p, "ids")); return null; });
@@ -622,7 +651,7 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Wartung
         On("maint.save", p =>
         {
-            var m = p.Deserialize<MaintTask>(Store.Json)!;
+            var m = R(p.Deserialize<MaintTask>(Store.Json)!);
             if (string.IsNullOrWhiteSpace(m.Name)) throw new InvalidOperationException("Bitte einen Namen eingeben.");
             if (m.EveryHours is not > 0 && m.EveryDays is not > 0) throw new InvalidOperationException("Bitte Stunden oder Tage angeben.");
             Store.Write(d =>
@@ -691,9 +720,12 @@ public sealed class AppHost : IAsyncDisposable
         On("jobs.add", p =>
         {
             // Manuell erfasster Druck (z. B. Drucker ohne Verbindung)
-            var job = p.Deserialize<PrintJob>(Store.Json)!;
+            var job = R(p.Deserialize<PrintJob>(Store.Json)!);
             job.Id = Now.Id();
             job.Timelapse = null;   // setzt nur das Programm selbst (Abholung vom Drucker)
+            // Ein erfasster Druck ist vorbei: „läuft“ hielte das Programm sonst für den Druck am Drucker
+            if (job.Result is not ("finished" or "failed" or "cancelled")) job.Result = "finished";
+            (job.StartedByApp, job.SeenAt, job.SeenRemainingMin, job.AlmostSent) = (false, null, null, false);
             var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
             // Bewusst ohne Spule erfasst: nichts offen, sonst wartete der Druck gleich danach auf eine Buchung
             job.Booked = book.Count == 0;
@@ -707,7 +739,7 @@ public sealed class AppHost : IAsyncDisposable
         On("printers.status", _ => Printers.All());
         On("printers.save", p =>
         {
-            var cfg = p.Deserialize<PrinterConfig>(Store.Json)!;
+            var cfg = R(p.Deserialize<PrinterConfig>(Store.Json)!);
             Store.Write(d =>
             {
                 var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
@@ -726,7 +758,7 @@ public sealed class AppHost : IAsyncDisposable
         });
         On("printers.test", async p =>
         {
-            var cfg = p.Deserialize<PrinterConfig>(Store.Json)!;
+            var cfg = R(p.Deserialize<PrinterConfig>(Store.Json)!);
             return await TestPrinter(cfg);
         });
         On("printer.cmd", async p =>
@@ -914,7 +946,7 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Geplante Drucke
         On("schedule.add", p =>
         {
-            var sp = p.Deserialize<ScheduledPrint>(Store.Json)!;
+            var sp = R(p.Deserialize<ScheduledPrint>(Store.Json)!);
             Library.Guard(sp.Path);
             return Printers.Schedule(sp);
         });
@@ -949,9 +981,9 @@ public sealed class AppHost : IAsyncDisposable
         On("files.delete", p => { Library.Delete(L(p, "paths")); return null; });
         On("files.onNetwork", p => L(p, "paths").Any(Files.Library.IsNetworkPath));
         On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
-        On("files.open", p => { var x = S(p, "path"); Library.Guard(x); GuardOpenable(x); Library.Open(x); return null; });
+        On("files.open", p => { var x = S(p, "path"); Library.Guard(x); Library.Open(GuardOpenable(x)); return null; });
         On("files.reveal", p => { var x = S(p, "path"); Library.Guard(x); Library.Reveal(x); return null; });
-        On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); GuardOpenable(x); Library.OpenInSlicer(x); return null; });
+        On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); Library.OpenInSlicer(GuardOpenable(x)); return null; });
         On("files.saveThumb", p => Library.SaveRenderedThumb(S(p, "path"), S(p, "data")));
         On("files.note", p => Library.SetNote(S(p, "path"), n =>
         {
@@ -1059,8 +1091,10 @@ public sealed class AppHost : IAsyncDisposable
             if (!Store.LooksLikeBackup(content)) throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
             var data = JsonSerializer.Deserialize<AppData>(content, Store.Json) ?? throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
             // Programme gehören zu diesem PC, nicht zur Sicherung (ein fremder Pfad würde sonst gestartet)
-            var here = Store.Read(d => (d.Settings.SlicerPath, d.Settings.FfmpegPath, d.Settings.FfmpegMode));
-            (data.Settings.SlicerPath, data.Settings.FfmpegPath, data.Settings.FfmpegMode) = here;
+            // Autostart ebenso: er steht in der Registry dieses PCs
+            var here = Store.Read(d => (d.Settings.SlicerPath, d.Settings.FfmpegPath, d.Settings.FfmpegMode, d.Settings.Autostart));
+            (data.Settings.SlicerPath, data.Settings.FfmpegPath, data.Settings.FfmpegMode, data.Settings.Autostart) = here;
+            var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))
                 File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
@@ -1068,7 +1102,10 @@ public sealed class AppHost : IAsyncDisposable
             Library.EnsureFolders();
             Library.RestartWatchers();
             Printers.ApplyConfigs();
-            Web.Apply();   // andere PIN in der Sicherung: angemeldete Handys abmelden
+            // Andere PIN in der Sicherung meldet Handys ab; Sprache, Infobereich und Farben der Sicherung gleich anwenden
+            ApplySettings(data.Settings, zoomBefore);
+            // Schon knappe Spulen der Sicherung nicht alle auf einmal melden
+            lock (_lowNotified) { _lowNotified.Clear(); foreach (var id in LowSpools()) _lowNotified.Add(id); }
             return null;
         });
         On("app.openUrl", p =>

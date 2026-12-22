@@ -755,6 +755,11 @@ public sealed class AfterGapTests
     [InlineData(@"C:\Users\x\Downloads\setup.exe", false)]
     [InlineData(@"C:\Lib\start.LNK", false)]
     [InlineData(@"C:\Lib\run.ps1", false)]
+    [InlineData(@"C:\Users\x\Downloads\evil.exe.", false)]
+    [InlineData(@"C:\Users\x\Downloads\evil.exe ", false)]
+    [InlineData(@"C:\Users\x\Downloads\tool.pyw", false)]
+    [InlineData(@"C:\Users\x\Downloads\app.msix", false)]
+    [InlineData(@"C:\Lib\a.txt:evil.exe", false)]
     public void OpenRefusesProgramsAndScripts(string path, bool ok)
     {
         var ex = Record.Exception(() => Materialmanager.Bridge.AppHost.GuardOpenable(path));

@@ -278,7 +278,9 @@ public sealed class MainForm : Form
             return;
         }
         e.Cancel = true;
-        try { await _host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4)); } catch { }
+        // Im Hintergrund: Aufnahmen beenden und Dateien auf dem NAS ansehen dauert, im Fenster-Thread fröre das Fenster
+        // ein, bevor die 4 Sekunden überhaupt zu zählen beginnen
+        try { await Task.Run(() => _host.DisposeAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(4)); } catch { }
         // Hat das Aufräumen länger gebraucht (Drucker, NAS): wenigstens die Daten sicher schreiben
         try { _host.Store.Flush(); } catch (Exception ex) { Log.Error("Store", ex); }
         _showWait.Unregister(null);
