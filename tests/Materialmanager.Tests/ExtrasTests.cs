@@ -39,16 +39,18 @@ public sealed class WebRemoteTests
     [InlineData("werkstatt-pc.fritz.box:8787", true)]
     [InlineData("angreifer.example:8787", false)]
     [InlineData("werkstatt-pc-fake.example", false)]
+    [InlineData("werkstatt-pc.angreifer.example:8787", false)]
+    [InlineData("werkstatt-pc.local:8787", true)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void OnlyOwnHostNamesAreServed(string? host, bool ok) => Assert.Equal(ok, WebRemote.HostOk(host, "WERKSTATT-PC"));
+    public void OnlyOwnHostNamesAreServed(string? host, bool ok) => Assert.Equal(ok, WebRemote.HostOk(host, ["WERKSTATT-PC"], ["fritz.box"]));
 
     [Fact]
     public void LongPcNamesWorkWithTheFullDnsName()
     {
         // NetBIOS-Name auf 15 Zeichen gekürzt, der DNS-Name nicht
-        Assert.True(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", "WERKSTATT-DRUCK", "werkstatt-drucker"));
-        Assert.False(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", "WERKSTATT-DRUCK", ""));
+        Assert.True(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", ["WERKSTATT-DRUCK", "werkstatt-drucker"], ["fritz.box"]));
+        Assert.False(WebRemote.HostOk("werkstatt-drucker.fritz.box:8787", ["WERKSTATT-DRUCK", ""], ["fritz.box"]));
     }
 
     [Fact]
@@ -62,6 +64,18 @@ public sealed class WebRemoteTests
         g.Fail("192.168.1.99", now);
         Assert.NotNull(g.Locked("192.168.1.200", now));
         Assert.Null(g.Locked("192.168.1.200", now + LoginGuard.Window + TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
+    public void EachFurtherGlobalLockLastsLonger()
+    {
+        var g = new LoginGuard();
+        var now = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < LoginGuard.GlobalMax; i++) g.Fail("10.0.0." + i, now);
+        var later = now + LoginGuard.Window + TimeSpan.FromSeconds(1);
+        for (var i = 0; i < LoginGuard.GlobalMax; i++) g.Fail("10.0.1." + i, later);
+        // Zweite Sperre: doppelt so lang wie die erste
+        Assert.NotNull(g.Locked("10.0.2.1", later + LoginGuard.Window + TimeSpan.FromSeconds(1)));
     }
 
     [Fact]

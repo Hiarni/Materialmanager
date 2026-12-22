@@ -29,7 +29,10 @@ internal static class PopupTheme
     /// <summary>Symbolschrift von Windows 11 (Segoe Fluent Icons), sonst die von Windows 10.</summary>
     public static string GlyphFont => _glyphFont ??= new InstalledFontCollection().Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
 
-    public static string UiFont => new InstalledFontCollection().Families.Any(f => f.Name == "Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+    private static string? _uiFont;
+
+    // Einmal nachsehen: OnPaint fragt bei jedem Bild (Hinweise blenden 20-mal je Sekunde)
+    public static string UiFont => _uiFont ??= new InstalledFontCollection().Families.Any(f => f.Name == "Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
 
     public static GraphicsPath Round(RectangleF r, float radius)
     {

@@ -96,6 +96,8 @@ public static class Tr
         ["ffmpeg.exe fehlt im Paket."] = "ffmpeg.exe is missing from the package.",
         ["Die geladene Datei ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded file is damaged (checksum mismatch). Nothing was changed.",
         ["Dieser Pfad liegt außerhalb deiner Bibliotheksordner."] = "This path is outside your library folders.",
+        ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",
+        ["Keine Verbindung zum Download-Server."] = "No connection to the download server.",
         ["Ein laufender Druck lässt sich nicht löschen."] = "A running print cannot be deleted.",
         ["Die Kamera liefert keine Bilder mehr."] = "The camera stopped sending images.",
         ["Dieser Ordner ist in den Einstellungen eingerichtet und lässt sich hier nicht umbenennen, verschieben oder löschen."] = "This folder is set up in Settings and cannot be renamed, moved or deleted here.",

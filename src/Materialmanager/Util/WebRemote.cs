@@ -141,8 +141,9 @@ public sealed class WebRemote : IDisposable
     /// <summary>Wie viele Handys gerade angemeldet sind (für Tests und die Einstellungen).</summary>
     public int SessionCount => _sessions.Count(x => x.Value > DateTime.UtcNow);
 
-    /// <summary>Host-Kopf prüfen gegen DNS-Rebinding: nur IP-Adressen, localhost oder der Name dieses PCs.</summary>
-    public static bool HostOk(string? host, params string[] machines)
+    /// <summary>Host-Kopf prüfen gegen DNS-Rebinding: nur IP-Adressen, localhost oder der Name dieses PCs,
+    /// allein oder mit „.local“ bzw. der Domäne des eigenen Netzes (z. B. „.fritz.box“). „pc.fremde-domain“ nie.</summary>
+    public static bool HostOk(string? host, IEnumerable<string> machines, IEnumerable<string> suffixes)
     {
         if (string.IsNullOrWhiteSpace(host)) return false;
         var name = host.Trim();
@@ -150,11 +151,34 @@ public sealed class WebRemote : IDisposable
         var colon = name.LastIndexOf(':');
         if (colon > 0) name = name[..colon];
         if (IPAddress.TryParse(name, out _) || name.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
-        return machines.Any(m => m.Length > 0 && (name.Equals(m, StringComparison.OrdinalIgnoreCase) || name.StartsWith(m + ".", StringComparison.OrdinalIgnoreCase)));
+        name = name.TrimEnd('.');
+        var ends = suffixes.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim('.')).Append("local").ToList();
+        return machines.Any(m => m.Length > 0 && (name.Equals(m, StringComparison.OrdinalIgnoreCase)
+            || ends.Any(e => name.Equals(m + "." + e, StringComparison.OrdinalIgnoreCase))));
     }
 
     private static readonly string HostName = SafeHostName();
     private static string SafeHostName() { try { return System.Net.Dns.GetHostName(); } catch { return ""; } }
+
+    private static (List<string> List, DateTime At) _suffixes = ([], DateTime.MinValue);
+
+    /// <summary>Domänen der eigenen Netzwerkverbindungen (vom Router vergeben), alle 10 Minuten neu gelesen.</summary>
+    private static List<string> DnsSuffixes()
+    {
+        var c = _suffixes;
+        if (DateTime.UtcNow - c.At < TimeSpan.FromMinutes(10)) return c.List;
+        var list = new List<string>();
+        try
+        {
+            list.Add(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().DomainName);
+            foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                try { list.Add(n.GetIPProperties().DnsSuffix); } catch { }
+        }
+        catch { }
+        list = list.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _suffixes = (list, DateTime.UtcNow);
+        return list;
+    }
 
     public void Dispose() => Stop();
 
@@ -301,7 +325,7 @@ public sealed class WebRemote : IDisposable
     {
         var settings = _store.Read(d => d.Settings);
         // MachineName ist auf 15 Zeichen gekürzt, der DNS-Name nicht; andere Namen (Router-Aliase) bleiben gesperrt
-        if (!HostOk(r.Headers.GetValueOrDefault("Host"), Environment.MachineName, HostName))
+        if (!HostOk(r.Headers.GetValueOrDefault("Host"), [Environment.MachineName, HostName], DnsSuffixes()))
         {
             await Send(s, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(Tr.T(
                 "Diese Adresse ist gesperrt. Bitte die Seite über die IP-Adresse des PCs öffnen (steht in den Einstellungen unter „Handy im Heimnetz“).",
@@ -448,7 +472,8 @@ public sealed class WebRemote : IDisposable
 }
 
 /// <summary>Sperre nach falschen PINs: je Adresse (ab 5 Fehlern 5, 10, 15 … Minuten) und gesamt
-/// (20 Fehler in 10 Minuten sperren alle Anmeldungen für 10 Minuten, gegen Versuche von vielen Adressen).</summary>
+/// (20 Fehler in 10 Minuten sperren alle Anmeldungen, erst 10 Minuten, bei jeder weiteren Sperre doppelt so lang,
+/// gegen Versuche von vielen Adressen; eine richtige PIN setzt das zurück).</summary>
 public sealed class LoginGuard
 {
     public const int GlobalMax = 20;
@@ -457,6 +482,7 @@ public sealed class LoginGuard
     private readonly Dictionary<string, (int Fails, DateTime Until)> _ip = [];
     private readonly Queue<DateTime> _recent = new();
     private DateTime _allUntil;
+    private int _allLocks;
 
     public TimeSpan? Locked(string ip, DateTime now)
     {
@@ -475,12 +501,12 @@ public sealed class LoginGuard
             _ip[ip] = (fails, fails >= 5 ? now.AddMinutes(5 * (fails - 4)) : DateTime.MinValue);
             _recent.Enqueue(now);
             while (_recent.Count > 0 && now - _recent.Peek() > Window) _recent.Dequeue();
-            if (_recent.Count >= GlobalMax) { _allUntil = now + Window; _recent.Clear(); }
+            if (_recent.Count >= GlobalMax) { _allUntil = now + Window * (1 << Math.Min(_allLocks++, 8)); _recent.Clear(); }
         }
     }
 
     public void Success(string ip)
     {
-        lock (_g) _ip.Remove(ip);
+        lock (_g) { _ip.Remove(ip); _allLocks = 0; }
     }
 }

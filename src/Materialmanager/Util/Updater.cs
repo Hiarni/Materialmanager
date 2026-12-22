@@ -70,7 +70,7 @@ public sealed class Updater : IDisposable
     private void SetFf(string state, string? error = null)
     {
         FfState = state;
-        FfError = error;
+        FfError = error is null ? null : Tr.Message(error);
         Changed?.Invoke();
     }
 
@@ -90,7 +90,7 @@ public sealed class Updater : IDisposable
         catch (Exception ex)
         {
             Log.Info("ffmpeg", "Prüfung: " + ex.Message);
-            SetFf("error", ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zu GitHub." : ex.Message);
+            SetFf("error", ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zum Download-Server." : ex.Message);
         }
     }
 
@@ -102,7 +102,7 @@ public sealed class Updater : IDisposable
         SetFf("downloading");
         try
         {
-            var progress = new Progress<(long got, long total)>(p => { FfProgress = p; Changed?.Invoke(); });
+            var progress = new Progress<(long got, long total)>(p => { var old = FfProgress; FfProgress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
             await Ffmpeg.InstallAsync(_http, _ffOffer, progress);
             await Task.Run(() => Ffmpeg.Prune());
             SetFf("current");
@@ -114,10 +114,13 @@ public sealed class Updater : IDisposable
         }
     }
 
+    // Fortschritt nur bei jedem neuen Prozent melden, nicht bei jedem gelesenen Block (tausende je Download)
+    private static long Pct((long got, long total) p) => p.total > 0 ? p.got * 100 / p.total : p.got >> 20;
+
     private void Set(string state, string? error = null)
     {
         State = state;
-        Error = error;
+        Error = error is null ? null : Tr.Message(error);
         Changed?.Invoke();
     }
 
@@ -173,7 +176,7 @@ public sealed class Updater : IDisposable
         Set("downloading");
         try
         {
-            var progress = new Progress<(long got, long total)>(p => { Progress = p; Changed?.Invoke(); });
+            var progress = new Progress<(long got, long total)>(p => { var old = Progress; Progress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
             _prepared = await AppUpdate.PrepareAsync(_http, _latest, exe, progress);
             Set("ready");
         }

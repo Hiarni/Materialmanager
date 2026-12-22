@@ -318,7 +318,7 @@ public sealed class AppHost : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Emit("toast", new { kind = "error", text = ex.Message });
+            Emit("toast", new { kind = "error", text = Tr.Message(ex.Message) });
         }
     }
 

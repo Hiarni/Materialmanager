@@ -7,6 +7,8 @@ public static class Autostart
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "Materialmanager";
+    // Abschalten im Task-Manager (Autostart) landet hier, nicht im Run-Schlüssel
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     public const string Flag = "--autostart";
 
     public static bool IsOn()
@@ -14,7 +16,10 @@ public static class Autostart
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(RunKey);
-            return k?.GetValue(Name) is string;
+            if (k?.GetValue(Name) is not string) return false;
+            // Erstes Byte ungerade = im Task-Manager deaktiviert
+            using var a = Registry.CurrentUser.OpenSubKey(ApprovedKey);
+            return a?.GetValue(Name) is not byte[] { Length: > 0 } b || (b[0] & 1) == 0;
         }
         catch { return false; }
     }
@@ -26,5 +31,7 @@ public static class Autostart
         using var k = Registry.CurrentUser.CreateSubKey(RunKey);
         if (on && Environment.ProcessPath is { Length: > 0 } exe) k.SetValue(Name, $"\"{exe}\" {Flag}");
         else k.DeleteValue(Name, false);
+        // Einschalten in der App gilt auch, wenn es im Task-Manager einmal deaktiviert wurde
+        try { using var a = Registry.CurrentUser.OpenSubKey(ApprovedKey, true); a?.DeleteValue(Name, false); } catch { }
     }
 }

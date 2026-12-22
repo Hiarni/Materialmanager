@@ -56,7 +56,8 @@ public sealed class MainForm : Form
             _startHidden = trayOn;
             WindowState = FormWindowState.Minimized;
         }
-        if (autostarted) Util.Autostart.Set(true);   // Pfad auffrischen, falls die EXE verschoben wurde
+        // Pfad auffrischen, falls die EXE verschoben wurde (gesperrte Registry darf den Start nicht verhindern)
+        if (autostarted) try { Util.Autostart.Set(true); } catch (Exception ex) { Log.Error("Autostart", ex); }
 
         // Ein zweiter Start holt dieses Fenster nach vorn
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
@@ -108,7 +109,9 @@ public sealed class MainForm : Form
         if (b is { Length: 4 })
         {
             var r = new Rectangle(b[0], b[1], b[2], b[3]);
-            if (Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(r)) && r.Width >= 600 && r.Height >= 400)
+            // Titelleiste muss auf einem vorhandenen Bildschirm liegen (sonst nach dem Abstecken unerreichbar)
+            var grip = new Point(r.X + r.Width / 2, r.Y + 10);
+            if (Screen.AllScreens.Any(s => s.WorkingArea.Contains(grip)) && r.Width >= 600 && r.Height >= 400)
             {
                 Bounds = r;
                 if (max) WindowState = FormWindowState.Maximized;
@@ -248,17 +251,30 @@ public sealed class MainForm : Form
             }
             return;
         }
-        e.Cancel = true;
         var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBoundsRect();
-        var max = WindowState == FormWindowState.Maximized;
+        // Aus dem Infobereich beendet ist das Fenster minimiert: dann gilt der Zustand vor dem Minimieren
+        var max = (WindowState == FormWindowState.Minimized ? _lastShownState : WindowState) == FormWindowState.Maximized;
         _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
+        // Windows fährt herunter oder meldet ab: nicht aufhalten (sonst „verhindert das Herunterfahren“),
+        // sofort speichern und ein fertiges Update noch einsetzen
+        if (e.CloseReason == CloseReason.WindowsShutDown)
+        {
+            _closingDone = true;
+            try { _host.Store.Flush(); } catch (Exception ex) { Log.Error("Store", ex); }
+            try { _tray.Dispose(); } catch { }
+            try { _host.Updater.ApplyOnExit(); } catch (Exception ex) { Log.Error("Update", ex); }
+            return;
+        }
+        e.Cancel = true;
         try { await _host.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4)); } catch { }
         _showWait.Unregister(null);
         _showSignal.Dispose();
         _tray.Dispose();
         // Ein fertig geladenes Update erst jetzt einsetzen, nie mitten in der Arbeit
-        var swapped = _host.Updater.ApplyOnExit();
-        if (_restartAfterExit && swapped && Environment.ProcessPath is { } exe)
+        _host.Updater.ApplyOnExit();
+        // Auch wenn der Austausch scheiterte (z. B. Virenscanner prüft die neue Datei noch): die alte Fassung neu starten,
+        // statt einfach zu verschwinden
+        if (_restartAfterExit && Environment.ProcessPath is { } exe)
         {
             try { Process.Start(new ProcessStartInfo(exe, "--restart") { UseShellExecute = false }); }
             catch (Exception ex) { Log.Error("Update", ex); }
@@ -414,7 +430,16 @@ public sealed class MainForm : Form
             core.GetDevToolsProtocolEventReceiver("Runtime.exceptionThrown").DevToolsProtocolEventReceived += (_, a) => Log.Info("JS", a.ParameterObjectAsJson[..Math.Min(1500, a.ParameterObjectAsJson.Length)]);
             core.GetDevToolsProtocolEventReceiver("Runtime.consoleAPICalled").DevToolsProtocolEventReceived += (_, a) => Log.Info("JS-Konsole", a.ParameterObjectAsJson[..Math.Min(800, a.ParameterObjectAsJson.Length)]);
         }
-        core.ProcessFailed += (_, e) => Log.Info("WebView", $"Prozessfehler: {e.ProcessFailedKind} {e.Reason}");
+        core.ProcessFailed += (_, e) =>
+        {
+            Log.Info("WebView", $"Prozessfehler: {e.ProcessFailedKind} {e.Reason}");
+            // Abgestürzte oder hängende Seite neu laden, sonst bleibt das Fenster bis zum Neustart leer
+            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+            {
+                _ready = false;
+                try { core.Reload(); } catch (Exception ex) { Log.Error("WebView", ex); }
+            }
+        };
         _host.Start();
         _web.Source = new Uri(Origin + "index.html");
     }
