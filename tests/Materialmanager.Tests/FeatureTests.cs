@@ -687,3 +687,35 @@ public class PlateClearedTests
         Assert.Equal(new DateTime(2026, 12, 23, 3, 30, 0), PrinterManager.PlateCheckFrom(sp, at));
     }
 }
+
+public class ProgramRound15Tests
+{
+    [Fact]
+    public void RevealChecksPermissionBeforeTouchingTheDisk()
+    {
+        // Ein Server, den es nicht gibt: ohne Erlaubnis darf nicht erst nachgesehen werden (sonst „nicht erreichbar“)
+        var ex = Assert.ThrowsAny<Exception>(() => Materialmanager.Bridge.AppHost.RevealTarget(@"\\mm-gibt-es-nicht.invalid\s\x.3mf", _ => false));
+        Assert.IsType<UnauthorizedAccessException>(ex);
+    }
+
+    [Fact]
+    public void SaveTextOnlyWritesCsvAndJson()
+    {
+        Assert.True(Materialmanager.Bridge.AppHost.SaveTextAllowed(@"C:\a\Spulen.csv"));
+        Assert.True(Materialmanager.Bridge.AppHost.SaveTextAllowed(@"C:\a\profil.JSON"));
+        Assert.False(Materialmanager.Bridge.AppHost.SaveTextAllowed(@"C:\a\Spulen-2026.cmd"));
+        Assert.False(Materialmanager.Bridge.AppHost.SaveTextAllowed(@"C:\a\Spulen.csv.bat"));
+        Assert.False(Materialmanager.Bridge.AppHost.SaveTextAllowed(@"C:\a\Spulen"));
+    }
+
+    [Fact]
+    public void FfmpegFromAnOpenFolderNeedsChoose()
+    {
+        var open = new FfmpegFound(@"C:\ffmpeg\bin\ffmpeg.exe", "?", "system");
+        var pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ffmpeg", "bin", "ffmpeg.exe");
+        var safe = new FfmpegFound(pf, "7.1", "system");
+        Assert.NotNull(Materialmanager.Bridge.AppHost.FfmpegPathProblem(open.Path, [open, safe]));
+        Assert.Null(Materialmanager.Bridge.AppHost.FfmpegPathProblem(pf, [open, safe]));
+        Assert.NotNull(Materialmanager.Bridge.AppHost.FfmpegPathProblem(@"D:\x\ffmpeg.exe", [open, safe]));
+    }
+}

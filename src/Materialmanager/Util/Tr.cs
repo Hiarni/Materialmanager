@@ -107,6 +107,8 @@ public static class Tr
         ["Die geladene Datei ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded file is damaged (checksum mismatch). Nothing was changed.",
         ["Dieser Pfad liegt außerhalb deiner Bibliotheksordner."] = "This path is outside your library folders.",
         ["Ungültiger Pfad."] = "Invalid path.",
+        ["Gespeichert werden hier nur CSV- und JSON-Dateien."] = "Only CSV and JSON files can be saved here.",
+        ["Dieses ffmpeg liegt in einem Ordner, in den jedes Konto schreiben kann. Bitte über „Wählen“ bestätigen."] = "This ffmpeg is in a folder every account can write to. Please confirm it with “Choose”.",
         ["Die Datei ließ sich nicht verschieben (noch geöffnet?)."] = "The file could not be moved (still open?).",
         ["Ordner bitte über „Ändern“ wählen."] = "Please choose the folder with “Change”.",
         ["Den Slicer bitte über „Wählen“ auswählen."] = "Please choose the slicer with “Choose”.",

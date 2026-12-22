@@ -413,8 +413,8 @@ public sealed class AppHost : IAsyncDisposable
         if (s.SlicerPath != "" && !Same(s.SlicerPath, before.SlicerPath) && !TakePicked(s.SlicerPath))
             throw new InvalidOperationException("Den Slicer bitte über „Wählen“ auswählen.");
         if (s.FfmpegPath != "" && !Same(s.FfmpegPath, before.FfmpegPath) && !TakePicked(s.FfmpegPath)
-            && !Ffmpeg.Installed().Any(f => Same(f.Path, s.FfmpegPath)))
-            throw new InvalidOperationException("ffmpeg bitte aus der Liste oder über „Wählen“ auswählen.");
+            && FfmpegPathProblem(s.FfmpegPath, Ffmpeg.Installed()) is { } problem)
+            throw new InvalidOperationException(problem);
     }
 
     /// <summary>Nach dem Speichern der Einstellungen oder dem Einspielen einer Sicherung: Sprache, Handy-Seite, Infobereich,
@@ -458,6 +458,18 @@ public sealed class AppHost : IAsyncDisposable
         return full;
     }
 
+    /// <summary>ffmpeg aus der Liste ohne „Wählen“: nur aus geschützten Ordnern (Programme, WinGet). „C:\ffmpeg\bin“ oder
+    /// Ordner aus PATH kann jedes Konto anlegen; dort muss der Nutzer die Datei selbst wählen.</summary>
+    public static string? FfmpegPathProblem(string path, IEnumerable<FfmpegFound> installed)
+    {
+        if (!installed.Any(f => string.Equals(Files.Library.Full(f.Path), Files.Library.Full(path), StringComparison.OrdinalIgnoreCase)))
+            return "ffmpeg bitte aus der Liste oder über „Wählen“ auswählen.";
+        return Ffmpeg.Trusted(path) ? null : "Dieses ffmpeg liegt in einem Ordner, in den jedes Konto schreiben kann. Bitte über „Wählen“ bestätigen.";
+    }
+
+    /// <summary>Gespeichert wird aus der Oberfläche nur CSV und JSON: Filter und Name kommen von dort, eine „.cmd“ wäre ein Programm.</summary>
+    public static bool SaveTextAllowed(string path) => Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".json";
+
     /// <summary>Kamerafotos: eigener Ordner unter „Bilder“.</summary>
     public static string PhotoDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Materialmanager");
 
@@ -467,12 +479,13 @@ public sealed class AppHost : IAsyncDisposable
     {
         var full = Files.Library.Full(path);
         if (full.Contains('"')) throw new InvalidOperationException("Ungültiger Pfad.");
+        // Erst die Erlaubnis, dann die Platte: schon das Nachsehen auf „\\fremder-server\…“ schickt die Windows-Anmeldung dorthin
+        var inPhotos = string.Equals(Path.GetDirectoryName(full), Files.Library.Full(PhotoDir), StringComparison.OrdinalIgnoreCase);
+        if (!inPhotos && !allowed(full)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
         if (!File.Exists(full) && !Directory.Exists(full))
             // NAS schläft: der Ordner darüber fehlt auch, die Datei ist nicht unbedingt weg
             throw Directory.Exists(Path.GetDirectoryName(full)) ? new FileNotFoundException("Die Datei gibt es nicht mehr.")
                 : new IOException("Der Ordner ist gerade nicht erreichbar.");
-        var inPhotos = string.Equals(Path.GetDirectoryName(full), Files.Library.Full(PhotoDir), StringComparison.OrdinalIgnoreCase);
-        if (!inPhotos && !allowed(full)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
         return full;
     }
 
@@ -1123,29 +1136,43 @@ public sealed class AppHost : IAsyncDisposable
             foreach (var name in dlg.FileNames) _picked[Path.GetFullPath(name)] = DateTime.UtcNow;
             return B(p, "multi") ? dlg.FileNames : dlg.FileName;
         }));
-        On("data.exportJson", _ => _form.Ui(() =>
+        // Die Dialoge im Fenster-Thread, Lesen und Schreiben danach im Hintergrund (großes CSV, langsames NAS friert sonst ein)
+        On("data.exportJson", _ =>
         {
-            using var dlg = new SaveFileDialog { Title = "Sicherung speichern", Filter = "JSON|*.json", FileName = $"Materialmanager-Sicherung-{DateTime.Now:yyyy-MM-dd}.json" };
-            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
-            File.WriteAllText(dlg.FileName, Store.ExportJson());
-            return dlg.FileName;
-        }));
-        On("data.saveText", p => _form.Ui(() =>
+            var file = _form.Ui(() =>
+            {
+                using var dlg = new SaveFileDialog { Title = "Sicherung speichern", Filter = "JSON|*.json", FileName = $"Materialmanager-Sicherung-{DateTime.Now:yyyy-MM-dd}.json" };
+                return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.FileName : null;
+            });
+            if (file == null) return null;
+            File.WriteAllText(file, Store.ExportJson());
+            return file;
+        });
+        On("data.saveText", p =>
         {
-            using var dlg = new SaveFileDialog { Title = S(p, "title"), Filter = S(p, "filter"), FileName = S(p, "name") };
-            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            var file = _form.Ui(() =>
+            {
+                using var dlg = new SaveFileDialog { Title = S(p, "title"), Filter = S(p, "filter"), FileName = Path.GetFileName(S(p, "name")) };
+                return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.FileName : null;
+            });
+            if (file == null) return null;
+            if (!SaveTextAllowed(file)) throw new InvalidOperationException("Gespeichert werden hier nur CSV- und JSON-Dateien.");
             // CSV mit BOM (Excel erkennt sonst die Umlaute nicht), JSON-Profile ohne (Slicer lesen es sonst nicht immer)
             var bom = !(p.TryGetProperty("bom", out var b) && b.ValueKind == JsonValueKind.False);
-            File.WriteAllText(dlg.FileName, S(p, "content"), new System.Text.UTF8Encoding(bom));
-            return dlg.FileName;
-        }));
-        On("data.readText", p => _form.Ui(() =>
+            File.WriteAllText(file, S(p, "content"), new System.Text.UTF8Encoding(bom));
+            return file;
+        });
+        On("data.readText", p =>
         {
-            using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") };
-            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
-            _picked[Path.GetFullPath(dlg.FileName)] = DateTime.UtcNow;
-            return (object?)new { path = dlg.FileName, content = File.ReadAllText(dlg.FileName) };
-        }));
+            var file = _form.Ui(() =>
+            {
+                using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") };
+                return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.FileName : null;
+            });
+            if (file == null) return null;
+            _picked[Path.GetFullPath(file)] = DateTime.UtcNow;
+            return (object?)new { path = file, content = File.ReadAllText(file) };
+        });
         On("data.importJson", p =>
         {
             // Nur eine im Dialog gewählte Datei, gelesen hier: der Inhalt kommt nicht aus der Oberfläche
