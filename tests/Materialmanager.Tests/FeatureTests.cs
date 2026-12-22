@@ -547,3 +547,49 @@ public class OpenRound14Tests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public class ScheduleRound14Tests
+{
+    [Fact]
+    public void AnEndSincePlanningBlocksThePlan()
+    {
+        var sp = new ScheduledPrint { PrinterId = "p", CreatedAt = "2026-12-21T22:00:00", At = "2026-12-22T06:00:00" };
+        var from = PrinterManager.PlateCheckFrom(sp, DateTime.Parse(sp.At));
+        Assert.Equal(new DateTime(2026, 12, 21, 22, 0, 0), from);
+        // Druck A endet um 01:00, also nach dem Planen und vor der Startzeit: Teil liegt noch auf der Platte
+        var jobs = new[] { new PrintJob { PrinterId = "p", EndedAt = "2026-12-22T01:00:00" } };
+        Assert.True(PrinterManager.BusyAtStart(jobs, "p", from));
+        Assert.False(PrinterManager.BusyAtStart(jobs, "p", DateTime.Parse(sp.At)));
+    }
+
+    [Fact]
+    public void OnlyARecentlySentPlanIsConfirmedByAStart()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        Assert.True(PrinterManager.Confirmable(new ScheduledPrint { PrinterId = "p", State = "failed", SentAt = "2026-12-22T08:00:00" }, "p", now));
+        Assert.False(PrinterManager.Confirmable(new ScheduledPrint { PrinterId = "p", State = "failed", SentAt = "2026-12-21T08:00:00" }, "p", now));
+        Assert.False(PrinterManager.Confirmable(new ScheduledPrint { PrinterId = "p", State = "failed", SentAt = null }, "p", now));
+        Assert.False(PrinterManager.Confirmable(new ScheduledPrint { PrinterId = "q", State = "started", SentAt = "2026-12-22T08:50:00" }, "p", now));
+        Assert.False(PrinterManager.Confirmable(new ScheduledPrint { PrinterId = "p", State = "waiting", SentAt = "2026-12-22T08:50:00" }, "p", now));
+    }
+
+    [Fact]
+    public void AnOfflinePrinterGetsTwoHoursBeforeTheVerdict()
+    {
+        var sp = new ScheduledPrint { State = "started", SentAt = "2026-12-22T02:00:00" };
+        Assert.True(PrinterManager.SentTooLong(sp, new DateTime(2026, 12, 22, 2, 15, 0)));
+        Assert.False(PrinterManager.SentTooLong(sp, new DateTime(2026, 12, 22, 2, 15, 0), TimeSpan.FromHours(2)));
+        Assert.True(PrinterManager.SentTooLong(sp, new DateTime(2026, 12, 22, 4, 1, 0), TimeSpan.FromHours(2)));
+    }
+
+    [Fact]
+    public void ElapsedTimeIgnoresTheClockChange()
+    {
+        // Frühjahr: 01:59 → 03:00 sind in Wien 1 Minute; ohne Sommerzeit-Regel bleibt es bei der reinen Differenz
+        var tz = TimeZoneInfo.Local;
+        var a = new DateTime(2027, 3, 28, 1, 59, 0);
+        var b = new DateTime(2027, 3, 28, 3, 0, 0);
+        var expected = tz.IsDaylightSavingTime(b) && !tz.IsDaylightSavingTime(a) ? TimeSpan.FromMinutes(1) : b - a;
+        Assert.Equal(expected, PrinterManager.Since(a, b));
+    }
+}
