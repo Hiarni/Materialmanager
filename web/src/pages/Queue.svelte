@@ -9,7 +9,8 @@
   import MovePicker from '../dialogs/MovePicker.svelte'
   import type { FileEntry, FilamentUse } from '../lib/types'
   import { matchStock } from '../lib/match'
-  import { duration, shortDuration, grams, colorDistance, money, num } from '../lib/util'
+  import { duration, shortDuration, grams, colorDistance, money } from '../lib/util'
+  import { mm } from '../lib/nozzles'
   import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf } from '../lib/insights'
   import { slotName } from '../lib/state.svelte'
   import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
@@ -338,7 +339,7 @@
                 {#if (plateOf(e)?.grams ?? e.info?.grams)}<span><Icon name="weight" size={13} /> {grams(plateOf(e)?.grams ?? e.info?.grams ?? 0, 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
                 {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
-                {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => num(parseFloat(x), 2)).join(' / ')} mm</span>{/if}
+                {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => parseFloat(x)).filter((x) => x > 0).map((x) => mm(x)).join(' / ')}</span>{/if}
                 {#if plan}<span class="planned"><Icon name="clock" size={13} /> {t('geplant {at}', { at: when(plan.at) })}</span>
                 {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? t('Läuft in die Ruhezeit ({from}–{to})', { from: cfg.quietFrom, to: cfg.quietTo }) : t('Start etwa {at}', { at: dayHm(tp.start) })}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> {t('fertig {at}', { at: dayHm(tp.end) })}</span>{/if}
                 {#if cost && cost.total > 0}<span title={t('Material {x}', { x: money(cost.material, cfg.currency) }) + (cost.energy ? t(', Strom {x}', { x: money(cost.energy, cfg.currency) }) : '') + (cost.estimated ? ` (${t('teils mit Durchschnittspreis')})` : '') + (cost.unknown ? t(', ohne Preis für ein Filament') : '')}><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, cfg.currency)}</span>{/if}

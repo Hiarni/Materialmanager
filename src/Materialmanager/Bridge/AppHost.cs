@@ -56,7 +56,7 @@ public sealed class AppHost : IAsyncDisposable
         Printers.Notify += (ev, data) => { Emit(ev, data); NotifyWindows(ev, data); };
         Printers.PushRequest += PushEvent;
         Printers.CameraFrame += (id, jpeg) => Emit("camera.frame", new { id, data = Convert.ToBase64String(jpeg) });
-        Printers.CameraFailed += (id, msg) => Emit("camera.error", new { id, message = msg });
+        Printers.CameraFailed += (id, msg) => Emit("camera.error", new { id, message = Tr.Message(msg) });
 
         Register();
     }
@@ -591,8 +591,10 @@ public sealed class AppHost : IAsyncDisposable
         });
         On("jobs.delete", p =>
         {
-            // Ein laufender Druck würde sofort neu angelegt (doppelte Hinweise, Aufnahme ohne Ende)
-            if (Store.Read(d => d.Jobs.Any(j => j.Id == S(p, "id") && j.Result == "running")))
+            // Ein Druck, der am Drucker wirklich läuft, würde sofort neu angelegt (doppelte Hinweise, Aufnahme ohne Ende).
+            // Hängt er nur noch als „läuft“ (Drucker aus, abgeschaltet), darf er weg.
+            var running = Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == S(p, "id") && j.Result == "running"));
+            if (running != null && Printers.PrintingNow(running.PrinterId))
                 throw new InvalidOperationException("Ein laufender Druck lässt sich nicht löschen.");
             Store.Write(d => d.Jobs.RemoveAll(j => j.Id == S(p, "id")));
             return null;

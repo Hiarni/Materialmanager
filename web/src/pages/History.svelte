@@ -63,7 +63,7 @@
   const jobs = $derived(
     [...app.data.jobs]
       .filter((j) => inRange(j.startedAt))
-      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? isFailed(j) : j.result === filter))
+      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? isFailed(j) || j.result === 'cancelled' : j.result === filter))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
   )
 

@@ -127,9 +127,10 @@ public sealed class Inventory
         {
             foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
             {
-                if (s.Status != status) AddLog(s, StatusText(status));
-                s.Status = status;
-                AutoStatus(s);   // leere Spule zurück in den Bestand: gilt als leer, nicht als aktiv
+                // Leere Spule zurück in den Bestand: gilt gleich als leer, nicht als aktiv (ein Eintrag im Verlauf)
+                var next = status == "active" && s.Remaining <= 0.5 ? "empty" : status;
+                if (s.Status != next) AddLog(s, StatusText(next));
+                s.Status = next;
                 s.UpdatedAt = Now.Iso();
             }
             if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));

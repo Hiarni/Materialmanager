@@ -432,8 +432,9 @@ public sealed class MainForm : Form
         core.ProcessFailed += (_, e) =>
         {
             Log.Info("WebView", $"Prozessfehler: {e.ProcessFailedKind} {e.Reason}");
-            // Abgestürzte oder hängende Seite neu laden, sonst bleibt das Fenster bis zum Neustart leer
-            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+            // Abgestürzte Seite neu laden, sonst bleibt das Fenster bis zum Neustart leer. Eine nur kurz hängende Seite
+            // (großes STL wird gelesen) nicht: das Neuladen würde offene, ungespeicherte Eingaben verwerfen.
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
                 _ready = false;
                 try { core.Reload(); } catch (Exception ex) { Log.Error("WebView", ex); }

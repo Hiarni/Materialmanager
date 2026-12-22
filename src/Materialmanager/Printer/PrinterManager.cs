@@ -119,6 +119,13 @@ public sealed class PrinterManager : IAsyncDisposable
 
     public List<PrinterStatus> All() => _printers.Values.Select(p => Enrich(p.Status())).ToList();
 
+    /// <summary>Druckt dieser Drucker gerade wirklich (verbunden und im Druck)? Ausgeschaltete oder getrennte nie.</summary>
+    public bool PrintingNow(string? printerId)
+    {
+        if (printerId == null || !_printers.TryGetValue(printerId, out var p) || p.Link != "online") return false;
+        return p.Status().Stage is "RUNNING" or "PAUSE" or "PREPARE";
+    }
+
     public BambuPrinter Get(string id) =>
         _printers.TryGetValue(id, out var p) ? p : throw new InvalidOperationException("Diesen Drucker gibt es nicht.");
 
@@ -1085,7 +1092,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         else
         {
-            Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: ", "Video recording stopped: ") + error });
+            Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: ", "Video recording stopped: ") + Tr.Message(error) });
             if (_liveViaRec.TryRemove(printerId, out _)) CameraFailed?.Invoke(printerId, error);
         }
         Notify?.Invoke("recording.changed", new { id = printerId, recording = false });

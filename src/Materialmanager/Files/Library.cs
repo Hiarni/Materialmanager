@@ -852,6 +852,8 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Überwachung
 
+    private bool _disposed;
+
     public void RestartWatchers()
     {
         lock (_watchers) RestartWatchersLocked();
@@ -861,6 +863,8 @@ public sealed class Library : IDisposable
     {
         foreach (var w in _watchers) w.Dispose();
         _watchers.Clear();
+        // Beim Beenden kann der Start im Hintergrund (NAS mit langer Wartezeit) noch laufen: dann keine neuen Wächter
+        if (_disposed) return;
         foreach (var r in AllRootPaths())
         {
             if (!Directory.Exists(r)) continue;
@@ -908,6 +912,7 @@ public sealed class Library : IDisposable
         Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
         {
             Interlocked.Exchange(ref _restartPending, 0);
+            if (_disposed) return;
             try { RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }
         });
     }
@@ -921,7 +926,7 @@ public sealed class Library : IDisposable
     private void Touch(string path)
     {
         lock (_changedDirs) _changedDirs.Add(System.IO.Path.GetDirectoryName(path) ?? path);
-        _changeTimer.Change(500, Timeout.Infinite);
+        try { _changeTimer.Change(500, Timeout.Infinite); } catch (ObjectDisposedException) { }
     }
 
     private void FireChanged()
@@ -949,8 +954,16 @@ public sealed class Library : IDisposable
     {
         try
         {
-            // Einträge auf gerade nicht erreichbaren Laufwerken (NAS aus) behalten, sonst wird später alles neu gelesen
-            var snapshot = _cache.Where(kv => File.Exists(kv.Key) || !Directory.Exists(System.IO.Path.GetDirectoryName(kv.Key)))
+            // Einträge auf gerade nicht erreichbaren Laufwerken (NAS aus) behalten, sonst wird später alles neu gelesen.
+            // Nur das Laufwerk zählt: ein umbenannter oder gelöschter Ordner auf einem erreichbaren Laufwerk fliegt raus.
+            var roots = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool Reachable(string file)
+            {
+                var r = System.IO.Path.GetPathRoot(file) ?? "";
+                if (!roots.TryGetValue(r, out var ok)) roots[r] = ok = r.Length > 0 && Directory.Exists(r);
+                return ok;
+            }
+            var snapshot = _cache.Where(kv => File.Exists(kv.Key) || !Reachable(kv.Key))
                 .ToDictionary(kv => kv.Key, kv => kv.Value);
             File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
         }
@@ -959,7 +972,12 @@ public sealed class Library : IDisposable
 
     public void Dispose()
     {
-        foreach (var w in _watchers) w.Dispose();
+        lock (_watchers)
+        {
+            _disposed = true;
+            foreach (var w in _watchers) w.Dispose();
+            _watchers.Clear();
+        }
         foreach (var t in _pendingDownloads.Values) t.Dispose();
         _changeTimer.Dispose();
         _saveTimer.Dispose();

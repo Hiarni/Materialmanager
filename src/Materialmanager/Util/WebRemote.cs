@@ -172,6 +172,14 @@ public sealed class WebRemote : IDisposable
                 try { list.Add(n.GetIPProperties().DnsSuffix); } catch { }
         }
         catch { }
+        // Globale Suchliste und Domäne (Tailscale MagicDNS, feste IP ohne Verbindungs-Suffix)
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters");
+            foreach (var name in new[] { "SearchList", "Domain", "NV Domain" })
+                if (k?.GetValue(name) is string v) list.AddRange(v.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch { }
         list = list.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         _suffixes = (list, DateTime.UtcNow);
         return list;
