@@ -421,7 +421,7 @@ public sealed class PrinterManager : IAsyncDisposable
             // Gedruckt, ohne dass die App es sah: im Verlauf festhalten, damit geplante Drucke nicht auf sein Teil drucken
             // Nicht während eines Starts (die Antwort darauf kann schon den neuen Namen bei altem Stand tragen), und erst,
             // wenn derselbe Stand 30 Sekunden lang gemeldet wurde
-            else if (!printing && running == null && !StartingNow(st.Id) && !_starting.ContainsKey(st.Id)
+            else if (!printing && running == null && !StartingNow(st) && !_starting.ContainsKey(st.Id)
                      && _store.Read(d => ForeignEnd(d.Jobs, d.EndsSeen, st)))
             {
                 var key = EndKey(st);
@@ -602,9 +602,12 @@ public sealed class PrinterManager : IAsyncDisposable
         return last != null && !string.Equals(Library.StripExt(last.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Eben ein Start geschickt (die Antwort kommt in Sekunden); alte Vormerkungen zählen hier nicht.</summary>
-    private bool StartingNow(string printerId) =>
-        _pending.TryGetValue(printerId, out var pe) && DateTime.Now - pe.At < TimeSpan.FromMinutes(2);
+    /// <summary>Eben ein Start geschickt (die Antwort kommt in Sekunden), oder ein geplanter Start derselben Datei wartet noch
+    /// auf die Bestätigung am Drucker-Bildschirm. Eine alte Vormerkung für eine andere Datei sperrt nicht.</summary>
+    private bool StartingNow(PrinterStatus st) =>
+        _pending.TryGetValue(st.Id, out var pe)
+        && (DateTime.Now - pe.At < TimeSpan.FromMinutes(2)
+            || DateTime.Now - pe.At <= pe.Keep && string.Equals(Library.StripExt(pe.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase));
 
     public static string EndKey(PrinterStatus st) => $"{st.Stage}|{Library.StripExt(st.File)}";
 
