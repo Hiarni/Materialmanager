@@ -904,3 +904,28 @@ public class ShoppingTests
         Assert.Equal(2, d.EmptySpools[0].Count);
     }
 }
+
+public class ScheduleRound16Tests
+{
+    [Fact]
+    public void AForeignEndCountsOnlyAfterThirtySecondsOfTheSameState()
+    {
+        var cand = new System.Collections.Concurrent.ConcurrentDictionary<string, (string Key, DateTime At)>();
+        var t0 = new DateTime(2026, 12, 22, 7, 5, 0);
+        Assert.False(PrinterManager.EndMatured(cand, "pr1", "FINISH|C", t0));
+        Assert.False(PrinterManager.EndMatured(cand, "pr1", "FINISH|C", t0.AddSeconds(20)));
+        Assert.True(PrinterManager.EndMatured(cand, "pr1", "FINISH|C", t0.AddSeconds(30)));
+        // Anderer Stand: von vorn
+        Assert.False(PrinterManager.EndMatured(cand, "pr1", "FAILED|C", t0.AddSeconds(40)));
+        // Je Drucker getrennt
+        Assert.False(PrinterManager.EndMatured(cand, "pr2", "FINISH|C", t0.AddSeconds(40)));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]   // fremdes Ende noch in der Prüfung: nicht auf sein Teil drucken
+    [InlineData(true, false, true, false)]   // anderer Start wartet auf Bestätigung am Drucker
+    [InlineData(false, false, false, false)]
+    public void APlanWaitsWhileAForeignEndOrAnotherStartIsPending(bool ready, bool foreign, bool starting, bool expected) =>
+        Assert.Equal(expected, PrinterManager.FreeForPlan(ready, foreign, starting));
+}

@@ -419,32 +419,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (result == "finished" && !late && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
             // Gedruckt, ohne dass die App es sah: im Verlauf festhalten, damit geplante Drucke nicht auf sein Teil drucken
-            // Nicht während eines Starts (die Antwort darauf kann schon den neuen Namen bei altem Stand tragen), und erst,
-            // wenn derselbe Stand 30 Sekunden lang gemeldet wurde
-            else if (!printing && running == null && !StartingNow(st) && !_starting.ContainsKey(st.Id)
-                     && _store.Read(d => ForeignEnd(d.Jobs, d.EndsSeen, st)))
-            {
-                var key = EndKey(st);
-                var cand = _endCandidate.AddOrUpdate(st.Id, _ => (key, DateTime.Now), (_, old) => old.Key == key ? old : (key, DateTime.Now));
-                if (DateTime.Now - cand.At >= TimeSpan.FromSeconds(30))
-                {
-                    var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
-                    var result = EndResult(st.Stage, st.PrintErrorCode);
-                    _store.Write(d =>
-                    {
-                        if (!ForeignEnd(d.Jobs, d.EndsSeen, st)) return;
-                        d.EndsSeen[st.Id] = key;
-                        d.Jobs.Add(new PrintJob
-                        {
-                            Name = st.File, PrinterId = st.Id, StartedAt = now, EndedAt = now, EndSeenAt = now,
-                            Result = result, Percent = st.Percent, Booked = true,
-                            Note = Tr.T("Gedruckt, während die App nicht zusah. Dauer und Verbrauch sind unbekannt.", "Printed while the app was not watching. Duration and usage are unknown."),
-                        });
-                        Data.Maintenance.TrimJobs(d, 3000);
-                    });
-                    _endCandidate.TryRemove(st.Id, out _);
-                }
-            }
+            else if (!printing && running == null) CheckForeign(st);
             else _endCandidate.TryRemove(st.Id, out _);
         }
         WatchCooling(p, st, printing);
@@ -608,6 +583,47 @@ public sealed class PrinterManager : IAsyncDisposable
         _pending.TryGetValue(st.Id, out var pe)
         && (DateTime.Now - pe.At < TimeSpan.FromMinutes(2)
             || DateTime.Now - pe.At <= pe.Keep && string.Equals(Library.StripExt(pe.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Fremdes Druckende prüfen und, sobald derselbe Stand 30 Sekunden lang gemeldet wurde, im Verlauf festhalten.
+    /// Nicht während eines Starts (die Antwort darauf kann schon den neuen Namen bei altem Stand tragen).
+    /// Liefert true, solange ein fremdes Ende noch geprüft wird (dann darf kein geplanter Druck starten). Aufruf unter _jobGate.</summary>
+    private bool CheckForeign(PrinterStatus st)
+    {
+        if (StartingNow(st) || _starting.ContainsKey(st.Id) || !_store.Read(d => ForeignEnd(d.Jobs, d.EndsSeen, st)))
+        {
+            _endCandidate.TryRemove(st.Id, out _);
+            return false;
+        }
+        var key = EndKey(st);
+        if (!EndMatured(_endCandidate, st.Id, key, DateTime.Now)) return true;
+        var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+        var result = EndResult(st.Stage, st.PrintErrorCode);
+        _store.Write(d =>
+        {
+            if (!ForeignEnd(d.Jobs, d.EndsSeen, st)) return;
+            d.EndsSeen[st.Id] = key;
+            d.Jobs.Add(new PrintJob
+            {
+                Name = st.File, PrinterId = st.Id, StartedAt = now, EndedAt = now, EndSeenAt = now,
+                Result = result, Percent = st.Percent, Booked = true,
+                Note = Tr.T("Gedruckt, während die App nicht zusah. Dauer und Verbrauch sind unbekannt.", "Printed while the app was not watching. Duration and usage are unknown."),
+            });
+            Data.Maintenance.TrimJobs(d, 3000);
+        });
+        _endCandidate.TryRemove(st.Id, out _);
+        return false;
+    }
+
+    /// <summary>Derselbe Stand (Schlüssel) seit mindestens 30 Sekunden gemeldet; ein anderer Schlüssel beginnt von vorn.</summary>
+    public static bool EndMatured(ConcurrentDictionary<string, (string Key, DateTime At)> cand, string printerId, string key, DateTime now)
+    {
+        var c = cand.AddOrUpdate(printerId, _ => (key, now), (_, old) => old.Key == key ? old : (key, now));
+        return now - c.At >= TimeSpan.FromSeconds(30);
+    }
+
+    /// <summary>Ein geplanter Druck darf nur starten, wenn der Drucker bereit ist, kein fremdes Druckende mehr geprüft wird
+    /// (sonst druckt er auf dessen Teil) und kein anderer Start auf die Bestätigung am Drucker wartet.</summary>
+    public static bool FreeForPlan(bool ready, bool foreignPending, bool startingNow) => ready && !foreignPending && !startingNow;
 
     public static string EndKey(PrinterStatus st) => $"{st.Stage}|{Library.StripExt(st.File)}";
 
@@ -1262,6 +1278,11 @@ public sealed class PrinterManager : IAsyncDisposable
                     continue;
                 }
                 if (!free) continue;
+                // Fremdes Druckende noch in der 30-Sekunden-Prüfung (gerade gestartet, wieder verbunden) oder ein anderer Start
+                // wartet auf die Bestätigung am Drucker: weiter warten, sonst druckt der Plan auf dessen Teil
+                bool foreign;
+                lock (_jobGate) foreign = st.Stage != "IDLE" && _store.Read(d => !d.Jobs.Any(j => j.PrinterId == st.Id && j.Result == "running")) && CheckForeign(st);
+                if (!FreeForPlan(true, foreign, StartingNow(st))) continue;
                 // Seit dem Planen (oder zur Startzeit) ist ein Druck zu Ende gegangen: sein Teil liegt wohl noch auf der Platte
                 if (DateTime.TryParse(sp.At, out var atB))
                 {
