@@ -53,7 +53,7 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
 | **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
-| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; without a printer via “Printed” |
+| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; after a spool change or with an unclear amount the app asks; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
@@ -102,7 +102,7 @@ For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by
 
 - **Works:** everything locally on the PC, printers on the same network, filament from any brand, your own shop links, phone in the home network (or via Tailscale).
 - **Doesn't:** connecting through the Bambu cloud, automatic prices from shops (the links lead to the shop or a price comparison).
-- **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, daily backup in `Sicherungen` (14 days), optionally also to a folder of your choice (e.g. a NAS). Recordings by default under `Videos\Materialmanager Aufnahmen`. Previews, WebView2 data and log in `%LOCALAPPDATA%\Materialmanager`.
+- **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, daily backup in `Sicherungen` (14 days), optionally also to a folder of your choice (e.g. a NAS). The backup also contains access codes, PIN and tokens, so do not share it. Recordings by default under `Videos\Materialmanager Aufnahmen`. Previews, WebView2 data and log in `%LOCALAPPDATA%\Materialmanager`.
 - **Updates** are only installed when the release signature matches. Without internet everything keeps working except the update check.
 
 ## License and legal

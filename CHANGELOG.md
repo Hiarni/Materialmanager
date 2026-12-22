@@ -8,6 +8,95 @@
 
 </div>
 
+## 1.0.1
+
+- 71 Fehlerbehebungen, keine neuen Funktionen
+- Verbrauch: Die Spule kommt jetzt vom Drucker statt nach Farbe geraten; bei einem Spulenwechsel oder einer nicht lesbaren Druckdatei wird nachgefragt statt falsch gebucht
+- Spulen: Gewogene Reste, Leergewichte und leere Mehrwegspulen stimmen auch nach Buchen, Duplizieren und Refill
+- Dateien: Löschen, Verschieben und Markieren treffen nur, was gerade zu sehen ist
+- „Als neue Spule anlegen“ an einem AMS-Fach funktioniert und ordnet die Spule gleich zu
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-71.svg" alt="71 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Die Verbrauchsliste eines Drucks wird mehrmals vom Drucker geholt, auch nach einem Neustart des Programms |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Eine Buchung zurücknehmen verändert den Rest nicht mehr, wenn die Spule danach gewogen wurde |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Wird ein Druck erst gebucht, nachdem die Spule gewogen wurde, bleibt der gewogene Rest stehen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Selbst gewählte AMS-Fächer gelten auch dann, wenn die Datei erst vom Drucker geholt werden muss |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Bei Drucken aus Bambu Studio kommt die Spule aus der Meldung des Druckers statt aus der ähnlichsten Farbe |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Ist die gedruckte Datei nicht lesbar, wird nachgefragt statt die Menge einer gleichnamigen Datei zu buchen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | „1.000“ beim Buchen von Hand sind tausend Gramm, nicht eins |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Kommt die gedruckte Datei erst nach dem Druckende, zeigt ein offenes Buchungsfenster die richtigen Mengen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | War der PC beim Druckbeginn im Ruhezustand, wird bei einem Spulenwechsel nachgefragt statt auf die falsche Spule zu buchen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Startet am Drucker eine andere Datei, während die Verbindung weg war, bekommt der laufende Druck nicht mehr deren Ergebnis und Fehlermeldung |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Wird eine leere Spule im selben Fach ersetzt, fragt das Programm nach, wie viel von welcher Spule kam |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Scheitert ein Druck, während der PC schläft, wird nach der Menge gefragt statt mit altem Stand gebucht |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Die Zuordnung zu einem leer gemeldeten Fach bleibt bestehen, bis der Drucker die neuen Angaben meldet |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Eine neu zugeordnete Spule übernimmt nicht mehr den K-Wert der vorigen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Entnommene Spulen werden auch mit neuerer Drucker-Firmware erkannt, das Fach zeigt nicht mehr die alte Spule |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Bei zwei Düsen zeigt die App das Fach der Düse, die gerade druckt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | „Als neue Spule anlegen“ am AMS-Fach funktioniert und ordnet die Spule gleich dem Fach zu |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Fächer für 2,85-mm-Spulen am H3C werden richtig erkannt |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Mehrere gleiche Spulen auf einmal übernehmen den eingetragenen Rest, Ort und die Daten |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Nach dem Leeren von „Geöffnet am“ meldet sich die Trocken-Erinnerung wieder |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Ein von Hand angelegtes volles Refill nimmt eine leere Mehrwegspule, die Zahl der leeren Spulen stimmt danach |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Entf und die Aktionen der Auswahl treffen nur noch Spulen, die gerade zu sehen sind |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | „Mit Spule“ statt Refill gibt die abgezogene leere Mehrwegspule wieder zurück |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Wiegen im Bearbeiten-Fenster gilt als gewogen: ein später gebuchter Druck wird nicht noch einmal abgezogen |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | „Lieber wiegen“ ohne eingegebenes Gewicht zählt nicht mehr als Wägung |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Das Standard-Leergewicht wird nicht mehr als Gewicht der Marke gemerkt |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Beim Anlegen einer Spule geht die Restmenge mit, wenn du die Füllmenge änderst |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Ein Refill behält das Gewicht der Mehrwegspule, auch wenn du danach ein Filament aus der Liste wählst |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Leere Mehrwegspulen zählen beim Duplizieren, Löschen und Zurückholen richtig |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Etiketten passen auf Etikettendrucker und zeigen die Filamentfarbe |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Aus Excel gespeicherte Tabellen behalten beim Einlesen Umlaute und Kaufdatum |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Der gewogene Rest bleibt, wenn danach ein anderes Filament aus der Liste gewählt wird |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | „Gekauft“ nimmt das Leergewicht der Marke oder dein Standardgewicht statt immer 250 g |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Eine Marke umbenennen gilt auch für die Einkaufsliste und die leeren Spulen |
+| <picture><img src="https://img.shields.io/badge/Einkaufsliste-F59E0B?style=flat-square" alt="Einkaufsliste"></picture> | Mehrfarbige Filamente mit gleicher erster Farbe bleiben getrennte Einträge |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Titel und Designer von 3MF-Dateien werden zuverlässig gelesen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Löschen, Verschieben und Ziehen treffen nach einer Suche nur noch die sichtbaren markierten Dateien, auch unter Downloads |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Löschen bei ausgeschaltetem NAS bricht ab, statt nur Projekt, Schlagwörter und Notiz zu entfernen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Bricht das Kopieren eines Ordners ab, bleibt keine halbe Kopie liegen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Aufnahme- und Zeitraffer-Ordner lassen sich nicht mehr versehentlich umbenennen oder löschen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ordner mit schreibgeschützten Dateien lassen sich ganz auf ein anderes Laufwerk verschieben |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Nach „Gedruckt“ mit Archivieren schließt das Seitenfenster, Notizen gehen nicht mehr verloren |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ein Klick auf einen Ordner beendet Suche und Filter und zeigt den Ordner |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Suchtreffer bleiben sichtbar, auch wenn der zuletzt geöffnete Ordner nicht erreichbar ist |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Nach einer Suche zeigt der Ordner den aktuellen Inhalt |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Große Ordner in die Warteschlange ziehen friert das Fenster nicht mehr ein |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Die Warnung „fehlt Material“ berücksichtigt, dass sich mehrere Drucke auf mehrere Spulen verteilen |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Dateien mit mehreren Platten bleiben nach der ersten Platte in der Warteschlange |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Ein gelöschter Verlaufseintrag hebt den Schutz „Platte ist noch belegt“ nicht mehr auf |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Wird der Drucker während des Hochladens belegt, wartet der geplante Druck weiter, statt zu starten oder zu scheitern |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | „Geplanter Druck wartet“ wird auch gemeldet, wenn vorher schon ein anderer Fehler auftrat |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Am Drucker stornierte Aufträge stehen als „abgebrochen“ im Verlauf, nicht als „fehlgeschlagen“ |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Ließ sich die Druckdatei nicht vom Drucker laden, kann der Verbrauch trotzdem gebucht werden |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Der CSV-Knopf erscheint nur noch bei den Drucken, die er exportiert |
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Drucke ohne lesbare Druckdatei stehen auf der Startseite, bis ihr Verbrauch gebucht ist |
+| <picture><img src="https://img.shields.io/badge/Handy--Seite-14B8A6?style=flat-square" alt="Handy-Seite"></picture> | Der Update-Hinweis aufs Handy kommt auch, wenn er am PC ausgeschaltet ist |
+| <picture><img src="https://img.shields.io/badge/Handy--Seite-14B8A6?style=flat-square" alt="Handy-Seite"></picture> | Die Handy-Seite zeigt „bereitet vor“, während der Drucker die Datei aufbereitet |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Ein abgebrochenes Herunterfahren tauscht das Programm nicht mehr im laufenden Betrieb aus |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Nach dem Wechsel auf „Nur Hinweis“ oder „Aus“ wird ein schon geladenes Update nicht mehr installiert |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Der Hinweis auf ein Update kommt einmal je Version, nicht bei jedem Start |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Hinweise zu Wartung, knappen Spulen und Updates gehen in der Ruhezeit nicht mehr verloren, sie kommen danach |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Der Start mit Windows funktioniert wieder, nachdem die EXE verschoben und einmal geöffnet wurde |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Das Menü im Infobereich funktioniert nach Alt+F4 weiter |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Der Infobereich zeigt „bereitet vor“, während der Drucker aufheizt |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Der Infobereich zeigt gleich „Kein Drucker eingerichtet“, wenn der letzte Drucker gelöscht ist |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Esc in der Befehlssuche schließt nur noch die Suche |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Umschalt+Klick markiert in sortierten Tabellen genau die sichtbaren Zeilen dazwischen |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Tastenkürzel wechseln nicht mehr die Seite, solange ein Fenster offen ist |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Die Einstellungen sagen jetzt, dass die Sicherungsdatei Zugangscodes, PIN und Tokens enthält |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Eine Sicherung mit anderer Sprache stellt die Oberfläche gleich um |
+| <picture><img src="https://img.shields.io/badge/Wartung-F97316?style=flat-square" alt="Wartung"></picture> | Fällige Wartung wird stündlich geprüft, nicht nur beim Start und nach einem Druck |
+
+</details>
+
 ## 1.0.0
 
 - Videoaufnahme während des Drucks in voller Kameraqualität, mit Grenze nach Tagen und Größe; dazu Fotos nach der ersten Schicht und am Druckende und der Zeitraffer vom Drucker

@@ -8,6 +8,95 @@
 
 </div>
 
+## 1.0.1
+
+- 71 bug fixes, no new features
+- Usage: the spool now comes from the printer instead of being guessed by colour; after a spool change or with an unreadable print file, the app asks instead of booking wrongly
+- Spools: weighed amounts, empty weights and empty reusable spools stay correct after booking, duplicating and refills
+- Files: deleting, moving and selecting only affect what is currently visible
+- “Create as new spool” on an AMS slot works and assigns the spool right away
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-71.svg" alt="71 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | The usage list of a print is fetched from the printer several times, even after restarting the program |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | Undoing a booking no longer changes the remaining amount if the spool was weighed afterwards |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | If a print is booked after the spool was weighed, the weighed amount stays |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | AMS slots you chose also apply when the file has to be fetched from the printer |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | For prints from Bambu Studio, the spool comes from the printer’s report instead of the closest colour |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | If the printed file cannot be read, the app asks instead of booking the amount of a file with the same name |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | “1,000” entered by hand counts as a thousand grams, not one |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | If the printed file arrives after the print ends, an open booking window shows the correct amounts |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | If the PC was asleep when the print started, a spool change prompts a question instead of booking the wrong spool |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If another file was printed while the connection was down, the running print no longer takes over its result and error message |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If an empty spool is replaced in the same slot, the app asks how much came from which spool |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If a print fails while the PC sleeps, the app asks for the amount instead of booking an old progress value |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | An assignment to a slot reported as empty stays until the printer reports the new details |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A newly assigned spool no longer takes over the K value of the previous one |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Removed spools are also detected with newer printer firmware, the slot no longer shows the old spool |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | With two nozzles, the app shows the slot of the nozzle that is printing |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | “Create as new spool” on an AMS slot works and assigns the spool to the slot right away |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Slots for 2.85 mm spools on the H3C are recognised correctly |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Adding several identical spools at once keeps the entered amount, location and dates |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | After clearing “Opened on”, the drying reminder works again |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | A full refill added by hand takes an empty reusable spool, so the number of empty spools stays correct |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Delete and the selection actions only affect spools that are currently visible |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Switching from refill to “With spool” gives the deducted empty reusable spool back |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Weighing in the edit window counts as weighed: a print booked later is not deducted again |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | “Weigh instead” without entering a weight no longer counts as weighing |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | The default empty weight is no longer remembered as the brand’s weight |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | When adding a spool, the remaining amount follows when you change the net weight |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | A refill keeps the reusable spool’s weight even if you then pick a filament from the list |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Empty reusable spools are counted correctly when duplicating, deleting and restoring |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Labels fit label printers and show the filament colour |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Tables saved from Excel keep special characters and purchase dates when imported |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | The weighed remainder is kept when another filament is picked from the list afterwards |
+| <picture><img src="https://img.shields.io/badge/Shopping_list-F59E0B?style=flat-square" alt="Shopping list"></picture> | “Bought” uses the brand’s empty weight or your default weight instead of always 250 g |
+| <picture><img src="https://img.shields.io/badge/Shopping_list-F59E0B?style=flat-square" alt="Shopping list"></picture> | Renaming a brand also applies to the shopping list and the empty spools |
+| <picture><img src="https://img.shields.io/badge/Shopping_list-F59E0B?style=flat-square" alt="Shopping list"></picture> | Multi-colour filaments with the same first colour stay separate entries |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Title and designer of 3MF files are read reliably |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | After a search, deleting, moving and dragging only affect the visible selected files, also in Downloads |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Deleting while the NAS is off stops instead of removing only project, tags and note |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | If copying a folder fails, no partial copy is left behind |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Recording and time-lapse folders can no longer be renamed or deleted by accident |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Folders with write-protected files move completely to another drive |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | After “Printed” with archiving, the side panel closes and notes are no longer lost |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Clicking a folder ends search and filter and shows the folder |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Search results stay visible even if the last opened folder is unavailable |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | After a search, the folder shows its current contents |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | Dragging large folders into the queue no longer freezes the window |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | The “material missing” warning takes into account that several prints can use several spools |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | Files with several plates stay in the queue after the first plate |
+| <picture><img src="https://img.shields.io/badge/Schedule-14B8A6?style=flat-square" alt="Schedule"></picture> | Deleting a history entry no longer removes the “plate still occupied” protection |
+| <picture><img src="https://img.shields.io/badge/Schedule-14B8A6?style=flat-square" alt="Schedule"></picture> | If the printer becomes busy during the upload, the scheduled print keeps waiting instead of starting or failing |
+| <picture><img src="https://img.shields.io/badge/Schedule-14B8A6?style=flat-square" alt="Schedule"></picture> | “Scheduled print waiting” is also announced if another error occurred before |
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | Jobs cancelled on the printer appear as “cancelled” in the history, not as “failed” |
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | If the print file could not be loaded from the printer, usage can still be booked |
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | The CSV button only appears for prints, which is what it exports |
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | Prints without a readable print file stay on the home page until their usage is booked |
+| <picture><img src="https://img.shields.io/badge/Phone_page-14B8A6?style=flat-square" alt="Phone page"></picture> | The update notification on the phone arrives even if it is turned off on the PC |
+| <picture><img src="https://img.shields.io/badge/Phone_page-14B8A6?style=flat-square" alt="Phone page"></picture> | The phone page shows “preparing” while the printer processes the file |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | A cancelled shutdown no longer replaces the program while it is running |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | After switching to “Notify only” or “Off”, an already downloaded update is no longer installed |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | The update notice appears once per version, not at every start |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | Notifications about maintenance, low spools and updates are no longer lost during quiet hours, they arrive afterwards |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | Starting with Windows works again after the EXE was moved and opened once |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | The tray menu keeps working after Alt+F4 |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | The tray shows “preparing” while the printer heats up |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | The tray immediately shows “No printer set up” once the last printer is deleted |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Esc in the command search only closes the search |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Shift+click in sorted tables selects exactly the visible rows in between |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Keyboard shortcuts no longer switch pages while a dialog is open |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | Settings now state that the backup file contains access codes, PIN and tokens |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | Restoring a backup in another language switches the interface right away |
+| <picture><img src="https://img.shields.io/badge/Maintenance-F97316?style=flat-square" alt="Maintenance"></picture> | Due maintenance is checked hourly, not only at startup and after a print |
+
+</details>
+
 ## 1.0.0
 
 - Video recording during the print at full camera quality, with limits by days and size; plus photos after the first layer and at the end of the print, and the timelapse from the printer

@@ -53,7 +53,7 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 | **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
 | **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Hinweise aufs Handy über ntfy oder Telegram |
 | **Düsen** | Eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
-| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; ohne Drucker über „Gedruckt“ |
+| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt; ohne Drucker über „Gedruckt“ |
 | **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
 | **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
@@ -102,7 +102,7 @@ Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build
 
 - **Geht:** alles lokal auf dem PC, Drucker im selben Netz, Filament von jeder Marke, eigene Shop-Links, Handy im Heimnetz (oder über Tailscale).
 - **Geht nicht:** Verbindung über die Bambu-Cloud, automatische Preise aus Shops (die Links führen zum Shop oder Preisvergleich).
-- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage), auf Wunsch zusätzlich in einen eigenen Ordner (z. B. NAS). Aufnahmen standardmäßig unter `Videos\Materialmanager Aufnahmen`. Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
+- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage), auf Wunsch zusätzlich in einen eigenen Ordner (z. B. NAS). Die Sicherung enthält auch Zugangscodes, PIN und Tokens, also nicht weitergeben. Aufnahmen standardmäßig unter `Videos\Materialmanager Aufnahmen`. Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
 - **Updates** kommen nur, wenn die Release-Signatur passt. Ohne Internet läuft alles weiter, nur die Update-Prüfung nicht.
 
 ## Lizenz und Rechtliches
