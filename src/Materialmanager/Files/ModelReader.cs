@@ -285,6 +285,31 @@ public static class ModelReader
     }
 
     /// <summary>Vorschaubild als Bytes (PNG/JPEG) oder null.</summary>
+    /// <summary>Foto als Vorschau: höchstens 512 Pixel. Ein Handyfoto in voller Größe (mehrere MB) wäre sonst
+    /// im Vorschau-Speicher und in jeder Kachel. Kann Windows das Format nicht lesen (WebP), nur kleine Dateien direkt.</summary>
+    public static byte[]? SmallImage(string path, int max = 512)
+    {
+        var len = new FileInfo(path).Length;
+        try
+        {
+            using var fs = File.OpenRead(path);
+            using var src = System.Drawing.Image.FromStream(fs, false, false);
+            if (src.Width <= max && src.Height <= max && len < 300_000) return File.ReadAllBytes(path);
+            var scale = Math.Min(1.0, (double)max / Math.Max(src.Width, src.Height));
+            int w = Math.Max(1, (int)(src.Width * scale)), h = Math.Max(1, (int)(src.Height * scale));
+            using var bmp = new System.Drawing.Bitmap(w, h);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(src, 0, 0, w, h);
+            }
+            using var ms = new MemoryStream();
+            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            return ms.ToArray();
+        }
+        catch { return len < 1_000_000 ? File.ReadAllBytes(path) : null; }
+    }
+
     public static byte[]? Thumbnail(string path, int plate = 0)
     {
         try
@@ -305,7 +330,7 @@ public static class ModelReader
                 case "gcode":
                     return GcodeThumbnail(path);
                 case "image":
-                    return File.ReadAllBytes(path);
+                    return SmallImage(path);
             }
         }
         catch (Exception ex) { Log.Info("Thumb", $"{path}: {ex.Message}"); }

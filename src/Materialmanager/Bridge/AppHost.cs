@@ -90,6 +90,7 @@ public sealed class AppHost : IAsyncDisposable
         try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
         try { Library.RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }   // z. B. NAS war beim Start aus
         try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
+        try { Library.CleanupThumbs(); } catch (Exception ex) { Log.Error("Vorschau", ex); }
         var (online, checkedAt) = Store.Read(d => (d.Settings.HmsOnline, d.Settings.HmsCheckedAt));
         if (online && (checkedAt == null || DateTime.Now - checkedAt > TimeSpan.FromDays(30)))
             _ = RefreshHms(false);

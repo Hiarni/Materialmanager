@@ -113,6 +113,8 @@ public sealed class Inventory
                 c.Remaining = c.NetWeight;
                 c.Status = "active";
                 c.RfidUuid = null;
+                // Die Kopie ist eine neue, verpackte Spule: steckt das Original im AMS, liegt sie trotzdem noch im Regal
+                if (string.Equals(c.Location, "AMS", StringComparison.OrdinalIgnoreCase)) c.Location = "";
                 c.OpenedAt = null;
                 c.LastUsedAt = null;
                 c.DriedAt = null;

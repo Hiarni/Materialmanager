@@ -665,3 +665,30 @@ public sealed class TrackPlanTests
         Assert.False(PrinterManager.SwitchedSlots(["ams:0:1"], [new JobFilament { Grams = 10 }]));   // ohne Zuordnung nichts zu vergleichen
     }
 }
+
+
+public sealed class LibraryRootTests
+{
+    [Fact]
+    public void NestedQueueAndArchiveAreNotWalkedTwice()
+    {
+        var r = Library.TopRoots([@"D:\Druck", @"D:\Druck\Warteschlange", @"D:\Druck\Archiv", @"D:\Druck2", @"E:\Archiv\"]);
+        Assert.Equal([@"D:\Druck", @"D:\Druck2", @"E:\Archiv"], r);
+    }
+
+    [Fact]
+    public void LargePhotosBecomeSmallPreviews()
+    {
+        var f = Path.Combine(Path.GetTempPath(), $"mm-photo-{Guid.NewGuid():N}.png");
+        try
+        {
+            using (var bmp = new System.Drawing.Bitmap(2000, 1000)) bmp.Save(f, System.Drawing.Imaging.ImageFormat.Png);
+            var small = ModelReader.SmallImage(f)!;
+            using var ms = new MemoryStream(small);
+            using var img = System.Drawing.Image.FromStream(ms);
+            Assert.Equal(512, img.Width);
+            Assert.Equal(256, img.Height);
+        }
+        finally { File.Delete(f); }
+    }
+}

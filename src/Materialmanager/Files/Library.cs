@@ -113,6 +113,15 @@ public sealed class Library : IDisposable
             .Where(p => !string.IsNullOrWhiteSpace(p)).Select(Full).Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>Wurzeln ohne die, die in einer anderen liegen (Warteschlange und Archiv stehen standardmäßig in der
+    /// ersten Bibliothek): sonst würde dort jede Durchsuchung doppelt laufen.</summary>
+    public static List<string> TopRoots(IEnumerable<string> roots)
+    {
+        var list = roots.Select(r => r.TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return list.Where(r => !list.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase)
+            && r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
     private static string Full(string p) => System.IO.Path.GetFullPath(p).TrimEnd('\\');
 
     /// <summary>Die Oberfläche darf nur Dateien innerhalb der eingerichteten Ordner anfassen.</summary>
@@ -227,7 +236,7 @@ public sealed class Library : IDisposable
         if (wanted.Count == 0) return result;
         var sizes = wanted.Select(w => w.Len).ToHashSet();
         var bySize = new Dictionary<long, List<string>>();
-        foreach (var r in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var r in TopRoots(roots))
         {
             if (!Directory.Exists(r)) continue;
             foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
@@ -357,10 +366,11 @@ public sealed class Library : IDisposable
     {
         var words = (query ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var found = new List<FileInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Auch in Projekt, Schlagwörtern und Notiz suchen, nicht nur im Namen
         var noteText = _store.Read(d => d.FileNotes.GroupBy(n => n.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key,
             g => string.Join(' ', g.Select(n => $"{n.Project} {string.Join(' ', n.Tags)} {n.Note}")).ToLowerInvariant(), StringComparer.OrdinalIgnoreCase));
-        foreach (var r in AllRootPaths())
+        foreach (var r in TopRoots(AllRootPaths()))
         {
             if (!Directory.Exists(r)) continue;
             var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
@@ -369,12 +379,11 @@ public sealed class Library : IDisposable
                 if (!ModelReader.IsModelFile(f.Name)) continue;
                 if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
                 var n = f.FullName.ToLowerInvariant() + " " + noteText.GetValueOrDefault(f.FullName, "");
-                if (words.All(w => n.Contains(w)) && found.All(x => !x.FullName.Equals(f.FullName, StringComparison.OrdinalIgnoreCase)))
-                    found.Add(f);
-                if (found.Count >= max) break;
+                if (words.All(w => n.Contains(w)) && seen.Add(f.FullName)) found.Add(f);
             }
         }
-        return Describe(found.OrderByDescending(f => f.LastWriteTime).ToList());
+        // Erst sortieren, dann kürzen: sonst fehlten die neuesten Treffer, wenn der erste Ordner schon genug liefert
+        return Describe(found.OrderByDescending(f => f.LastWriteTime).Take(max).ToList());
     }
 
     public List<FileEntry> Describe(List<FileInfo> files)
@@ -525,6 +534,31 @@ public sealed class Library : IDisposable
         if (!id.StartsWith("job-") || !id[4..].All(Uri.IsHexDigit)) return null;
         var p = System.IO.Path.Combine(AppPaths.Thumbs, id + ".img");
         return File.Exists(p) ? p : null;
+    }
+
+    private DateTime _thumbsCleaned = DateTime.MinValue;
+
+    /// <summary>Vorschaubilder aufräumen (höchstens einmal am Tag): Bilder gelöschter oder gekürzter Drucke und
+    /// lange nicht neu erzeugte Vorschauen (ein neu geslicter Stand bekommt eine neue, die alte bliebe sonst ewig).
+    /// Was noch gebraucht wird, entsteht beim nächsten Anzeigen neu.</summary>
+    public void CleanupThumbs()
+    {
+        if (DateTime.UtcNow - _thumbsCleaned < TimeSpan.FromDays(1) || !Directory.Exists(AppPaths.Thumbs)) return;
+        _thumbsCleaned = DateTime.UtcNow;
+        var used = _store.Read(d => d.Jobs.Select(j => j.Thumb).OfType<string>().Select(t => t[(t.LastIndexOf('/') + 1)..])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
+        foreach (var f in Directory.EnumerateFiles(AppPaths.Thumbs, "*.img"))
+        {
+            try
+            {
+                var id = System.IO.Path.GetFileNameWithoutExtension(f);
+                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(f);
+                // Bild eines Drucks: erst nach einem Tag, falls der Druck es gerade erst bekommt
+                if (id.StartsWith("job-") ? !used.Contains(id) && age > TimeSpan.FromDays(1) : age > TimeSpan.FromDays(180))
+                    File.Delete(f);
+            }
+            catch { }
+        }
     }
 
     public void ClearThumbCache()
@@ -718,7 +752,9 @@ public sealed class Library : IDisposable
     /// <summary>Projekte und Schlagwörter mit der Zahl der Dateien, die es noch gibt.</summary>
     public object Collections()
     {
-        var notes = _store.Read(d => d.FileNotes.Select(n => (n.Path, n.Project, Tags: n.Tags.ToList())).ToList())
+        // Nur Notizen mit Projekt oder Schlagwort zählen; die anderen (jeder Druck legt eine an) nicht auf dem NAS prüfen
+        var notes = _store.Read(d => d.FileNotes.Where(n => n.Project.Length > 0 || n.Tags.Count > 0)
+                .Select(n => (n.Path, n.Project, Tags: n.Tags.ToList())).ToList())
             .Where(n => IsAllowed(n.Path) && File.Exists(n.Path)).ToList();
         return new
         {
@@ -888,9 +924,12 @@ public sealed class Library : IDisposable
         var roots = new[] { s.QueueFolder }.Concat(s.Libraries.Select(l => l.Path)).Append(s.ArchiveFolder)
             .Where(p => !string.IsNullOrWhiteSpace(p)).Select(Full).Distinct(StringComparer.OrdinalIgnoreCase);
         string? archived = null;
+        var walked = new List<string>();
         foreach (var r in roots)
         {
-            if (!Directory.Exists(r)) continue;
+            // Schon mit einer früheren Wurzel durchsucht (Archiv in der Bibliothek): nicht noch einmal
+            if (walked.Any(o => r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase)) || !Directory.Exists(r)) continue;
+            walked.Add(r);
             foreach (var f in Directory.EnumerateFiles(r, "*.3mf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
             {
                 if (!StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase)) continue;
@@ -1050,6 +1089,8 @@ public sealed class Library : IDisposable
             }
             var snapshot = _cache.Where(kv => !prune || File.Exists(kv.Key) || !Reachable(kv.Key))
                 .ToDictionary(kv => kv.Key, kv => kv.Value);
+            // Aussortiertes auch aus dem Speicher nehmen, sonst schreibt es das nächste Speichern wieder zurück
+            if (prune) foreach (var k in _cache.Keys.Where(k => !snapshot.ContainsKey(k)).ToList()) _cache.TryRemove(k, out _);
             File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
         }
         catch (Exception ex) { Log.Error("Cache", ex); _cacheDirty = true; }
