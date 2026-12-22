@@ -11,6 +11,8 @@ export interface Spool {
   spoolWeight: number
   /** spool: mit eigener Spule gekauft; refill: ohne Spule, auf eine Mehrwegspule gesetzt */
   mount?: 'spool' | 'refill'
+  /** Id der leeren Mehrwegspule, auf der das Refill sitzt */
+  emptyFrom?: string | null
   remaining: number
   price: number | null
   purchaseDate: string | null

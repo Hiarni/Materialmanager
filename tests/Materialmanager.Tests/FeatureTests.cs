@@ -929,3 +929,75 @@ public class ScheduleRound16Tests
     public void APlanWaitsWhileAForeignEndOrAnotherStartIsPending(bool ready, bool foreign, bool starting, bool expected) =>
         Assert.Equal(expected, PrinterManager.FreeForPlan(ready, foreign, starting));
 }
+
+public class ShoppingRound16Tests
+{
+    private static ShoppingItem Item(string mount = "spool") => new()
+    {
+        Brand = "Bambu Lab", Material = "PLA", Variant = "Matte", ColorName = "Charcoal", Colors = ["#2b2b2d"], Mount = mount,
+    };
+
+    [Fact]
+    public void MergingATwinKeepsNotesPriorityShopAndOrigin()
+    {
+        var d = new AppData();
+        Shopping.SaveIn(d, Item());
+        var second = Item();
+        second.Notes = "für Projekt X"; second.Priority = "high"; second.Shop = "Amazon"; second.Article = "A1"; second.FromSpoolId = "sp9";
+        Shopping.SaveIn(d, second);
+        var x = Assert.Single(d.Shopping);
+        Assert.Equal(2, x.Quantity);
+        Assert.Equal("für Projekt X", x.Notes);
+        Assert.Equal("high", x.Priority);
+        Assert.Equal("Amazon", x.Shop);
+        Assert.Equal("A1", x.Article);
+        Assert.Equal("sp9", x.FromSpoolId);
+        // Anderer Durchmesser ist ein anderes Filament
+        var thick = Item(); thick.Diameter = 2.85;
+        Shopping.SaveIn(d, thick);
+        Assert.Equal(2, d.Shopping.Count);
+    }
+
+    [Fact]
+    public void ARestockOnlyCopiesFromTheSameFilamentAndNotTheAmsSlot()
+    {
+        var d = new AppData();
+        var old = new Spool { Brand = "Bambu Lab", Material = "PLA", Location = "AMS", NozzleMin = 190, SpoolWeight = 250 };
+        d.Spools.Add(old);
+        var item = Item(); item.FromSpoolId = old.Id;
+        Shopping.SaveIn(d, item);
+        var made = Shopping.BuyIn(d, item.Id, "", false);
+        Assert.Equal(190, made[0].NozzleMin);
+        Assert.Equal("", made[0].Location);
+        // Im Eintrag inzwischen ein anderes Filament gewählt: keine PLA-Werte für PETG
+        var other = Item(); other.Material = "PETG"; other.FromSpoolId = old.Id;
+        Shopping.SaveIn(d, other);
+        var petg = Shopping.BuyIn(d, other.Id, "", false);
+        Assert.Null(petg[0].NozzleMin);
+    }
+
+    [Fact]
+    public void KeepingAnEmptySpoolOnlyCountsOnceFreesTheSlotAndReturnsToItsReusableSpool()
+    {
+        var d = new AppData();
+        var reusable = new EmptySpool { Name = "Bambu Lab Mehrwegspule", Brand = "Bambu Lab", Reusable = true, Count = 1, Weight = 240 };
+        d.EmptySpools.Add(reusable);
+        var item = Item("refill"); item.Brand = "Elegoo";
+        Shopping.SaveIn(d, item);
+        var s = Shopping.BuyIn(d, item.Id, "Regal", true)[0];
+        Assert.Equal(0, reusable.Count);
+        Assert.Equal(reusable.Id, s.EmptyFrom);
+        // Ein Refill lehrt nicht das Spulengewicht der Marke
+        Assert.False(d.Settings.BrandSpoolWeights.ContainsKey("Elegoo"));
+        s.Status = "empty";
+        d.SlotLinks.Add(new SlotLink { PrinterId = "pr1", Slot = "ams:0:1", SpoolId = s.Id });
+        var e = Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Same(reusable, e);
+        Assert.Equal(1, reusable.Count);
+        Assert.Single(d.EmptySpools);
+        Assert.Empty(d.SlotLinks);
+        Assert.Equal("archived", s.Status);
+        Assert.Throws<InvalidOperationException>(() => Shopping.KeepEmptyIn(d, s.Id));
+        Assert.Equal(1, reusable.Count);
+    }
+}

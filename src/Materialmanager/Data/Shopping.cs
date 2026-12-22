@@ -27,11 +27,18 @@ public sealed class Shopping
             return input;
         }
         // Dasselbe Filament steht schon offen auf der Liste: Menge erhöhen statt einen zweiten Eintrag
+        // Nichts von der neuen Eingabe geht verloren: leere Felder füllen, Notizen anhängen, die höhere Wichtigkeit gilt
         if (input.Status == "open" && d.Shopping.FirstOrDefault(x => x.Status == "open" && Same(x, input)) is { } twin)
         {
             twin.Quantity = Math.Clamp(twin.Quantity + input.Quantity, 1, 99);
-            if (twin.Price == null) twin.Price = input.Price;
+            twin.Price ??= input.Price;
             if (twin.ShopUrl.Length == 0) twin.ShopUrl = input.ShopUrl;
+            if (twin.Shop.Length == 0) twin.Shop = input.Shop;
+            if (twin.Article.Length == 0) twin.Article = input.Article;
+            if (input.Notes.Length > 0 && !twin.Notes.Contains(input.Notes, StringComparison.OrdinalIgnoreCase))
+                twin.Notes = twin.Notes.Length == 0 ? input.Notes : twin.Notes + "\n" + input.Notes;
+            if (Array.IndexOf(Priorities, input.Priority) < Array.IndexOf(Priorities, twin.Priority)) twin.Priority = input.Priority;
+            twin.FromSpoolId ??= input.FromSpoolId;
             return twin;
         }
         input.CreatedAt = Now.Iso();
@@ -41,10 +48,10 @@ public sealed class Shopping
         return input;
     }
 
-    /// <summary>Gleiches Filament: Marke, Sorte, Variante, Farbe, Art (Spule/Refill) und Gewicht.</summary>
+    /// <summary>Gleiches Filament: Marke, Sorte, Variante, Farbe, Art (Spule/Refill), Gewicht und Durchmesser.</summary>
     public static bool Same(ShoppingItem a, ShoppingItem b) =>
         Eq(a.Brand, b.Brand) && Eq(a.Material, b.Material) && Eq(a.Variant, b.Variant) && Eq(a.ColorName, b.ColorName)
-        && a.Mount == b.Mount && Math.Abs(a.NetWeight - b.NetWeight) < 0.5
+        && a.Mount == b.Mount && Math.Abs(a.NetWeight - b.NetWeight) < 0.5 && Math.Abs(a.Diameter - b.Diameter) < 0.01
         && string.Equals(a.Colors.FirstOrDefault(), b.Colors.FirstOrDefault(), StringComparison.OrdinalIgnoreCase);
 
     private static bool Eq(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -89,7 +96,8 @@ public sealed class Shopping
     {
         var item = d.Shopping.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diesen Eintrag gibt es nicht mehr.");
         if (item.Status == "bought") throw new InvalidOperationException("Dieser Eintrag ist schon in den Bestand übernommen.");
-        var model = item.FromSpoolId != null ? d.Spools.FirstOrDefault(x => x.Id == item.FromSpoolId) : null;
+        // Vorbild nur, wenn es noch dasselbe Filament ist (im Eintrag kann inzwischen ein anderes gewählt sein)
+        var model = item.FromSpoolId != null ? d.Spools.FirstOrDefault(x => x.Id == item.FromSpoolId && Eq(x.Brand, item.Brand) && Eq(x.Material, item.Material)) : null;
         var made = new List<Spool>();
         for (var i = 0; i < item.Quantity; i++)
         {
@@ -105,13 +113,15 @@ public sealed class Shopping
             {
                 s.SpoolWeight = model.SpoolWeight; s.NozzleMin = model.NozzleMin; s.NozzleMax = model.NozzleMax;
                 s.BedTemp = model.BedTemp; s.Density = model.Density; s.FlowRatio = model.FlowRatio;
-                if (s.Location.Length == 0) s.Location = model.Location;
+                // Die alte Spule steckt meist im AMS, die neue liegt verpackt im Regal
+                if (s.Location.Length == 0 && !string.Equals(model.Location, "AMS", StringComparison.OrdinalIgnoreCase)) s.Location = model.Location;
             }
             else if (d.Settings.BrandSpoolWeights.FirstOrDefault(kv => Eq(kv.Key, s.Brand)) is { Value: > 0 } learned) s.SpoolWeight = learned.Value;
             var note = "Angelegt aus der Einkaufsliste";
             if (s.Mount == "refill" && useEmpty && TakeEmpty(d, s.Brand) is { } empty)
             {
                 s.SpoolWeight = empty.Weight;
+                s.EmptyFrom = empty.Id;
                 note = "Angelegt aus der Einkaufsliste, auf eine leere Mehrwegspule gesetzt";
             }
             Inventory.NormalizeSpool(s);
@@ -191,8 +201,12 @@ public sealed class Shopping
     public static EmptySpool KeepEmptyIn(AppData d, string spoolId)
     {
         var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        // Schon aufgehoben oder archiviert (Doppelklick): nicht noch einmal zählen
+        if (s.Status == "archived") throw new InvalidOperationException("Diese Spule ist schon archiviert.");
         var weight = Math.Round(s.SpoolWeight);
-        var e = d.EmptySpools.FirstOrDefault(x => Eq(x.Brand, s.Brand) && Math.Abs(x.Weight - weight) < 1);
+        // Zuerst die Mehrwegspule, von der das Refill kam, sonst eine leere Spule derselben Marke und desselben Gewichts
+        var e = (s.EmptyFrom != null ? d.EmptySpools.FirstOrDefault(x => x.Id == s.EmptyFrom) : null)
+                ?? d.EmptySpools.FirstOrDefault(x => Eq(x.Brand, s.Brand) && Math.Abs(x.Weight - weight) < 1);
         if (e == null)
         {
             var bambu = s.Brand.Contains("bambu", StringComparison.OrdinalIgnoreCase);
@@ -206,12 +220,11 @@ public sealed class Shopping
         }
         e.Count = Math.Min(e.Count + 1, 9999);
         e.UpdatedAt = Now.Iso();
-        // Die Spule ist verbraucht: aus dem Bestand ins Archiv
-        if (s.Status != "archived")
-        {
-            s.Status = "archived";
-            s.Log.Add(new SpoolEvent { Text = "Archiviert, leere Spule aufgehoben" });
-        }
+        // Die Spule ist verbraucht: aus dem Bestand ins Archiv, und aus dem AMS-Fach (sonst bucht der nächste Druck auf sie)
+        s.Status = "archived";
+        s.UpdatedAt = Now.Iso();
+        d.SlotLinks.RemoveAll(l => l.SpoolId == s.Id);
+        Inventory.AddLog(s, "Archiviert, leere Spule aufgehoben");
         return e;
     }
 }

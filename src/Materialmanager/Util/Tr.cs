@@ -112,6 +112,7 @@ public static class Tr
         ["Die Datei ließ sich nicht verschieben (noch geöffnet?)."] = "The file could not be moved (still open?).",
         ["Die Datei ließ sich nicht löschen (noch geöffnet?)."] = "The file could not be deleted (still open?).",
         ["Löschen abgebrochen."] = "Deleting cancelled.",
+        ["Diese Spule ist schon archiviert."] = "This spool is already archived.",
         ["Ordner bitte über „Ändern“ wählen."] = "Please choose the folder with “Change”.",
         ["Den Slicer bitte über „Wählen“ auswählen."] = "Please choose the slicer with “Choose”.",
         ["ffmpeg bitte aus der Liste oder über „Wählen“ auswählen."] = "Please pick ffmpeg from the list or with “Choose”.",

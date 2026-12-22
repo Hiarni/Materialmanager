@@ -62,7 +62,8 @@ public sealed class Inventory
 
     private static void LearnBrandWeight(AppData d, Spool s)
     {
-        if (!string.IsNullOrWhiteSpace(s.Brand) && s.SpoolWeight > 0 && !d.Settings.BrandSpoolWeights.ContainsKey(s.Brand))
+        // Ein Refill sitzt auf einer fremden Mehrwegspule: deren Gewicht sagt nichts über die Spulen der Marke
+        if (s.Mount != "refill" && !string.IsNullOrWhiteSpace(s.Brand) && s.SpoolWeight > 0 && !d.Settings.BrandSpoolWeights.ContainsKey(s.Brand))
             d.Settings.BrandSpoolWeights[s.Brand.Trim()] = s.SpoolWeight;
     }
 
@@ -119,6 +120,7 @@ public sealed class Inventory
                 c.Remaining = c.NetWeight;
                 c.Status = "active";
                 c.RfidUuid = null;
+                c.EmptyFrom = null;
                 // Die Kopie ist eine neue, verpackte Spule: steckt das Original im AMS, liegt sie trotzdem noch im Regal
                 if (string.Equals(c.Location, "AMS", StringComparison.OrdinalIgnoreCase)) c.Location = "";
                 c.OpenedAt = null;

@@ -20,6 +20,8 @@ public sealed class Spool
     public double SpoolWeight { get; set; } = 250;
     /// <summary>spool (mit eigener Spule gekauft) | refill (ohne Spule, auf eine Mehrwegspule gesetzt)</summary>
     public string Mount { get; set; } = "spool";
+    /// <summary>Id der leeren Mehrwegspule, auf die das Refill gesetzt wurde (beim Aufheben zählt sie dort wieder mit)</summary>
+    public string? EmptyFrom { get; set; }
     public double Remaining { get; set; } = 1000;
     public double? Price { get; set; }
     public string? PurchaseDate { get; set; }
