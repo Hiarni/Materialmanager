@@ -30,9 +30,13 @@ public sealed class Store : IDisposable
 
     public Store()
     {
+        var tmpNewer = TmpIsNewer(_file);
         (_data, LoadProblem, _readOnly, _fileReadable) = LoadFrom(_file);
         Migrate(_data);
         _timer = new System.Threading.Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+        // Neuerer Stand kam aus der Zwischendatei: gleich in die Hauptdatei, sonst sichern Tagessicherung und
+        // „Jetzt sichern“ noch den alten Stand
+        if (tmpNewer && LoadProblem == null) { lock (_gate) _dirty = true; Flush(); }
         DailyBackup();
     }
 
@@ -158,6 +162,16 @@ public sealed class Store : IDisposable
     /// (das Programm beendet sich, statt die guten Daten mit leerem Bestand zu überschreiben). Kaputt: den letzten Stand
     /// (.bak) nehmen, sonst leer beginnen; die kaputte Datei bleibt daneben liegen.
     /// </summary>
+    private static bool TmpIsNewer(string file)
+    {
+        try
+        {
+            var tmp = new FileInfo(file + ".tmp");
+            return tmp.Exists && tmp.Length > 0 && tmp.LastWriteTimeUtc > File.GetLastWriteTimeUtc(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15)
     {
         if (!File.Exists(file))
@@ -182,8 +196,7 @@ public sealed class Store : IDisposable
         try
         {
             var tmp = new FileInfo(file + ".tmp");
-            if (tmp.Exists && tmp.Length > 0 && tmp.LastWriteTimeUtc > File.GetLastWriteTimeUtc(file)
-                && LooksLikeBackup(File.ReadAllText(tmp.FullName))
+            if (TmpIsNewer(file) && LooksLikeBackup(File.ReadAllText(tmp.FullName))
                 && JsonSerializer.Deserialize<AppData>(File.ReadAllText(tmp.FullName), Json) is { } newer)
             {
                 Log.Info("Store.Load", "Neuerer Stand aus der Zwischendatei übernommen");

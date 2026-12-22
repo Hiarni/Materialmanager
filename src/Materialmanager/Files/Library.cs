@@ -99,7 +99,8 @@ public sealed class Library : IDisposable
             try
             {
                 var opt = new EnumerationOptions { RecurseSubdirectories = r.Kind != "library", IgnoreInaccessible = true };
-                r.Count = Directory.EnumerateFiles(r.Path, "*", opt).Count(f => ModelReader.IsModelFile(f));
+                r.Count = r.Kind == "queue" ? QueueFiles(s).Count
+                    : Directory.EnumerateFiles(r.Path, "*", opt).Count(f => ModelReader.IsModelFile(f));
             }
             catch { }
         }
@@ -335,8 +336,12 @@ public sealed class Library : IDisposable
     {
         var f = Full(path);
         var s = S;
-        if (Under(f, s.QueueFolder)) return "queue";
-        if (Under(f, s.ArchiveFolder)) return "archive";
+        // Liegt ein Ordner im anderen (Archiv in der Warteschlange), gilt der genauere
+        var inQueue = Under(f, s.QueueFolder);
+        var inArchive = Under(f, s.ArchiveFolder);
+        if (inQueue && inArchive) return Full(s.ArchiveFolder).Length > Full(s.QueueFolder).Length ? "archive" : "queue";
+        if (inQueue) return "queue";
+        if (inArchive) return "archive";
         if (InDownloads(f)) return "downloads";
         return "library";
     }
@@ -351,13 +356,14 @@ public sealed class Library : IDisposable
         Guard(path);
         var dir = new DirectoryInfo(path);
         if (!dir.Exists) throw new DirectoryNotFoundException("Den Ordner gibt es nicht mehr.");
-        var folders = new List<FileEntry>();
-        foreach (var d in dir.EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.Hidden) == 0).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))
+        var dirs = dir.EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.Hidden) == 0).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        // Einträge je Unterordner zählen, bis zu 6 gleichzeitig: auf dem NAS ist jede Abfrage ein Netzweg
+        var counts = new int[dirs.Count];
+        Parallel.For(0, dirs.Count, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
         {
-            int count = 0;
-            try { count = d.EnumerateFileSystemInfos().Count(); } catch { }
-            folders.Add(new FileEntry { Path = d.FullName, Name = d.Name, IsDir = true, Kind = "folder", Modified = d.LastWriteTime.ToString("s"), Count = count });
-        }
+            try { counts[i] = dirs[i].EnumerateFileSystemInfos().Count(); } catch { }
+        });
+        var folders = dirs.Select((d, i) => new FileEntry { Path = d.FullName, Name = d.Name, IsDir = true, Kind = "folder", Modified = d.LastWriteTime.ToString("s"), Count = counts[i] }).ToList();
         var files = dir.EnumerateFiles().Where(f => (f.Attributes & FileAttributes.Hidden) == 0 && !f.Name.StartsWith("~$")).ToList();
         var entries = Describe(files);
 
@@ -868,12 +874,20 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Warteschlange und Archiv
 
+    /// <summary>Modelldateien der Warteschlange. Liegt das Archiv darin, gehören dessen Dateien nicht dazu.</summary>
+    private static List<FileInfo> QueueFiles(Settings s)
+    {
+        var archiveInside = !string.IsNullOrWhiteSpace(s.ArchiveFolder) && Under(Full(s.ArchiveFolder), s.QueueFolder)
+            && Full(s.ArchiveFolder).Length > Full(s.QueueFolder).Length;
+        return new DirectoryInfo(s.QueueFolder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+            .Where(f => ModelReader.IsModelFile(f.Name) && !(archiveInside && Under(f.FullName, s.ArchiveFolder))).ToList();
+    }
+
     public List<FileEntry> Queue()
     {
         var s = S;
         if (!Directory.Exists(s.QueueFolder)) return [];
-        var files = new DirectoryInfo(s.QueueFolder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-            .Where(f => ModelReader.IsModelFile(f.Name)).ToList();
+        var files = QueueFiles(s);
         var order = _store.Read(d => d.Settings.QueueOrder.ToList());   // Kopie: der Drucker archiviert gleichzeitig
         files = files.OrderBy(f =>
         {
@@ -976,7 +990,15 @@ public sealed class Library : IDisposable
         return n;
     }
 
-    public ModelInfo InfoFor(string path) => Meta(new FileInfo(path)).Info;
+    /// <summary>Datei gerade nicht lesbar (Netz, Sperre): kein „nicht geslict“, sondern später noch einmal versuchen.</summary>
+    public sealed class ReadFailedException(string message) : IOException(message);
+
+    public ModelInfo InfoFor(string path)
+    {
+        var info = Meta(new FileInfo(path)).Info;
+        if (info.Error != null && info.Transient) throw new ReadFailedException(info.Error);
+        return info;
+    }
 
     // ------------------------------------------------------------ Überwachung
 

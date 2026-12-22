@@ -1112,7 +1112,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Länger als 30 Minuten überfällig (Programm war zu, PC schlief, Drucker belegt): nicht Stunden später loslegen
                 if (DateTime.TryParse(sp.At, out var at) && now - at > TimeSpan.FromMinutes(30))
                 {
-                    FailScheduled(sp, name, p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
+                    FailScheduled(sp, name, sp.Error is { Length: > 0 } last ? last
+                        : p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
                         : !free ? Tr.T($"{p.Config.Name} war nicht frei.", $"{p.Config.Name} was not free.")
                         : Tr.T($"Startzeit {at:HH:mm} verpasst (Programm lief nicht).", $"Start time {at:HH:mm} missed (app was not running)."));
                     continue;
@@ -1139,6 +1140,12 @@ public sealed class PrinterManager : IAsyncDisposable
                     _store.Write(d => d.Scheduled.RemoveAll(x => x.Id == sp.Id));
                     Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Geplanter Druck „{name}“ auf {p.Config.Name} gestartet", $"Scheduled print “{name}” started on {p.Config.Name}") });
                     PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck gestartet", "Scheduled print started"), Tr.T($"{name} auf {p.Config.Name}", $"{name} on {p.Config.Name}"), "info", null);
+                }
+                catch (Library.ReadFailedException ex)
+                {
+                    // Kurzer Netzaussetzer: weiter warten (nächster Versuch in 5 Minuten), die 30-Minuten-Regel greift trotzdem
+                    var msg = Tr.T("Datei gerade nicht lesbar: ", "File not readable right now: ") + Tr.Message(ex.Message);
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) x.Error = msg; });
                 }
                 catch (Exception ex) { FailScheduled(sp, name, ex.Message); }
                 Notify?.Invoke("schedule.changed", new { });

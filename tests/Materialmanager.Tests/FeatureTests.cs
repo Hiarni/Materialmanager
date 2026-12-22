@@ -314,3 +314,33 @@ public class PrinterRound12Tests
         Assert.Equal([("a", 9_000_000_000L)], r);
     }
 }
+
+public class UnbookTests
+{
+    [Fact]
+    public void TakingBackTheLastPrintBookingMakesTheJobBookableAgain()
+    {
+        var d = new AppData();
+        d.Jobs.Add(new PrintJob { Id = "j", Booked = true });
+        var a = new UsageEntry { Kind = "print", JobId = "j", SpoolId = "s1", Grams = 10 };
+        var b = new UsageEntry { Kind = "print", JobId = "j", SpoolId = "s2", Grams = 5 };
+        d.Usage.AddRange([a, b]);
+
+        d.Usage.Remove(a);
+        Inventory.UnbookIfEmpty(d, a);
+        Assert.True(d.Jobs[0].Booked);   // die zweite Buchung des Drucks gilt noch
+
+        d.Usage.Remove(b);
+        Inventory.UnbookIfEmpty(d, b);
+        Assert.False(d.Jobs[0].Booked);
+    }
+
+    [Fact]
+    public void OtherBookingsLeaveJobsAlone()
+    {
+        var d = new AppData();
+        d.Jobs.Add(new PrintJob { Id = "j", Booked = true });
+        Inventory.UnbookIfEmpty(d, new UsageEntry { Kind = "manual", JobId = "j" });
+        Assert.True(d.Jobs[0].Booked);
+    }
+}

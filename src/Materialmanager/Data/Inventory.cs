@@ -256,7 +256,16 @@ public sealed class Inventory
                 }
             }
             d.Usage.Remove(u);
+            UnbookIfEmpty(d, u);
         });
+    }
+
+    /// <summary>Letzte Buchung eines Drucks zurückgenommen: der Druck gilt wieder als nicht gebucht und lässt sich neu buchen.</summary>
+    public static void UnbookIfEmpty(AppData d, UsageEntry removed)
+    {
+        if (removed.Kind != "print" || removed.JobId is not { } jid) return;
+        if (d.Usage.Any(x => x.Kind == "print" && x.JobId == jid)) return;
+        if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } job) job.Booked = false;
     }
 
     // ------------------------------------------------------------ Marken
