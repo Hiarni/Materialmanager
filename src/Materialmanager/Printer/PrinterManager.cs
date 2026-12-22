@@ -46,6 +46,7 @@ public sealed class PrinterManager : IAsyncDisposable
     // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
+    private readonly ConcurrentDictionary<string, byte> _starting = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
 
@@ -377,8 +378,12 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (!beforeRunning && _lastPercent.GetValueOrDefault(running, -1) != st.Percent)
                 {
                     _lastPercent[running] = st.Percent;
-                    var (jid, pct) = (running, st.Percent);
-                    _store.WriteQuiet(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.Percent = pct; });
+                    var (jid, pct, at, rem) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin);
+                    _store.WriteQuiet(d =>
+                    {
+                        if (d.Jobs.FirstOrDefault(j => j.Id == jid) is not { } j) return;
+                        j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem;
+                    });
                 }
                 RearmRecording(st, running);
                 Progress(st, running);
@@ -386,7 +391,7 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             if (!printing && running != null)
             {
-                var result = st.Stage switch { "FINISH" => "finished", "FAILED" => "failed", _ => "cancelled" };
+                var result = EndResult(st.Stage, st.PrintErrorCode);
                 Finish(running, result, st);
                 if (result == "finished" && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
@@ -429,7 +434,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Ende eines Drucks: jetzt, außer das Programm hat den Drucker länger als 10 Minuten nicht mehr gesehen
     /// (PC im Ruhezustand, WLAN weg). Dann die letzte Meldung, sonst zählen die Stunden ohne Verbindung mit.
-    /// War das Programm selbst zu, ist das Ende unbekannt: dann wie bisher jetzt.</summary>
+    /// War das Programm zu, gilt die am Druck gesicherte letzte Meldung.</summary>
     public static DateTime JobEnd(DateTime now, Sighting? seen, string result = "finished")
     {
         if (seen is not { } s || now - s.At <= TimeSpan.FromMinutes(10)) return now;
@@ -439,6 +444,18 @@ public sealed class PrinterManager : IAsyncDisposable
         var planned = s.At.AddMinutes(Math.Max(0, s.RemainingMin));
         return planned < now ? planned : now;
     }
+
+    /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
+    public static Sighting? StoredSighting(string? seenAt, int? remainingMin) =>
+        DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0) : null;
+
+    /// <summary>Endzustand des Druckers als Ergebnis. Ein Stopp meldet die Firmware als „FAILED“ mit 0300400C.</summary>
+    public static string EndResult(string stage, string? printErrorCode) => stage switch
+    {
+        "FINISH" => "finished",
+        "FAILED" => printErrorCode == "0300400C" ? "cancelled" : "failed",
+        _ => "cancelled",
+    };
 
     /// <summary>Beginn eines Drucks, der erst bei <paramref name="percent"/> % gesehen wird: die bisherige Zeit verhält sich
     /// zur Restzeit wie der Fortschritt zum Rest. Ohne brauchbare Angaben jetzt.</summary>
@@ -750,7 +767,9 @@ public sealed class PrinterManager : IAsyncDisposable
         // Nach einer Lücke (Ruhezustand): ist die gemeldete Restzeit inzwischen um, war der Druck fertig,
         // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
         _seen.TryRemove(jobId, out var seenEntry);
-        Sighting? seen = seenEntry == default ? null : seenEntry;
+        // Nach einem Programmneustart ist nichts im Speicher: dann die am Druck gesicherte letzte Meldung
+        Sighting? seen = seenEntry != default ? seenEntry
+            : _store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId) is { } sj ? StoredSighting(sj.SeenAt, sj.SeenRemainingMin) : null);
         result = ResultAfterGap(result, seen, now);
         _store.Write(d =>
         {
@@ -983,10 +1002,18 @@ public sealed class PrinterManager : IAsyncDisposable
             foreach (var sp in due)
             {
                 var name = Library.StripExt(Path.GetFileName(sp.Path));
-                if (!File.Exists(sp.Path)) { FailScheduled(sp, name, "Die Datei gibt es nicht mehr."); continue; }
+                if (!File.Exists(sp.Path))
+                {
+                    // Ordner gerade nicht erreichbar (NAS schläft): weiter warten, die 30-Minuten-Regel unten greift trotzdem
+                    var dir = Path.GetDirectoryName(sp.Path);
+                    var overdue = DateTime.TryParse(sp.At, out var at0) && now - at0 > TimeSpan.FromMinutes(30);
+                    if (!overdue && (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))) continue;
+                    FailScheduled(sp, name, overdue && !Directory.Exists(dir ?? "") ? "Der Ordner der Datei war nicht erreichbar." : "Die Datei gibt es nicht mehr.");
+                    continue;
+                }
                 if (!_printers.TryGetValue(sp.PrinterId, out var p)) { FailScheduled(sp, name, "Den Drucker gibt es nicht mehr."); continue; }
                 var st = p.Status();
-                var free = p.Link == "online" && st.Stage is "IDLE" or "FINISH" or "FAILED"
+                var free = p.Link == "online" && st.Stage is "IDLE" or "FINISH" or "FAILED" && !_starting.ContainsKey(sp.PrinterId)
                            && !startedNow.Contains(sp.PrinterId)
                            && (DateTime.Now - _lastScheduledStart.GetValueOrDefault(sp.PrinterId)).TotalMinutes > 5;
                 // Länger als 30 Minuten überfällig (Programm war zu, PC schlief, Drucker belegt): nicht Stunden später loslegen
@@ -1048,6 +1075,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private void FailScheduled(ScheduledPrint sp, string name, string error)
     {
+        error = Tr.Message(error);
         _store.Write(d =>
         {
             if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "failed"; x.Error = error; }
@@ -1075,6 +1103,16 @@ public sealed class PrinterManager : IAsyncDisposable
     // ---------------------------------------------------------------- Druck starten
 
     public async Task StartPrint(string printerId, string localPath, int plate, List<string?> slots, bool bedLeveling, bool flowCali,
+        bool vibration, bool timelapse, Action<double> progress)
+    {
+        // Ein Start dauert (Hochladen); in der Zeit meldet der Drucker noch „bereit“. Ein zweiter Start (Zeitplan, Doppelklick)
+        // würde dann mitlaufen, und der Drucker nähme nur einen davon.
+        if (!_starting.TryAdd(printerId, 0)) throw new InvalidOperationException("Auf diesem Drucker wird gerade schon ein Druck gestartet.");
+        try { await StartPrintCore(printerId, localPath, plate, slots, bedLeveling, flowCali, vibration, timelapse, progress); }
+        finally { _starting.TryRemove(printerId, out _); }
+    }
+
+    private async Task StartPrintCore(string printerId, string localPath, int plate, List<string?> slots, bool bedLeveling, bool flowCali,
         bool vibration, bool timelapse, Action<double> progress)
     {
         var p = Get(printerId);
@@ -1206,18 +1244,23 @@ public sealed class PrinterManager : IAsyncDisposable
         _ = Task.Run(CleanupRecordings);
     }
 
-    private void CloseVideo(string videoId) => _store.Write(d =>
+    private void CloseVideo(string videoId)
     {
-        if (d.Videos.FirstOrDefault(v => v.Id == videoId) is not { } v) return;
-        v.EndedAt = Now.Iso();
-        try { v.Size = new FileInfo(v.Path).Length; } catch { }
-        // Leere Aufnahme (Kamera lieferte nichts): Eintrag und Datei weg
-        if (v.Size == 0)
+        // Datei außerhalb der Speichersperre ansehen: auf einem weggefallenen NAS hängt das bis zur Zeitüberschreitung
+        var path = _store.Read(d => d.Videos.FirstOrDefault(v => v.Id == videoId)?.Path);
+        if (path == null) return;
+        long? size = null;
+        try { size = new FileInfo(path).Length; } catch { }
+        // Leere Aufnahme (Kamera lieferte nichts): Datei weg. Nicht lesbar (NAS weg): Eintrag behalten, sonst wäre er verloren
+        if (size == 0) try { File.Delete(path); } catch { }
+        _store.Write(d =>
         {
-            try { File.Delete(v.Path); } catch { }
-            d.Videos.Remove(v);
-        }
-    });
+            if (d.Videos.FirstOrDefault(v => v.Id == videoId) is not { } v) return;
+            v.EndedAt = Now.Iso();
+            if (size is { } n) v.Size = n;
+            if (size == 0) d.Videos.Remove(v);
+        });
+    }
 
     /// <summary>Kamera ist während der Aufnahme abgebrochen: neuer Teil, solange der Druck läuft (höchstens 5 Teile).</summary>
     private void OnRecordingFailed(string printerId, RecSession session, string error)

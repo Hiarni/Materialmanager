@@ -617,3 +617,26 @@ public sealed class FfmpegTrustTests
         Assert.False(Materialmanager.Util.Ffmpeg.Trusted(pf + "-evil\\ffmpeg.exe"));
     }
 }
+
+
+public sealed class PrintEndAfterRestartTests
+{
+    [Fact]
+    public void APrintThatEndedWhileTheAppWasClosedCountsAsFinished()
+    {
+        // Letzte Meldung um 22:00 mit 8 h Rest, Programm erst am Morgen wieder an, Drucker meldet „bereit“
+        var seen = PrinterManager.StoredSighting("2026-12-21T22:00:00", 480);
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        Assert.Equal("finished", PrinterManager.ResultAfterGap("cancelled", seen, now));
+        Assert.Equal(new DateTime(2026, 12, 22, 6, 0, 0), PrinterManager.JobEnd(now, seen, "finished"));
+        Assert.Null(PrinterManager.StoredSighting(null, null));
+    }
+
+    [Theory]
+    [InlineData("FINISH", null, "finished")]
+    [InlineData("FAILED", "0300400C", "cancelled")]
+    [InlineData("FAILED", "07008011", "failed")]
+    [InlineData("IDLE", null, "cancelled")]
+    public void StoppingIsNotAFailure(string stage, string? code, string expected) =>
+        Assert.Equal(expected, PrinterManager.EndResult(stage, code));
+}

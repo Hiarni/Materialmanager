@@ -146,6 +146,10 @@ public sealed class PrintJob
     public string? ErrorText { get; set; }
     /// <summary>Zuletzt gemeldeter Fortschritt in Prozent (für den gedruckten Anteil bei Abbruch, auch nach einem Neustart).</summary>
     public int? Percent { get; set; }
+    /// <summary>Letzte Meldung des Druckers zu diesem Druck und die damals angekündigte Restzeit: damit lässt sich
+    /// auch nach einem Programmneustart sagen, ob ein Druck in der Lücke fertig wurde.</summary>
+    public string? SeenAt { get; set; }
+    public int? SeenRemainingMin { get; set; }
     /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
     public bool StartedByApp { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
