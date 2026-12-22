@@ -692,3 +692,13 @@ public sealed class LibraryRootTests
         finally { File.Delete(f); }
     }
 }
+
+public sealed class SystemPathTests
+{
+    [Fact]
+    public void ExplorerIsStartedWithItsFullWindowsPath()
+    {
+        Assert.True(Path.IsPathRooted(Library.Explorer));
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), Library.Explorer);
+    }
+}

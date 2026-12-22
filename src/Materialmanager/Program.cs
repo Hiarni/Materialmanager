@@ -1,5 +1,8 @@
 using System.Runtime.InteropServices;
 
+// System-DLLs (dwmapi, user32, shell32) nur aus System32 laden, nie aus dem Programmordner
+[assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+
 namespace Materialmanager;
 
 internal static class Program

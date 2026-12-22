@@ -138,6 +138,9 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Downloads
 
+    /// <summary>Mit vollem Pfad: ohne sucht Windows zuerst im Programmordner (portable EXE im Download-Ordner).</summary>
+    public static string Explorer => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint flags, IntPtr token, out string path);
 
@@ -722,8 +725,8 @@ public sealed class Library : IDisposable
 
     public static void Reveal(string path)
     {
-        if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
-        else Process.Start("explorer.exe", $"/select,\"{path}\"");
+        if (Directory.Exists(path)) Process.Start(Explorer, $"\"{path}\"");
+        else Process.Start(Explorer, $"/select,\"{path}\"");
     }
 
     public void OpenInSlicer(string path)

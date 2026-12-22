@@ -300,11 +300,17 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Meldet eine Spule einmal, sobald sie unter die Warngrenze fällt.</summary>
     private void CheckLowStock()
     {
-        var low = LowSpools();
-        _lowNotified.IntersectWith(low);   // wieder aufgefüllt: darf später erneut melden
-        var fresh = low.Where(id => !_lowNotified.Contains(id)).ToList();
-        if (fresh.Count == 0) return;
-        foreach (var id in fresh) _lowNotified.Add(id);
+        List<string> fresh;
+        // Der Zeitgeber kann ein zweites Mal loslaufen, solange der erste noch liest: sonst doppelte Meldung und
+        // gleichzeitige Änderungen an der Liste (Ausnahme im Zeitgeber beendet das Programm)
+        lock (_lowNotified)
+        {
+            var low = LowSpools();
+            _lowNotified.IntersectWith(low);   // wieder aufgefüllt: darf später erneut melden
+            fresh = low.Where(id => !_lowNotified.Contains(id)).ToList();
+            if (fresh.Count == 0) return;
+            foreach (var id in fresh) _lowNotified.Add(id);
+        }
         var names = Store.Read(d => d.Spools.Where(s => fresh.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
         var title = fresh.Count == 1 ? Tr.T("Spule wird knapp", "Spool running low") : Tr.T($"{fresh.Count} Spulen werden knapp", $"{fresh.Count} spools running low");
         PushEvent("low", title, string.Join("\n", names.Take(5)), "low", null);
@@ -1017,7 +1023,7 @@ public sealed class AppHost : IAsyncDisposable
         {
             var which = S(p, "which");
             var path = which switch { "data" => AppPaths.Data, "backups" => AppPaths.Backups, "log" => AppPaths.Local, _ => null };
-            if (path != null) Process.Start("explorer.exe", $"\"{path}\"");
+            if (path != null) Process.Start(Library.Explorer, $"\"{path}\"");
             return null;
         });
     }
