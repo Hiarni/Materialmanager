@@ -245,7 +245,7 @@ export function createMock(dispatch: Dispatch) {
       kMode: 'select', kLearn: true, coolNotify: true, coolTemp: 30, coolLightOff: false, taskbarProgress: true,
       planGapMin: 10, planWarnQuiet: true, showFileCost: true, forecastDays: 90, forecastWarnDays: 21, forecastToCart: true,
       webEnabled: true, webPort: 8787, webPin: '482915', webControl: true, webCamera: true, webLanOnly: true, language: (localStorage.getItem('mm-lang') === 'en' ? 'en' : 'de') as 'de' | 'en',
-      recordVideo: true, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupKeepDays: 14,
+      recordVideo: true, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupFolderError: '', backupKeepDays: 14,
     },
     spools, usage, jobs,
     brands: [

@@ -77,7 +77,15 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Stündlich: Sicherung des Tages, alte Fotos und Aufnahmen weg, Fehlertexte gelegentlich auffrischen.</summary>
     private void Housekeeping()
     {
-        try { Store.Backup(false); } catch (Exception ex) { Log.Error("Backup", ex); }
+        try
+        {
+            var before = Store.Read(d => d.Settings.BackupFolderError);
+            Store.Backup(false);
+            var now = Store.Read(d => d.Settings.BackupFolderError);
+            if (now.Length > 0 && now != before)
+                Emit("toast", new { kind = "error", text = Tr.Message(now) });
+        }
+        catch (Exception ex) { Log.Error("Backup", ex); }
         try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
         try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
         var (online, checkedAt) = Store.Read(d => (d.Settings.HmsOnline, d.Settings.HmsCheckedAt));
@@ -427,6 +435,9 @@ public sealed class AppHost : IAsyncDisposable
                 s.WindowMaximized = d.Settings.WindowMaximized;
                 s.UpdateCheckedAt = d.Settings.UpdateCheckedAt;
                 s.HmsCheckedAt = d.Settings.HmsCheckedAt;
+                s.BackupFolderError = s.BackupFolder == d.Settings.BackupFolder ? d.Settings.BackupFolderError : "";
+                // Reihenfolge der Warteschlange gehört dem Programm (Archivieren, nach oben bei Abbruch …)
+                s.QueueOrder = d.Settings.QueueOrder;
                 s.PushEvents = s.PushEvents.Where(e => Push.Events.Contains(e)).Distinct().ToList();
                 d.Settings = s;
             });
@@ -702,25 +713,27 @@ public sealed class AppHost : IAsyncDisposable
             var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
             var job = Store.Read(d => d.Jobs.LastOrDefault(j => j.PrinterId == printerId && j.Result == "running"));
             var plate = job?.Plate ?? 1;
-            var path = job?.FilePath is { } fp && File.Exists(fp) ? fp : null;
-            string? temp = null;
-            if (path == null && !string.IsNullOrWhiteSpace(st.File))
-            {
-                // Vom Drucker geholt: Bambu Studio legt die gesendete Datei unter dem Namen des Drucks ab
-                temp = Path.Combine(Path.GetTempPath(), "mm-obj-" + Guid.NewGuid().ToString("N")[..8] + ".3mf");
-                foreach (var remote in new[] { $"/{st.File}.gcode.3mf", $"/{st.File}.3mf", $"/cache/{st.File}.gcode.3mf", $"/cache/{st.File}.3mf" })
-                {
-                    try { await PrinterStorage.Download(Printers.Get(printerId).Config, remote, temp); path = temp; break; }
-                    catch { }
-                }
-            }
-            if (path == null) throw new InvalidOperationException("Die Datei des laufenden Drucks ist weder auf dem PC noch auf dem Drucker zu finden.");
+            var local = job?.FilePath is { } fp && File.Exists(fp) ? fp : null;
+            var temp = Path.Combine(Path.GetTempPath(), "mm-obj-" + Guid.NewGuid().ToString("N")[..8] + ".3mf");
             try
             {
-                var objs = ModelReader.PlateObjects(path, plate);
-                return new { plate, objects = objs.Select(o => new { id = o.Id, name = o.Name, skipped = st.SkippedObjects.Contains(o.Id) }).ToList() };
+                // Vom Programm gestartet: die lokale Datei ist die gedruckte. Sonst (z. B. aus Bambu Studio) zuerst die Kopie
+                // auf dem Drucker, denn eine gleichnamige lokale Datei kann ein älterer Stand sein.
+                if (job?.StartedByApp == true && local != null) return Objects(local);
+                if (!string.IsNullOrWhiteSpace(st.File))
+                    foreach (var remote in new[] { $"/{st.File}.gcode.3mf", $"/{st.File}.3mf", $"/cache/{st.File}.gcode.3mf", $"/cache/{st.File}.3mf" })
+                    {
+                        try { await PrinterStorage.Download(Printers.Get(printerId).Config, remote, temp); }
+                        catch { continue; }
+                        if (File.Exists(temp) && Objects(temp) is { } fromPrinter && fromPrinter.objects.Count > 0) return fromPrinter;
+                    }
+                if (local != null) return Objects(local);
+                throw new InvalidOperationException("Die Datei des laufenden Drucks ist weder auf dem PC noch auf dem Drucker zu finden.");
             }
-            finally { if (temp != null) try { File.Delete(temp); } catch { } }
+            finally { try { File.Delete(temp); } catch { } }
+
+            ObjectList Objects(string path) => new(plate, ModelReader.PlateObjects(path, plate)
+                .Select(o => new ObjectItem(o.Id, o.Name, st.SkippedObjects.Contains(o.Id))).ToList());
         });
         On("printer.skip", async p =>
         {
@@ -975,4 +988,8 @@ public sealed class AppHost : IAsyncDisposable
         Library.Dispose();
         Store.Dispose();
     }
+
+/// <summary>Antwort von „printer.objects“ (Namen wie bisher für die Oberfläche).</summary>
+internal sealed record ObjectList(int plate, List<ObjectItem> objects);
+internal sealed record ObjectItem(int id, string name, bool skipped);
 }

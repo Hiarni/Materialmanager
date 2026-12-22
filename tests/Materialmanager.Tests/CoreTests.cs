@@ -160,4 +160,18 @@ public sealed class MovePathTests
         Assert.Equal(@"C:\Druck\b.3mf", d.FileNotes[0].Path);
         Assert.Equal(@"C:\Druck\a.3mf.bak", d.FileNotes[1].Path);
     }
+
+    [Fact]
+    public void MoveOntoAPathWithAnOldNoteLeavesOneNote()
+    {
+        // Archivierte Datei außerhalb gelöscht, Notiz blieb; eine neue gleichnamige landet am selben Pfad
+        var d = new AppData();
+        d.FileNotes.Add(new FileNote { Path = @"C:\Archiv\2026-12\Halter.3mf", Printed = 1 });
+        d.FileNotes.Add(new FileNote { Path = @"C:\Warteschlange\Halter.3mf", Printed = 2 });
+
+        Library.MovePaths(d, @"C:\Warteschlange\Halter.3mf", @"C:\Archiv\2026-12\Halter.3mf");
+
+        var n = Assert.Single(d.FileNotes);
+        Assert.Equal(2, n.Printed);
+    }
 }

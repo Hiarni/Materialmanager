@@ -1050,7 +1050,7 @@
             </div>
           </div>
           <div class="line sub">
-            <div class="grow"><strong>{t('Zusätzlich sichern nach')}</strong><span class="muted small ellipsis">{s.backupFolder || t('Nur im Programmordner. Ein zweiter Ort (OneDrive, USB-Stick, NAS) schützt vor einem Plattenausfall.')}</span></div>
+            <div class="grow"><strong>{t('Zusätzlich sichern nach')}</strong><span class="muted small ellipsis">{s.backupFolder || t('Nur im Programmordner. Ein zweiter Ort (OneDrive, USB-Stick, NAS) schützt vor einem Plattenausfall.')}</span>{#if s.backupFolder && s.backupFolderError}<span class="small bad-text">{t('Letzter Versuch fehlgeschlagen. Ist der Ordner erreichbar?')}</span>{/if}</div>
             {#if s.backupFolder}<button class="btn ghost sm" onclick={() => resetDir('backupFolder')}>{t('Entfernen')}</button>{/if}
             <button class="btn sm" onclick={() => pickDir('backupFolder', t('Zweiten Ordner für Sicherungen wählen'))}>{s.backupFolder ? t('Ändern') : t('Wählen')}</button>
             <button class="btn sm" onclick={backupNow}>{t('Jetzt sichern')}</button>

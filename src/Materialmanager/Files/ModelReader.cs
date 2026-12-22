@@ -80,9 +80,11 @@ public static class ModelReader
         if (e == null) return [];
         using var s = e.Open();
         var x = XDocument.Load(s);
-        var p = x.Descendants("plate").FirstOrDefault(pl =>
+        var plates = x.Descendants("plate").ToList();
+        // Nur bei einer einzigen Platte auf sie ausweichen; sonst lieber nichts als die Objekte einer anderen Platte
+        var p = plates.FirstOrDefault(pl =>
             pl.Elements("metadata").Any(m => (string?)m.Attribute("key") == "index" && (string?)m.Attribute("value") == plate.ToString()))
-            ?? x.Descendants("plate").FirstOrDefault();
+            ?? (plates.Count == 1 ? plates[0] : null);
         if (p == null) return [];
         return p.Elements("object")
             .Select(o => (Id: ToInt((string?)o.Attribute("identify_id")), Name: (string?)o.Attribute("name") ?? ""))

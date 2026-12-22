@@ -463,4 +463,5 @@ export default {
   '{n} ältere Versionen anzeigen': 'Show {n} older versions',
   'Kein Changelog eingebaut.': 'No changelog included.',
   'Fehlerbehebungen': 'Bug fixes',
+  'Letzter Versuch fehlgeschlagen. Ist der Ordner erreichbar?': 'Last attempt failed. Is the folder reachable?',
 } satisfies Record<string, string>

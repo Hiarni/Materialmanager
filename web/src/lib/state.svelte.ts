@@ -41,7 +41,7 @@ const emptyState: AppState = {
     webEnabled: false, webPort: 8787, webPin: '', webControl: true, webCamera: true, webLanOnly: true, language: 'de',
     theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200,
     defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
-    queueFolder: '', downloadsFolder: '', notifyDownloads: true, archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
+    queueFolder: '', downloadsFolder: '', notifyDownloads: true, archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], backupFolderError: '', usageBooking: 'ask',
     useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: false, confirmDelete: true, slicerPath: '',
     ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, spoolBrowse: 'brands', spoolCardSize: 184, nozzleView: 'cards', uiZoom: 1, rowHeight: 'normal', tables: {},
     printBedLeveling: true, printFlowCali: true,

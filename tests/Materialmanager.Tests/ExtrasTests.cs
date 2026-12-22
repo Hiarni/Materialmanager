@@ -113,6 +113,13 @@ public sealed class PlateObjectTests : IDisposable
         using (var zip = ZipFile.Open(_file, ZipArchiveMode.Create)) zip.CreateEntry("3D/3dmodel.model");
         Assert.Empty(ModelReader.PlateObjects(_file, 1));
     }
+
+    [Fact]
+    public void UnknownPlateOfSeveralGivesNothing()
+    {
+        Write("""<config><plate><metadata key="index" value="1"/><object identify_id="7" name="A"/></plate><plate><metadata key="index" value="2"/><object identify_id="8" name="B"/></plate></config>""");
+        Assert.Empty(ModelReader.PlateObjects(_file, 5));
+    }
 }
 
 public sealed class NozzleKeyTests

@@ -146,6 +146,8 @@ public sealed class PrintJob
     public string? ErrorText { get; set; }
     /// <summary>Zuletzt gemeldeter Fortschritt in Prozent (für den gedruckten Anteil bei Abbruch, auch nach einem Neustart).</summary>
     public int? Percent { get; set; }
+    /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
+    public bool StartedByApp { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
     public bool AlmostSent { get; set; }
     public bool FirstLayerSent { get; set; }
@@ -355,6 +357,8 @@ public sealed class Settings
     // Sicherung
     /// <summary>Zusätzlicher Ordner für die tägliche Sicherung (OneDrive, USB-Stick …); leer = nur im Programmordner.</summary>
     public string BackupFolder { get; set; } = "";
+    /// <summary>Letzter Fehler beim zweiten Sicherungsordner (vom Programm gesetzt), leer = zuletzt geklappt.</summary>
+    public string BackupFolderError { get; set; } = "";
     public int BackupKeepDays { get; set; } = 14;
 
     // ---- K-Wert (Druckausgleich)

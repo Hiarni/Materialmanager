@@ -385,6 +385,7 @@ public sealed class PrinterManager : IAsyncDisposable
             PrinterId = st.Id,
             Plate = plate,
             Thumb = local != null ? _lib.ThumbUrlFor(local) : null,
+            StartedByApp = pend != null,
         };
         if (local != null) FillFilaments(job, local, st, pend);
         _store.Write(d =>

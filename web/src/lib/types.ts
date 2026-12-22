@@ -299,6 +299,7 @@ export interface Settings {
   requeueTop: boolean
   duplicateCheck: boolean
   backupFolder: string
+  backupFolderError: string
   backupKeepDays: number
   kMode: 'select' | 'set' | 'off'
   kLearn: boolean

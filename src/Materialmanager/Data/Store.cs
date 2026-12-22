@@ -159,26 +159,31 @@ public sealed class Store : IDisposable
         if (d.Spools.Count > 0) d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, d.Spools.Max(s => s.Number) + 1);
     }
 
-    private void DailyBackup() => Backup(false);
+    // Beim Start nur der Programmordner: ein abgeschaltetes NAS würde sonst den Start um den Netzwerk-Timeout bremsen.
+    // Der zweite Ordner kommt 15 Sekunden später in der Hintergrundpflege dran.
+    private void DailyBackup() => Backup(false, extraFolder: false);
 
     /// <summary>
     /// Tägliche Sicherung (einmal am Tag, mit force sofort) im Programmordner und, falls eingestellt, in einem zweiten Ordner.
     /// Je Ordner bleiben die neuesten Sicherungen der eingestellten Anzahl Tage. Gibt die geschriebenen Dateien zurück.
     /// </summary>
-    public List<string> Backup(bool force)
+    public List<string> Backup(bool force, bool extraFolder = true)
     {
         var written = new List<string>();
+        // Unlesbare Datendatei beim Start: nicht als Sicherung des Tages ablegen (und dafür eine gute verdrängen)
+        if (LoadProblem != null && !force) return written;
         var (keep, extra) = Read(d => (Math.Clamp(d.Settings.BackupKeepDays, 1, 3650), d.Settings.BackupFolder.Trim()));
         if (force) Flush();
         if (!File.Exists(_file)) return written;
         var dirs = new List<string> { AppPaths.Backups };
-        if (extra.Length > 0) dirs.Add(extra);
+        if (extra.Length > 0 && extraFolder) dirs.Add(extra);
         foreach (var dir in dirs)
         {
             try
             {
                 Directory.CreateDirectory(dir);
-                var target = Path.Combine(dir, $"daten-{DateTime.Now:yyyy-MM-dd}.json");
+                // „Jetzt sichern“ bekommt eine eigene Datei mit Uhrzeit, die Sicherung des Tages bleibt unberührt
+                var target = Path.Combine(dir, force ? $"daten-{DateTime.Now:yyyy-MM-dd-HHmmss}.json" : $"daten-{DateTime.Now:yyyy-MM-dd}.json");
                 if (force || !File.Exists(target))
                 {
                     var tmp = target + ".tmp";
@@ -188,20 +193,35 @@ public sealed class Store : IDisposable
                 }
                 foreach (var old in BackupsToDrop(new DirectoryInfo(dir).GetFiles("daten-*.json").Select(f => f.Name), keep))
                     File.Delete(Path.Combine(dir, old));
+                if (dir == extra) SetExtraError("");
             }
             catch (Exception ex)
             {
                 Log.Error("Backup", ex);
-                if (force) throw new IOException($"Sicherung nach {dir} fehlgeschlagen: {ex.Message}", ex);
+                var msg = $"Sicherung nach {dir} fehlgeschlagen: {ex.Message}";
+                if (dir == extra) SetExtraError(msg);
+                if (force) throw new IOException(msg, ex);
             }
         }
         return written;
     }
 
-    /// <summary>Nur eigene Dateien (daten-JJJJ-MM-TT.json), die neuesten „keep“ bleiben.</summary>
-    public static IEnumerable<string> BackupsToDrop(IEnumerable<string> names, int keep) =>
-        names.Where(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^daten-\d{4}-\d{2}-\d{2}\.json$"))
+    private void SetExtraError(string msg)
+    {
+        if (Read(d => d.Settings.BackupFolderError) != msg) Write(d => d.Settings.BackupFolderError = msg);
+    }
+
+    /// <summary>Nur eigene Dateien: von den täglichen (daten-JJJJ-MM-TT.json) bleiben die neuesten „keep“,
+    /// von den Sicherungen per Knopf (daten-JJJJ-MM-TT-hhmmss.json) die neuesten zehn.</summary>
+    public static IEnumerable<string> BackupsToDrop(IEnumerable<string> names, int keep)
+    {
+        var list = names.ToList();
+        var daily = list.Where(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^daten-\d{4}-\d{2}-\d{2}\.json$"))
             .OrderByDescending(n => n, StringComparer.Ordinal).Skip(keep);
+        var manual = list.Where(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^daten-\d{4}-\d{2}-\d{2}-\d{6}\.json$"))
+            .OrderByDescending(n => n, StringComparer.Ordinal).Skip(10);
+        return daily.Concat(manual);
+    }
 
     public void Dispose()
     {

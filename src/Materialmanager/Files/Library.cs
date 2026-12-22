@@ -50,7 +50,8 @@ public sealed class Library : IDisposable
 
     private readonly Store _store;
     private readonly ConcurrentDictionary<string, CacheItem> _cache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index.json");
+    // Neue Fassung des Cache-Formats: neuer Name, der alte Index wird einmal verworfen (z. B. Düsen beider Extruder)
+    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index-2.json");
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly System.Threading.Timer _changeTimer;
     private readonly System.Threading.Timer _saveTimer;
@@ -236,11 +237,14 @@ public sealed class Library : IDisposable
                 if (!l.Contains(f.FullName, StringComparer.OrdinalIgnoreCase)) l.Add(f.FullName);
             }
         }
+        // Dateien desselben Imports: nur die spätere gilt als Kopie der früheren, nie beide gegenseitig
+        var later = new HashSet<string>(wanted.Select(w => Full(w.Path)), StringComparer.OrdinalIgnoreCase);
         foreach (var (path, len) in wanted)
         {
-            if (!bySize.TryGetValue(len, out var candidates)) continue;
             var full = Full(path);
-            var others = candidates.Where(c => !Full(c).Equals(full, StringComparison.OrdinalIgnoreCase)).ToList();
+            later.Remove(full);
+            if (!bySize.TryGetValue(len, out var candidates)) continue;
+            var others = candidates.Where(c => !Full(c).Equals(full, StringComparison.OrdinalIgnoreCase) && !later.Contains(Full(c))).ToList();
             if (others.Count == 0) continue;
             var mine = hashOf(path);
             if (mine == null) continue;
@@ -338,8 +342,8 @@ public sealed class Library : IDisposable
         var words = (query ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var found = new List<FileInfo>();
         // Auch in Projekt, Schlagwörtern und Notiz suchen, nicht nur im Namen
-        var noteText = _store.Read(d => d.FileNotes.ToDictionary(n => n.Path,
-            n => $"{n.Project} {string.Join(' ', n.Tags)} {n.Note}".ToLowerInvariant(), StringComparer.OrdinalIgnoreCase));
+        var noteText = _store.Read(d => d.FileNotes.GroupBy(n => n.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key,
+            g => string.Join(' ', g.Select(n => $"{n.Project} {string.Join(' ', n.Tags)} {n.Note}")).ToLowerInvariant(), StringComparer.OrdinalIgnoreCase));
         foreach (var r in AllRootPaths())
         {
             if (!Directory.Exists(r)) continue;
@@ -359,7 +363,8 @@ public sealed class Library : IDisposable
 
     public List<FileEntry> Describe(List<FileInfo> files)
     {
-        var notes = _store.Read(d => d.FileNotes.ToDictionary(n => n.Path, StringComparer.OrdinalIgnoreCase));
+        // Doppelte Notizen zum selben Pfad (ältere Stände) dürfen die Liste nicht sprengen: die letzte gilt
+        var notes = _store.Read(d => d.FileNotes.GroupBy(n => n.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase));
         var result = new FileEntry[files.Count];
         Parallel.For(0, files.Count, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
         {
@@ -407,6 +412,7 @@ public sealed class Library : IDisposable
         PrintSec = i.PrintSec,
         Grams = i.Grams,
         PrinterModel = i.PrinterModel,
+        Nozzle = i.Nozzle,
         HasThumb = i.HasThumb,
         Filaments = i.Filaments,
         Plates = i.Plates.Select(p => new PlateInfo { Index = p.Index, Name = p.Name, Sliced = p.Sliced, PrintSec = p.PrintSec, Grams = p.Grams, Thumb = p.Thumb, Filaments = p.Filaments }).ToList(),
@@ -655,7 +661,7 @@ public sealed class Library : IDisposable
     public object Collections()
     {
         var notes = _store.Read(d => d.FileNotes.Select(n => (n.Path, n.Project, Tags: n.Tags.ToList())).ToList())
-            .Where(n => File.Exists(n.Path)).ToList();
+            .Where(n => IsAllowed(n.Path) && File.Exists(n.Path)).ToList();
         return new
         {
             projects = notes.Where(n => n.Project.Length > 0).GroupBy(n => n.Project, StringComparer.CurrentCultureIgnoreCase)
@@ -672,7 +678,8 @@ public sealed class Library : IDisposable
             .Where(n => (project is { Length: > 0 } && n.Project.Equals(project, StringComparison.CurrentCultureIgnoreCase))
                      || (tag is { Length: > 0 } && n.Tags.Contains(tag, StringComparer.CurrentCultureIgnoreCase)))
             .Select(n => n.Path).ToList());
-        return Describe(paths.Where(File.Exists).Select(p => new FileInfo(p)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+        return Describe(paths.Where(p => IsAllowed(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => new FileInfo(p))
+            .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
     /// <summary>Projekt oder Schlagwort umbenennen; leerer neuer Name entfernt es.</summary>
@@ -724,6 +731,9 @@ public sealed class Library : IDisposable
             p == null ? null :
             p.Equals(from, StringComparison.OrdinalIgnoreCase) ? to :
             p.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase) ? to + p[from.Length..] : p;
+        // Alte Notizen am Ziel (Datei dort wurde außerhalb gelöscht) weichen, sonst gäbe es zwei für denselben Pfad
+        d.FileNotes.RemoveAll(n => (n.Path.Equals(to, StringComparison.OrdinalIgnoreCase) || n.Path.StartsWith(to + "\\", StringComparison.OrdinalIgnoreCase))
+                                   && Map(n.Path) == n.Path);
         foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
         foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
         for (int i = 0; i < d.Settings.QueueOrder.Count; i++)
@@ -891,6 +901,7 @@ public sealed class Library : IDisposable
     {
         try
         {
+            try { File.Delete(Path.Combine(AppPaths.Local, "dateien-index.json")); } catch { }
             if (!File.Exists(_cacheFile)) return;
             var d = JsonSerializer.Deserialize<Dictionary<string, CacheItem>>(File.ReadAllText(_cacheFile), Store.Json);
             if (d != null) foreach (var kv in d) _cache[kv.Key] = kv.Value;

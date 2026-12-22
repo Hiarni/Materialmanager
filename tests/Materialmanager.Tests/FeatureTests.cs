@@ -207,4 +207,22 @@ public sealed class DuplicateTests : IDisposable
         var inArchive = Put(@"archiv\A.3mf", "x");
         Assert.Empty(Library.FindDuplicatesIn([Path.Combine(_root, "archiv")], [inArchive], Hash));
     }
+
+    [Fact]
+    public void TwoEqualFilesInOneImportKeepTheFirst()
+    {
+        // Beide liegen schon in der Warteschlange (Teil der Wurzeln): nur die spätere ist eine Kopie
+        var a = Put(@"archiv\Benchy.3mf", "same");
+        var b = Put(@"archiv\Benchy (1).3mf", "same");
+        var r = Library.FindDuplicatesIn([Path.Combine(_root, "archiv")], [a, b], Hash);
+        Assert.False(r.ContainsKey(a));
+        Assert.Equal(a, r[b]);
+    }
+
+    [Fact]
+    public void ManualBackupsAreKeptApartFromDailyOnes()
+    {
+        var names = new[] { "daten-2026-12-20.json", "daten-2026-12-21.json", "daten-2026-12-22.json", "daten-2026-12-22-140512.json" };
+        Assert.Equal(["daten-2026-12-20.json"], Store.BackupsToDrop(names, 2).ToList());
+    }
 }
