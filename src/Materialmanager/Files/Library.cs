@@ -1012,11 +1012,24 @@ public sealed class Library : IDisposable
         return Queueable(path) ? [path] : [];
     }
 
+    /// <summary>Alle Druckdateien aus mehreren Pfaden. Ein gesperrter Ordner hält die übrigen nicht auf; gemeldet wird er nur,
+    /// wenn sonst nichts dabei war.</summary>
+    public static List<string> QueueFilesOf(IEnumerable<string> paths)
+    {
+        var found = new List<string>();
+        Exception? locked = null;
+        foreach (var p in paths)
+            try { found.AddRange(QueueFilesOf(p)); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { locked ??= ex; Log.Info("Import", $"{p}: {ex.Message}"); }
+        if (found.Count == 0 && locked != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(locked);
+        return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public List<string> Enqueue(IEnumerable<string> paths)
     {
         var s = S;
         var moved = new List<string>();
-        var list = paths.SelectMany(QueueFilesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var list = QueueFilesOf(paths);
         if (list.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
         foreach (var p in list)
         {

@@ -706,7 +706,7 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Spulen
         On("spools.save", p => Inventory.Save(R(p.Deserialize<Spool>(Store.Json)!),
             p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null,
-            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null, B(p, "useEmpty")));
+            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null, B(p, "useEmpty"), B(p, "weighed")));
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count"), B(p, "asEntered")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
         On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), R(p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!)));
@@ -1127,7 +1127,7 @@ public sealed class AppHost : IAsyncDisposable
             {
                 if (!queue) return Library.Import(paths, target);
                 // Für die Warteschlange erst aussortieren, sonst läge eine ZIP oder ein Ordner unsichtbar im Warteschlangen-Ordner
-                var files = paths.SelectMany(Library.QueueFilesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var files = Library.QueueFilesOf(paths);
                 if (files.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
                 return Library.Enqueue(files.Select(x => Library.IsAllowed(x) ? x : Library.Import([x], Library.S.QueueFolder)[0]).ToList());
             });

@@ -228,6 +228,7 @@ public sealed class Shopping
         e.UpdatedAt = Now.Iso();
         // Die Spule ist verbraucht: aus dem Bestand ins Archiv, und aus dem AMS-Fach (sonst bucht der nächste Druck auf sie)
         s.Status = "archived";
+        s.EmptyFrom = null;   // zurückgezählt, eine spätere Änderung an der Spule darf es nicht noch einmal tun
         s.UpdatedAt = Now.Iso();
         d.SlotLinks.RemoveAll(l => l.SpoolId == s.Id);
         Inventory.AddLog(s, "Archiviert, leere Spule aufgehoben");

@@ -90,8 +90,8 @@
     if (reuse && ed.isNew) s.spoolWeight = reuse.weight
   }
 
-  // Wie Inventory.TakeEmptyFor: nur ein neues, volles Refill nimmt eine leere Mehrwegspule
-  const takesEmpty = $derived(ed.isNew && app.data.settings.refillUsesEmpty !== false && s.mount === 'refill' && s.remaining >= s.netWeight
+  // Wie Inventory.TakeEmptyFor: nur ein volles Refill, das neu ist oder eben erst eines wird, nimmt eine leere Mehrwegspule
+  const takesEmpty = $derived((ed.isNew || ((ed.spool.mount ?? 'spool') !== 'refill' && s.status !== 'archived')) && app.data.settings.refillUsesEmpty !== false && s.mount === 'refill' && s.remaining >= s.netWeight
     && (app.data.emptySpools ?? []).some((e) => e.reusable && e.count > 0))
 
   const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0 && s.spoolWeight != null && s.remaining != null)
@@ -137,7 +137,7 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null

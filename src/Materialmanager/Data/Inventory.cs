@@ -9,7 +9,7 @@ public sealed class Inventory
 
     /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
     /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
-    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false)
+    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false)
     {
         return _store.Write(d =>
         {
@@ -33,18 +33,22 @@ public sealed class Inventory
             if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
             if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
             {
-                d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = "manual", Note = "Restmenge geändert" });
+                d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = weighed ? "weigh" : "manual", Note = weighed ? $"Gewogen: {input.Remaining + input.SpoolWeight:0} g brutto" : "Restmenge geändert" });
                 input.LastUsedAt = Now.Iso();
             }
             if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
             AutoStatus(input);
             d.Spools[idx] = input;
-            // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da
-            if (existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
+            // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da (archiviert: beim Aufheben schon zurückgezählt)
+            if (existing.Status != "archived" && existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
             {
                 back.Count++;
                 back.UpdatedAt = Now.Iso();
             }
+            // Nachträglich als Refill eingetragen: wie beim Anlegen eine leere Mehrwegspule nehmen
+            else if (existing.Mount != "refill" && input.Status != "archived" && d.Settings.RefillUsesEmpty && TakeEmptyFor(d, input)
+                && Math.Abs(existing.SpoolWeight - input.SpoolWeight) < 0.05)
+                input.SpoolWeight = d.EmptySpools.First(e => e.Id == input.EmptyFrom).Weight;
             // Nur ein im Editor geändertes Gewicht sagt etwas über die Spulen der Marke
             if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05)
                 LearnBrandWeight(d, input);
@@ -76,7 +80,6 @@ public sealed class Inventory
         if (s.Mount != "refill" || s.EmptyFrom != null || s.Remaining < s.NetWeight) return false;
         if (Shopping.TakeEmpty(d, s.Brand) is not { } empty) return false;
         s.EmptyFrom = empty.Id;
-        s.SpoolWeight = empty.Weight;
         return true;
     }
 
@@ -155,7 +158,9 @@ public sealed class Inventory
                 c.EmptyFrom = null;
                 if (asEntered)
                 {
-                    if (src.EmptyFrom != null) TakeEmptyFor(d, c);
+                    // Sitzt die Kopie auf einer anderen Mehrwegspule, gilt deren Gewicht; das der ersten steht im Editor
+                    if (src.EmptyFrom != null && TakeEmptyFor(d, c) && c.EmptyFrom != src.EmptyFrom)
+                        c.SpoolWeight = d.EmptySpools.First(e => e.Id == c.EmptyFrom).Weight;
                     AddCopy(d, c, src, list);
                     continue;
                 }

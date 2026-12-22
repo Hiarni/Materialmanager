@@ -497,7 +497,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (printing && !string.IsNullOrWhiteSpace(st.File))
         {
             // Andere Datei: der vorige ist vorbei
-            if (hasRunning && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase)) return ("cancelled", true);
+            if (hasRunning && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase)) return (runningPct >= 95 ? "finished" : "cancelled", true);
             // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
             // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
             if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
@@ -1564,6 +1564,9 @@ public sealed class PrinterManager : IAsyncDisposable
             var later = j.EndedAt == null ? -1 : d.Usage.FindIndex(u => u.SpoolId == f.SpoolId && u.Kind is ("weigh" or "rfid") && string.CompareOrdinal(u.At, j.EndedAt) > 0);
             if (later < 0) { Inventory.ConsumeIn(d, f.SpoolId!, f.Grams, "print", j.Name, jobId); continue; }
             d.Usage[later].Grams = Math.Round(d.Usage[later].Grams - f.Grams, 1);
+            var s = d.Spools.First(x => x.Id == f.SpoolId);
+            s.OpenedAt ??= j.EndedAt![..10];
+            if (string.CompareOrdinal(s.LastUsedAt, j.EndedAt) < 0) s.LastUsedAt = j.EndedAt;
             d.Usage.Insert(later, new UsageEntry { SpoolId = f.SpoolId!, At = j.EndedAt!, Grams = Math.Round(f.Grams, 1), Kind = "print", Note = j.Name, JobId = jobId });
         }
         j.Filaments = filaments;

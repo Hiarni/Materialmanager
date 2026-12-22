@@ -1516,6 +1516,7 @@ public sealed class FollowUpRound18Tests
         Assert.False(job.Booked);
         PrinterManager.BookIn(d, job.Id, [new JobFilament { SpoolId = s.Id, Grams = 90 }]);
         Assert.Equal(880, s.Remaining);
+        Assert.Equal("2026-12-22", s.OpenedAt![..10]);
         Assert.Equal([("print", 90.0), ("weigh", 30.0)], d.Usage.Select(u => (u.Kind, u.Grams)));
         // Vor dem Druck gewogen: wird abgezogen wie immer
         var next = new PrintJob { Name = "b", Result = "finished", EndedAt = "2026-12-22T12:00:00" };
@@ -1538,11 +1539,38 @@ public sealed class FollowUpRound18Tests
     }
 
     [Fact]
+    public void KeepingAnEmptySpoolGivesTheReusableSpoolBackOnlyOnce()
+    {
+        var d = new AppData();
+        d.EmptySpools.Add(new EmptySpool { Brand = "Bambu Lab", Reusable = true, Count = 1, Weight = 250 });
+        // Selbst eingetragenes Leergewicht bleibt
+        var s = new Spool { Brand = "Sunlu", Mount = "refill", SpoolWeight = 230 };
+        Assert.True(Inventory.TakeEmptyFor(d, s));
+        Assert.Equal(230, s.SpoolWeight);
+        d.Spools.Add(s);
+        Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Equal(1, d.EmptySpools[0].Count);
+        Assert.Null(s.EmptyFrom);
+    }
+
+    [Fact]
+    public void AMissingFolderDoesNotStopTheOtherFiles()
+    {
+        var f = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".3mf");
+        File.WriteAllText(f, "x");
+        try { Assert.Equal([f], Materialmanager.Files.Library.QueueFilesOf([Path.Combine(Path.GetTempPath(), "gibt-es-nicht"), f, f])); }
+        finally { File.Delete(f); }
+    }
+
+    [Fact]
     public void AlmostFinishedBeforeAnotherFileCountsAsFinished()
     {
         var other = new PrinterStatus { Id = "p", Stage = "FINISH", File = "b" };
         Assert.Equal("finished", PrinterManager.Plan(true, "a", 99, other).FinishAs);
         Assert.Equal("cancelled", PrinterManager.Plan(true, "a", 60, other).FinishAs);
+        var running = new PrinterStatus { Id = "p", Stage = "RUNNING", File = "b" };
+        Assert.Equal(("finished", true), PrinterManager.Plan(true, "a", 99, running));
+        Assert.Equal(("cancelled", true), PrinterManager.Plan(true, "a", 60, running));
     }
 
     [Fact]
