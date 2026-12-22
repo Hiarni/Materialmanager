@@ -173,8 +173,10 @@ public sealed class ScheduledPrint
     public bool Timelapse { get; set; }
     /// <summary>Startzeit, lokale Zeit im Format yyyy-MM-ddTHH:mm:ss.</summary>
     public string At { get; set; } = Now.Iso();
-    /// <summary>waiting | started | failed</summary>
+    /// <summary>waiting | started (an den Drucker geschickt, noch nicht angelaufen) | failed</summary>
     public string State { get; set; } = "waiting";
+    /// <summary>Wann der Start an den Drucker ging; läuft der Druck binnen 10 Minuten nicht an, gilt er als gescheitert.</summary>
+    public string? SentAt { get; set; }
     public string? Error { get; set; }
     public string CreatedAt { get; set; } = Now.Iso();
 }

@@ -46,6 +46,9 @@ public sealed class PrinterManager : IAsyncDisposable
     // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
+    // Wann das Ende eines Drucks erkannt wurde (nicht, wann er endete): nach einer Lücke liegt das Ende vor der Startzeit,
+    // das Teil aber trotzdem noch auf der Platte
+    private readonly ConcurrentDictionary<string, DateTime> _endSeen = new();
     private readonly ConcurrentDictionary<string, byte> _starting = new();
     private readonly ConcurrentDictionary<string, DateTime> _seenStored = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
@@ -400,6 +403,8 @@ public sealed class PrinterManager : IAsyncDisposable
                     _usedSlots.GetOrAdd(running, _ => new ConcurrentDictionary<string, byte>()).TryAdd(active, 0);
                 RearmRecording(st, running);
                 Progress(st, running);
+                // Neuer Druck läuft: das vorige Teil ist abgenommen, kein „Teil kann runter“ mehr dafür
+                _coolWatch.TryRemove(st.Id, out _);
                 return;
             }
             if (!printing && running != null)
@@ -597,7 +602,11 @@ public sealed class PrinterManager : IAsyncDisposable
         if (pend != null && (DateTime.Now - pend.At).TotalMinutes > 15) { _pending.TryRemove(new(st.Id, pend)); pend = null; }
         // Anderer Name (bei Teilmeldungen steht oft noch der vorige drin): die Vormerkung bleibt für den richtigen Druck
         if (pend != null && !string.Equals(Library.StripExt(pend.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase)) pend = null;
-        if (pend != null) _pending.TryRemove(new(st.Id, pend));
+        if (pend != null)
+        {
+            _pending.TryRemove(new(st.Id, pend));
+            ConfirmScheduled(st.Id, pend.LocalPath, st.Name);
+        }
 
         var plate = 1;
         var m = Regex.Match(st.GcodeFile ?? "", @"plate_(\d+)\.gcode", RegexOptions.IgnoreCase);
@@ -862,6 +871,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
         (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now);
         late = LateEnd(now, seen);
+        _endSeen[st.Id] = now;
         var lateEnd = late;
         _store.Write(d =>
         {
@@ -936,7 +946,7 @@ public sealed class PrinterManager : IAsyncDisposable
         // Fertige Drucke aus der Warteschlange ins Archiv legen
         // Nicht, solange ein geplanter Druck dieselbe Datei braucht
         if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint
-                && !d.Scheduled.Any(x => x.State == "waiting" && x.Path.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)))
+                && !d.Scheduled.Any(x => x.State is "waiting" or "started" && x.Path.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)))
             && _lib.LocationOf(job.FilePath) == "queue")
         {
             try
@@ -1075,6 +1085,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var trays = _printers.TryGetValue(sp.PrinterId, out var pr) ? pr.Status().Ams.SelectMany(a => a.Trays).Concat(pr.Status().External).ToList() : [];
         sp.SlotTypes = sp.Slots.Select(s => s == null ? null : trays.FirstOrDefault(t => t.Slot == s && !t.Empty)?.Type).ToList();
         sp.State = "waiting";
+        sp.SentAt = null;
         sp.Error = null;
         sp.CreatedAt = Now.Iso();
         _store.Write(d => d.Scheduled.Add(sp));
@@ -1095,6 +1106,9 @@ public sealed class PrinterManager : IAsyncDisposable
         try
         {
             var now = DateTime.Now;
+            // An den Drucker geschickt, aber nach 10 Minuten nicht angelaufen: abgelehnt (Fehlermeldung am Drucker, falsche Düse …)
+            foreach (var sent in _store.Snapshot(d => d.Scheduled.Where(x => x.State == "started" && SentTooLong(x, now)).ToList()))
+                FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen.");
             var due = _store.Snapshot(d => d.Scheduled.Where(x => x.State == "waiting" && DateTime.TryParse(x.At, out var a) && a <= now).OrderBy(x => x.At).ToList());
             var startedNow = new HashSet<string>();
             foreach (var sp in due)
@@ -1117,7 +1131,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Länger als 30 Minuten überfällig (Programm war zu, PC schlief, Drucker belegt): nicht Stunden später loslegen
                 if (DateTime.TryParse(sp.At, out var at) && now - at > TimeSpan.FromMinutes(30))
                 {
-                    FailScheduled(sp, name, sp.Error is { Length: > 0 } last && free ? last
+                    // Bereit, nur durch die eigene 5-Minuten-Pause zwischen Versuchen nicht „frei“: dann zählt der letzte Fehler
+                    var ready = p.Link == "online" && st.Stage is "IDLE" or "FINISH" or "FAILED";
+                    FailScheduled(sp, name, sp.Error is { Length: > 0 } last && ready ? last
                         : p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
                         : !free ? Tr.T($"{p.Config.Name} war nicht frei.", $"{p.Config.Name} was not free.")
                         : Tr.T($"Startzeit {at:HH:mm} verpasst (Programm lief nicht).", $"Start time {at:HH:mm} missed (app was not running)."));
@@ -1125,7 +1141,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 if (!free) continue;
                 // Zur Startzeit lief noch ein Druck: sein Teil liegt wohl noch auf der Platte, nicht darauf drucken
-                if (DateTime.TryParse(sp.At, out var atB) && _store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, atB)))
+                if (DateTime.TryParse(sp.At, out var atB) && (_store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, atB))
+                    || _endSeen.TryGetValue(sp.PrinterId, out var endSeen) && endSeen > atB))
                 {
                     FailScheduled(sp, name, "Der Drucker war zur Startzeit noch belegt. Bitte die Druckplatte prüfen und neu planen.");
                     continue;
@@ -1142,14 +1159,17 @@ public sealed class PrinterManager : IAsyncDisposable
                     startedNow.Add(sp.PrinterId);
                     _lastScheduledStart[sp.PrinterId] = DateTime.Now;
                     await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { });
-                    _store.Write(d => d.Scheduled.RemoveAll(x => x.Id == sp.Id));
-                    Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Geplanter Druck „{name}“ auf {p.Config.Name} gestartet", $"Scheduled print “{name}” started on {p.Config.Name}") });
-                    PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck gestartet", "Scheduled print started"), Tr.T($"{name} auf {p.Config.Name}", $"{name} on {p.Config.Name}"), "info", null);
+                    // Erst gestartet, wenn der Drucker ihn meldet (ConfirmScheduled); lehnt er ab, nach 10 Minuten als gescheitert
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "started"; x.SentAt = Now.Iso(); x.Error = null; } });
+                    Notify?.Invoke("toast", new { kind = "info", text = Tr.T($"Geplanter Druck „{name}“ an {p.Config.Name} geschickt", $"Scheduled print “{name}” sent to {p.Config.Name}") });
                 }
-                catch (Library.ReadFailedException ex)
+                catch (Exception ex) when (ex is IOException or TimeoutException or System.Net.Sockets.SocketException
+                    or FluentFTP.Exceptions.FtpException and not (FluentFTP.Exceptions.FtpAuthenticationException or FluentFTP.Exceptions.FtpInvalidCertificateException))
                 {
-                    // Kurzer Netzaussetzer: weiter warten (nächster Versuch in 5 Minuten), die 30-Minuten-Regel greift trotzdem
-                    var msg = Tr.T("Datei gerade nicht lesbar: ", "File not readable right now: ") + Tr.Message(ex.Message);
+                    // Kurzer Netzaussetzer (Datei auf dem NAS, Hochladen): weiter warten (nächster Versuch in 5 Minuten),
+                    // die 30-Minuten-Regel greift trotzdem
+                    var msg = (ex is Library.ReadFailedException ? Tr.T("Datei gerade nicht lesbar: ", "File not readable right now: ")
+                        : Tr.T("Hochladen fehlgeschlagen: ", "Upload failed: ")) + Tr.Message(ex.Message);
                     _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) x.Error = msg; });
                 }
                 catch (Exception ex) { FailScheduled(sp, name, ex.Message); }
@@ -1182,6 +1202,25 @@ public sealed class PrinterManager : IAsyncDisposable
                 return Tr.T($"Im Fach für Filament {i + 1} liegt jetzt {t.Type} statt {want}.", $"The slot for filament {i + 1} now holds {t.Type} instead of {want}.");
         }
         return null;
+    }
+
+    public static bool SentTooLong(ScheduledPrint sp, DateTime now) =>
+        sp.State == "started" && (!DateTime.TryParse(sp.SentAt, out var sent) || now - sent > TimeSpan.FromMinutes(10));
+
+    /// <summary>Der Drucker meldet den Druck, den ein Plan geschickt hat: jetzt gilt er als gestartet.</summary>
+    private void ConfirmScheduled(string printerId, string path, string printer)
+    {
+        ScheduledPrint? done = null;
+        _store.Write(d =>
+        {
+            done = d.Scheduled.FirstOrDefault(x => x.State == "started" && x.PrinterId == printerId && x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+            if (done != null) d.Scheduled.Remove(done);
+        });
+        if (done == null) return;
+        var name = Library.StripExt(Path.GetFileName(path));
+        Notify?.Invoke("schedule.changed", new { });
+        Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Geplanter Druck „{name}“ auf {printer} gestartet", $"Scheduled print “{name}” started on {printer}") });
+        PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck gestartet", "Scheduled print started"), Tr.T($"{name} auf {printer}", $"{name} on {printer}"), "info", null);
     }
 
     private void FailScheduled(ScheduledPrint sp, string name, string error)
@@ -1455,7 +1494,13 @@ public sealed class PrinterManager : IAsyncDisposable
         var ids = new HashSet<string>();
         foreach (var v in drop)
         {
-            try { if (File.Exists(v.Path)) File.Delete(v.Path); ids.Add(v.Id); }
+            try
+            {
+                if (File.Exists(v.Path)) File.Delete(v.Path);
+                // Ordner gerade nicht erreichbar (NAS aus): Eintrag behalten, sonst bliebe die Datei für immer liegen
+                else if (!Directory.Exists(Path.GetDirectoryName(v.Path))) continue;
+                ids.Add(v.Id);
+            }
             catch (Exception ex) { Log.Info("Aufnahme", $"{v.Path}: {ex.Message}"); }   // z. B. gerade im Player offen: nächstes Mal
         }
         // Auch Einträge, deren Datei der Nutzer selbst gelöscht hat; nicht, wenn das ganze Laufwerk gerade fehlt
@@ -1478,6 +1523,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (_recs.Values.Any(r => r.VideoId == videoId)) throw new InvalidOperationException("Diese Aufnahme läuft noch.");
         var v = _store.Read(d => d.Videos.FirstOrDefault(x => x.Id == videoId)) ?? throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
         if (File.Exists(v.Path)) File.Delete(v.Path);
+        else if (!Directory.Exists(Path.GetDirectoryName(v.Path))) throw new DirectoryNotFoundException("Der Ordner der Aufnahme ist gerade nicht erreichbar.");
         _store.Write(d => d.Videos.RemoveAll(x => x.Id == videoId));
         Notify?.Invoke("recording.changed", new { });
     }

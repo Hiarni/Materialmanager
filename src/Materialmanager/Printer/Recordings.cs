@@ -28,7 +28,9 @@ public static class Recordings
             var limit = (long)(maxGb * 1024 * 1024 * 1024);
             var total = all.Where(v => !drop.Contains(v)).Sum(v => v.Size);
             var newest = done.GroupBy(v => v.PrinterId).Select(g => g.Last()).ToHashSet();
-            foreach (var v in done.Where(v => !drop.Contains(v) && !newest.Contains(v)))
+            // Alle Teile des neuesten Drucks (Kamera kurz weg, PC schlief): sonst bliebe von einem langen Druck nur das Ende
+            var keepJobs = newest.Where(v => v.JobId != null).Select(v => v.JobId).ToHashSet();
+            foreach (var v in done.Where(v => !drop.Contains(v) && !newest.Contains(v) && !(v.JobId != null && keepJobs.Contains(v.JobId))))
             {
                 if (total <= limit) break;
                 drop.Add(v);

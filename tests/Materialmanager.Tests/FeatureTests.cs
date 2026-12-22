@@ -375,3 +375,29 @@ public class WeighTareZeroTests
         Assert.Equal(remaining, s.Remaining);
     }
 }
+
+public class PrinterRound13Tests
+{
+    [Fact]
+    public void AllPartsOfTheNewestPrintSurviveTheSizeLimit()
+    {
+        const long Gb = 1024L * 1024 * 1024;
+        var all = new List<VideoFile>
+        {
+            new() { Id = "old", PrinterId = "p", JobId = "a", StartedAt = "2026-12-01T10:00:00", Size = 5 * Gb },
+            new() { Id = "p1", PrinterId = "p", JobId = "b", Part = 1, StartedAt = "2026-12-20T10:00:00", Size = 35 * Gb },
+            new() { Id = "p2", PrinterId = "p", JobId = "b", Part = 2, StartedAt = "2026-12-21T10:00:00", Size = 8 * Gb },
+        };
+        var drop = Recordings.ToDelete(all, [], 0, 20, new DateTime(2026, 12, 22));
+        Assert.Equal(["old"], drop.Select(v => v.Id));
+    }
+
+    [Fact]
+    public void ASentScheduledPrintFailsAfterTenMinutesWithoutStart()
+    {
+        var now = new DateTime(2026, 12, 22, 2, 15, 0);
+        Assert.False(PrinterManager.SentTooLong(new ScheduledPrint { State = "started", SentAt = "2026-12-22T02:10:00" }, now));
+        Assert.True(PrinterManager.SentTooLong(new ScheduledPrint { State = "started", SentAt = "2026-12-22T02:00:00" }, now));
+        Assert.False(PrinterManager.SentTooLong(new ScheduledPrint { State = "waiting", SentAt = "2026-12-22T02:00:00" }, now));
+    }
+}
