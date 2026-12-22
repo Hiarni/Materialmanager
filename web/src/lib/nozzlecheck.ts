@@ -1,6 +1,7 @@
 // Passt die Düse zur Datei? Durchmesser aus der 3MF gegen die eingebaute Düse,
 // und ob Edelstahl für CF/GF-Filament (abrasiv) reicht.
 import type { ModelInfo, Nozzle, PrinterStatus } from './types'
+import { t, locale } from './i18n.svelte'
 
 /** CF- oder GF-Filament schleift die Düse ab (PLA-CF, PAHT-CF, PETG-GF …). */
 export const abrasive = (type: string) => /\b(CF|GF)\d*\b/i.test(type)
@@ -18,7 +19,9 @@ const parseMm = (v: string | number | null | undefined) => {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(',', '.'))
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
 }
-const mm = (n: number) => `${n.toLocaleString('de-AT')} mm`
+const mm = (n: number) => `${n.toLocaleString(locale())} mm`
+
+const and = () => ' ' + t('und') + ' '
 
 export interface NozzleFacts {
   /** Durchmesser, die der Drucker meldet oder die in der Düsenliste als eingebaut stehen. */
@@ -59,10 +62,15 @@ export function nozzleProblems(info: ModelInfo | null | undefined, filamentTypes
   if (wanted.length && facts.diameters.length) {
     const missing = wanted.filter((w) => !facts.diameters.some((d) => Math.abs(d - w) < 0.01))
     if (missing.length)
-      out.push(`Geslict für ${missing.map(mm).join(' und ')} Düse, eingebaut ${facts.diameters.length > 1 ? 'sind' : 'ist'} ${facts.diameters.map(mm).join(' und ')}.`)
+      out.push(
+        t(facts.diameters.length > 1 ? 'Geslict für {want} Düse, eingebaut sind {have}.' : 'Geslict für {want} Düse, eingebaut ist {have}.', {
+          want: missing.map(mm).join(and()),
+          have: facts.diameters.map(mm).join(and()),
+        }),
+      )
   }
   const rough = [...new Set(filamentTypes.filter(abrasive))]
   if (rough.length && facts.kinds.length && facts.kinds.every((k) => k === 'stainless'))
-    out.push(`${rough.join(', ')} schleift Edelstahl ab: dafür eine gehärtete Düse einbauen.`)
+    out.push(t('{types} schleift Edelstahl ab: dafür eine gehärtete Düse einbauen.', { types: rough.join(', ') }))
   return out
 }

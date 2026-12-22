@@ -1,0 +1,113 @@
+using System.Text.RegularExpressions;
+
+namespace Materialmanager.Util;
+
+/// <summary>
+/// Sprache für Texte, die das Programm selbst zeigt (Hinweiskarten, Infobereich, Handy-Hinweise, Fehlermeldungen).
+/// Die Oberfläche übersetzt sich selbst; hier stehen Deutsch und Englisch direkt nebeneinander.
+/// </summary>
+public static class Tr
+{
+    private static volatile bool _en;
+
+    public static bool En => _en;
+
+    public static void Set(string? lang) => _en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+
+    public static string T(string de, string en) => _en ? en : de;
+
+    /// <summary>
+    /// Fehlermeldung für die Oberfläche: Meldungen des Programms stehen im Code auf Deutsch und werden hier
+    /// einmal zentral übersetzt, bevor sie als Hinweis erscheinen. Unbekannte Texte (z. B. von Windows) bleiben.
+    /// </summary>
+    public static string Message(string de)
+    {
+        if (!_en || string.IsNullOrEmpty(de)) return de;
+        if (Messages.TryGetValue(de, out var en)) return en;
+        foreach (var (re, f) in Patterns)
+        {
+            var m = re.Match(de);
+            if (m.Success) return f(m);
+        }
+        return de;
+    }
+
+    private static readonly (Regex, Func<Match, string>)[] Patterns =
+    [
+        (new(@"^Unbekannte Funktion: (.+)$"), m => $"Unknown function: {m.Groups[1].Value}"),
+        (new(@"^(.+): Die Adresse muss mit https:// beginnen\.$"), m => $"{m.Groups[1].Value}: The address must start with https://."),
+        (new(@"^Zu dieser Marke gehören noch (\d+) Spulen?\. Erst diese löschen oder einer anderen Marke zuordnen\.$"),
+            m => $"This brand still has {m.Groups[1].Value} spool(s). Delete them or assign them to another brand first."),
+        (new(@"^Die Marke „(.+)“ gibt es schon\.$"), m => $"The brand “{m.Groups[1].Value}” already exists."),
+        (new(@"^Sicherung nach (.+) fehlgeschlagen: (.*)$"), m => $"Backup to {m.Groups[1].Value} failed: {m.Groups[2].Value}"),
+        (new(@"^Das Update hat nicht die erwartete Version (.+)\. Es wurde nichts geändert\.$"), m => $"The update does not have the expected version {m.Groups[1].Value}. Nothing was changed."),
+        (new(@"^Die Fehlerliste von Bambu Lab ließ sich nicht laden: (.*)$"), m => $"Could not load Bambu Lab's error list: {m.Groups[1].Value}"),
+        (new(@"^Handy-Hinweis nicht zugestellt: (.*)$"), m => $"Phone notification not delivered: {m.Groups[1].Value}"),
+    ];
+
+    private static readonly Dictionary<string, string> Messages = new()
+    {
+        ["Zugriff verweigert. Die Datei ist schreibgeschützt oder von einem anderen Programm geöffnet."] = "Access denied. The file is read-only or open in another program.",
+        ["Datei oder Ordner wurde nicht gefunden."] = "File or folder not found.",
+        ["Die Datei ist gerade in einem anderen Programm geöffnet."] = "The file is currently open in another program.",
+        ["Die Kamera ist für diesen Drucker ausgeschaltet."] = "The camera is turned off for this printer.",
+        ["Die Aufnahme gibt es nicht mehr."] = "The recording no longer exists.",
+        ["Diese Aufnahme läuft noch."] = "This recording is still running.",
+        ["ffmpeg ließ sich nicht starten."] = "ffmpeg could not be started.",
+        ["Die Datei ist keine gültige Sicherung."] = "The file is not a valid backup.",
+        ["Es wurden keine Dateien übergeben."] = "No files were passed.",
+        ["Es läuft schon eine Aufnahme."] = "A recording is already running.",
+        ["ffmpeg.exe fehlt im eingebetteten Paket."] = "ffmpeg.exe is missing from the built-in package.",
+        ["Der Drucker ist nicht verbunden."] = "The printer is not connected.",
+        ["Diese Düse gibt es nicht mehr."] = "This nozzle no longer exists.",
+        ["Diese 3MF ist nicht geslict. Bitte in Bambu Studio slicen und als .gcode.3mf exportieren."] = "This 3MF is not sliced. Slice it in Bambu Studio and export it as .gcode.3mf.",
+        ["Gedruckt werden können nur geslicte 3MF-Dateien (.gcode.3mf)."] = "Only sliced 3MF files (.gcode.3mf) can be printed.",
+        ["Den Zeitraffer gibt es nicht mehr."] = "The timelapse no longer exists.",
+        ["Eine der gewählten Spulen gibt es nicht mehr. Bitte neu zuordnen."] = "One of the chosen spools no longer exists. Please assign again.",
+        ["Der Verbrauch dieses Drucks ist schon gebucht."] = "The usage of this print has already been booked.",
+        ["Druckauftrag nicht gefunden."] = "Print job not found.",
+        ["Die Kamera hat kein Bild geliefert."] = "The camera did not deliver an image.",
+        ["Kein Objekt gewählt."] = "No object selected.",
+        ["Die Datei des laufenden Drucks ist weder auf dem PC noch auf dem Drucker zu finden."] = "The file of the current print can be found neither on the PC nor on the printer.",
+        ["Die Startzeit liegt in der Vergangenheit."] = "The start time is in the past.",
+        ["Die Startzeit ist ungültig."] = "The start time is invalid.",
+        ["Drucker nicht gefunden."] = "Printer not found.",
+        ["Die Datei gibt es nicht mehr."] = "The file no longer exists.",
+        ["Der Drucker meldet für dieses Fach keinen K-Wert."] = "The printer reports no K value for this slot.",
+        ["Dem Fach ist keine Spule zugeordnet."] = "No spool is assigned to this slot.",
+        ["Für diese Spule und Düse ist noch kein K-Wert gespeichert."] = "No K value has been saved yet for this spool and nozzle.",
+        ["Dieses Fach gibt es nicht."] = "This slot does not exist.",
+        ["Die Datei konnte nicht vom Drucker geladen werden."] = "The file could not be downloaded from the printer.",
+        ["Unbekannter Befehl."] = "Unknown command.",
+        ["GitHub lässt gerade keine Abfrage zu (zu viele Anfragen). Später noch einmal versuchen."] = "GitHub is not accepting requests right now (too many requests). Try again later.",
+        ["Auf GitHub ist noch keine Version abrufbar (Seite nicht öffentlich oder noch kein Release)."] = "No version is available on GitHub yet (page not public or no release yet).",
+        ["Der Ordnername enthält Zeichen, die Windows nicht erlaubt."] = "The folder name contains characters Windows does not allow.",
+        ["Diesen Drucker gibt es nicht mehr."] = "This printer no longer exists.",
+        ["Der Drucker hat die Datei nicht angenommen."] = "The printer did not accept the file.",
+        ["Diese Aufgabe gibt es nicht mehr."] = "This task no longer exists.",
+        ["Bitte Stunden oder Tage angeben."] = "Please enter hours or days.",
+        ["Bitte einen Namen eingeben."] = "Please enter a name.",
+        ["Der Name enthält Zeichen, die Windows nicht erlaubt."] = "The name contains characters Windows does not allow.",
+        ["Unbekannte Bewertung."] = "Unknown rating.",
+        ["Für Videoaufnahmen wird ffmpeg gebraucht. In den Einstellungen unter „Programme“ eine Fassung wählen."] = "Video recording needs ffmpeg. Choose a version in Settings under “Programs”.",
+        ["Den Ordner gibt es nicht mehr."] = "The folder no longer exists.",
+        ["Die neue Fassung startet nicht. Es bleibt die bisherige."] = "The new version does not start. The previous one stays.",
+        ["ffmpeg.exe fehlt im Paket."] = "ffmpeg.exe is missing from the package.",
+        ["Die geladene Datei ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded file is damaged (checksum mismatch). Nothing was changed.",
+        ["Dieser Pfad liegt außerhalb deiner Bibliotheksordner."] = "This path is outside your library folders.",
+        ["Die Marke braucht einen Namen."] = "The brand needs a name.",
+        ["Dieses Update hat keine gültige Signatur und wird darum nicht installiert."] = "This update has no valid signature and will therefore not be installed.",
+        ["Diese Spule gibt es nicht mehr."] = "This spool no longer exists.",
+        ["Diese Ausgabe kann sich nicht selbst aktualisieren. Die neue Version gibt es auf der Release-Seite."] = "This edition cannot update itself. The new version is on the release page.",
+        ["Diese Datei liegt nicht (mehr) im Download-Ordner."] = "This file is not (or no longer) in the downloads folder.",
+        ["Das Update ist unvollständig."] = "The update is incomplete.",
+        ["Im Update fehlt das Programm."] = "The program is missing from the update.",
+        ["Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded update is damaged (checksum mismatch). Nothing was changed.",
+        ["GitHub liefert für dieses Update keine Prüfsumme. Es wurde nichts geändert."] = "GitHub provides no checksum for this update. Nothing was changed.",
+        ["Für die Kamera dieses Druckers wird ffmpeg gebraucht. In den Einstellungen unter „Drucker“ eine Fassung wählen."] = "The camera of this printer needs ffmpeg. Choose a version in Settings.",
+        ["Dieses Update hat keine gültige Signatur und wird darum nicht installiert. Es wurde nichts geändert."] = "This update has no valid signature and will therefore not be installed. Nothing was changed.",
+        ["Unerwartete Antwort der Kamera."] = "Unexpected response from the camera.",
+        ["Diesen Drucker gibt es nicht."] = "This printer does not exist.",
+        ["Es ist noch kein Dienst eingetragen."] = "No service has been entered yet.",
+    };
+}

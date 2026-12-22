@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import Icon from './Icon.svelte'
+  import { t } from '../i18n.svelte'
 
   interface Props {
     title: string
@@ -34,7 +35,7 @@
         <h2>{title}</h2>
         {#if subtitle}<p class="muted small">{subtitle}</p>{/if}
       </div>
-      <button class="btn ghost icon sm" onclick={onclose} aria-label="Schließen"><Icon name="close" size={16} /></button>
+      <button class="btn ghost icon sm" onclick={onclose} aria-label={t('Schließen')}><Icon name="close" size={16} /></button>
     </header>
     <div class="body">
       {@render children()}

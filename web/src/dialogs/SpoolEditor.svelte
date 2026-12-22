@@ -10,6 +10,7 @@
   import { NAMED_COLORS, colorName, grams, meters, date } from '../lib/util'
   import { nozzleOf } from '../lib/insights'
   import { exportStudioProfile } from '../lib/fileActions.svelte'
+  import { t } from '../lib/i18n.svelte'
 
   const ed = app.spoolEditor!
   let s = $state<Spool>($state.snapshot(ed.spool) as Spool)
@@ -77,12 +78,12 @@
 
   // ---- K-Werte je Drucker und Düse
   if (!s.pa) s.pa = []
-  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? 'Gelöschter Drucker'
+  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Gelöschter Drucker')
   function addK() {
     const p = app.data.printers[0]
-    if (!p) return app.toast('Erst einen Drucker einrichten', 'info')
+    if (!p) return app.toast(t('Erst einen Drucker einrichten'), 'info')
     const nozzle = nozzleOf(app.printers[p.id])
-    if (s.pa!.some((e) => e.printerId === p.id && e.nozzle === nozzle)) return app.toast(`Für ${p.name} mit ${nozzle} mm gibt es schon einen Wert`, 'info')
+    if (s.pa!.some((e) => e.printerId === p.id && e.nozzle === nozzle)) return app.toast(t('Für {printer} mit {nozzle} mm gibt es schon einen Wert', { printer: p.name, nozzle }), 'info')
     s.pa!.push({ printerId: p.id, nozzle, k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
   }
 
@@ -94,7 +95,7 @@
       // baseRemaining: Restmenge beim Öffnen. Unverändert = zwischenzeitlich gebuchten Verbrauch behalten.
       const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
-      app.toast(ed.isNew ? (count > 1 ? `${count} Spulen angelegt` : 'Spule angelegt') : 'Gespeichert', 'ok')
+      app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
     } catch (e) {
       app.error(e)
@@ -106,41 +107,41 @@
   const length = $derived(meters(s.remaining, s.diameter, s.density ?? mat?.density ?? 1.24))
 </script>
 
-<Modal title={ed.isNew ? 'Spule anlegen' : `Spule #${s.number} bearbeiten`} width={760} onclose={() => (app.spoolEditor = null)}>
+<Modal title={ed.isNew ? t('Spule anlegen') : t('Spule #{n} bearbeiten', { n: s.number })} width={760} onclose={() => (app.spoolEditor = null)}>
   {#if picking}
     <FilamentPicker onpick={pick} onskip={() => (picking = false)} />
   {:else}
   <form id="spool-form" class="layout" onsubmit={(e) => { e.preventDefault(); save() }}>
     <div class="preview">
       <SpoolGraphic colors={s.colors} pct={s.netWeight ? s.remaining / s.netWeight : 0} size={170} variant={s.variant} />
-      <strong class="pname">{s.colorName || 'Farbe'}</strong>
-      <span class="muted small">{[s.brand, s.material, s.variant].filter(Boolean).join(' ') || 'Material'}</span>
+      <strong class="pname">{s.colorName ? t(s.colorName) : t('Farbe')}</strong>
+      <span class="muted small">{[s.brand, s.material, s.variant].filter(Boolean).join(' ') || t('Material')}</span>
       <span class="muted small num">{grams(s.remaining)} ≈ {Math.round(length)} m</span>
 
       <div class="colors">
         {#each s.colors as c, i}
           <span class="cslot" class:on={activeColor === i}>
-            <button type="button" class="cbtn" style:background={c} onclick={() => (activeColor = i)} aria-label="Farbe {i + 1}"></button>
+            <button type="button" class="cbtn" style:background={c} onclick={() => (activeColor = i)} aria-label={t('Farbe {n}', { n: i + 1 })}></button>
             {#if s.colors.length > 1}
-              <button type="button" class="cx" onclick={() => removeColor(i)} aria-label="Farbe entfernen"><Icon name="close" size={10} stroke={2.4} /></button>
+              <button type="button" class="cx" onclick={() => removeColor(i)} aria-label={t('Farbe entfernen')}><Icon name="close" size={10} stroke={2.4} /></button>
             {/if}
           </span>
         {/each}
         {#if s.colors.length < 6}
-          <button type="button" class="cadd" onclick={addColor} title="Weitere Farbe (mehrfarbiges Filament)"><Icon name="plus" size={14} /></button>
+          <button type="button" class="cadd" onclick={addColor} title={t('Weitere Farbe (mehrfarbiges Filament)')}><Icon name="plus" size={14} /></button>
         {/if}
       </div>
       <div class="hexrow">
-        <input type="color" value={s.colors[activeColor]} oninput={(e) => setColor((e.target as HTMLInputElement).value)} aria-label="Farbe wählen" />
+        <input type="color" value={s.colors[activeColor]} oninput={(e) => setColor((e.target as HTMLInputElement).value)} aria-label={t('Farbe wählen')} />
         <input class="input hex num" value={s.colors[activeColor]} onchange={(e) => {
           let v = (e.target as HTMLInputElement).value.trim()
           if (!v.startsWith('#')) v = '#' + v
           if (/^#[0-9a-f]{6}$/i.test(v)) setColor(v)
-        }} aria-label="Hex-Wert" />
+        }} aria-label={t('Hex-Wert')} />
       </div>
       <div class="palette">
         {#each NAMED_COLORS as [n, h]}
-          <button type="button" class="pal" style:background={h} title={n} aria-label={n} onclick={() => setColor(h)}></button>
+          <button type="button" class="pal" style:background={h} title={t(n)} aria-label={t(n)} onclick={() => setColor(h)}></button>
         {/each}
       </div>
     </div>
@@ -148,71 +149,71 @@
     <div class="fields">
       <div class="row between">
         <div class="seg tabs">
-          <button type="button" class:on={tab === 'basis'} onclick={() => (tab = 'basis')}>Grunddaten</button>
-          <button type="button" class:on={tab === 'details'} onclick={() => (tab = 'details')}>Einkauf und Druck</button>
+          <button type="button" class:on={tab === 'basis'} onclick={() => (tab = 'basis')}>{t('Grunddaten')}</button>
+          <button type="button" class:on={tab === 'details'} onclick={() => (tab = 'details')}>{t('Einkauf und Druck')}</button>
         </div>
-        <button type="button" class="linkbtn" onclick={() => (picking = true)}><Icon name="list" size={14} /> Aus der Filament-Liste</button>
+        <button type="button" class="linkbtn" onclick={() => (picking = true)}><Icon name="list" size={14} /> {t('Aus der Filament-Liste')}</button>
       </div>
 
       {#if tab === 'basis'}
         <div class="grid2">
           <label class="field">
-            <span>Material</span>
+            <span>{t('Material')}</span>
             <input class="input" list="mm-materials" bind:value={s.material} required />
           </label>
           <label class="field">
-            <span>Variante</span>
-            <input class="input" list="mm-variants" bind:value={s.variant} placeholder="z. B. Matte, Silk, HF" />
+            <span>{t('Variante')}</span>
+            <input class="input" list="mm-variants" bind:value={s.variant} placeholder={t('z. B. Matte, Silk, HF')} />
           </label>
           <label class="field">
-            <span>Marke</span>
-            <input class="input" list="mm-brands" bind:value={s.brand} onchange={brandChanged} placeholder="z. B. Bambu Lab" />
+            <span>{t('Marke')}</span>
+            <input class="input" list="mm-brands" bind:value={s.brand} onchange={brandChanged} placeholder={t('z. B. Bambu Lab')} />
           </label>
           <label class="field">
-            <span>Farbname</span>
+            <span>{t('Farbname')}</span>
             <input class="input" bind:value={s.colorName} oninput={() => (nameTouched = true)} />
           </label>
           <label class="field">
-            <span>Filament netto</span>
+            <span>{t('Filament netto')}</span>
             <div class="input-group"><input class="input num" type="number" min="1" step="1" bind:value={s.netWeight} /><span class="unit">g</span></div>
           </label>
           <label class="field">
-            <span>Leere Spule</span>
+            <span>{t('Leere Spule')}</span>
             <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
           </label>
 
           <div class="field span2">
             <span class="row between">
-              <span>{weighMode ? 'Gewicht auf der Waage (mit Spule)' : 'Restmenge'}</span>
+              <span>{weighMode ? t('Gewicht auf der Waage (mit Spule)') : t('Restmenge')}</span>
               <button type="button" class="linkbtn" onclick={() => { weighMode = !weighMode; gross = weighMode ? Math.round(s.remaining + s.spoolWeight) : null }}>
-                <Icon name="scale" size={14} /> {weighMode ? 'Restmenge direkt eingeben' : 'Lieber wiegen'}
+                <Icon name="scale" size={14} /> {weighMode ? t('Restmenge direkt eingeben') : t('Lieber wiegen')}
               </button>
             </span>
             {#if weighMode}
               <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={gross} /><span class="unit">g</span></div>
-              <small>Restmenge = {grams(s.remaining)} (Waage minus {grams(s.spoolWeight)} Leerspule)</small>
+              <small>{t('Restmenge = {rest} (Waage minus {spool} Leerspule)', { rest: grams(s.remaining), spool: grams(s.spoolWeight) })}</small>
             {:else}
               <div class="rest">
-                <input type="range" min="0" max={s.netWeight} step="1" bind:value={s.remaining} aria-label="Restmenge" />
+                <input type="range" min="0" max={s.netWeight} step="1" bind:value={s.remaining} aria-label={t('Restmenge')} />
                 <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={s.remaining} /><span class="unit">g</span></div>
               </div>
             {/if}
           </div>
 
           <label class="field">
-            <span>Ort</span>
-            <input class="input" list="mm-locations" bind:value={s.location} placeholder="z. B. Regal oben, Trockenbox" />
+            <span>{t('Ort')}</span>
+            <input class="input" list="mm-locations" bind:value={s.location} placeholder={t('z. B. Regal oben, Trockenbox')} />
           </label>
           <label class="field">
-            <span>Durchmesser</span>
+            <span>{t('Durchmesser')}</span>
             <select class="input" bind:value={s.diameter}>
-              <option value={1.75}>1,75 mm</option>
-              <option value={2.85}>2,85 mm</option>
+              <option value={1.75}>{t('1,75 mm')}</option>
+              <option value={2.85}>{t('2,85 mm')}</option>
             </select>
           </label>
           {#if ed.isNew}
             <label class="field">
-              <span>Anzahl gleicher Spulen</span>
+              <span>{t('Anzahl gleicher Spulen')}</span>
               <input class="input num" type="number" min="1" max="50" bind:value={count} />
             </label>
           {/if}
@@ -220,49 +221,49 @@
       {:else}
         <div class="grid2">
           <label class="field">
-            <span>Preis je Spule</span>
+            <span>{t('Preis je Spule')}</span>
             <div class="input-group"><input class="input num" type="number" min="0" step="0.01" bind:value={s.price} /><span class="unit">{app.data.settings.currency === 'EUR' ? '€' : app.data.settings.currency}</span></div>
           </label>
           <label class="field">
-            <span>Gekauft am</span>
+            <span>{t('Gekauft am')}</span>
             <input class="input" type="date" bind:value={s.purchaseDate} />
           </label>
           <label class="field">
-            <span>Shop</span>
+            <span>{t('Shop')}</span>
             <input class="input" bind:value={s.shop} />
           </label>
           <label class="field span2">
-            <span>Shop-Link zum Nachkaufen</span>
+            <span>{t('Shop-Link zum Nachkaufen')}</span>
             <input class="input" type="url" bind:value={s.shopUrl} placeholder={shopUrlFor({ ...s, shopUrl: '' }).url} />
-            <small>Leer lassen, dann sucht der Knopf „Nachkaufen“ im Shop der Marke.</small>
+            <small>{t('Leer lassen, dann sucht der Knopf „Nachkaufen“ im Shop der Marke.')}</small>
           </label>
           <label class="field">
-            <span>Charge</span>
+            <span>{t('Charge')}</span>
             <input class="input" bind:value={s.lot} />
           </label>
           <label class="field">
-            <span>Düse min.</span>
+            <span>{t('Düse min.')}</span>
             <div class="input-group"><input class="input num" type="number" bind:value={s.nozzleMin} placeholder={mat ? String(mat.nozzleMin) : ''} /><span class="unit">°C</span></div>
           </label>
           <label class="field">
-            <span>Düse max.</span>
+            <span>{t('Düse max.')}</span>
             <div class="input-group"><input class="input num" type="number" bind:value={s.nozzleMax} placeholder={mat ? String(mat.nozzleMax) : ''} /><span class="unit">°C</span></div>
           </label>
           <label class="field">
-            <span>Druckbett</span>
+            <span>{t('Druckbett')}</span>
             <div class="input-group"><input class="input num" type="number" bind:value={s.bedTemp} placeholder={mat ? `${mat.bedMin}–${mat.bedMax}` : ''} /><span class="unit">°C</span></div>
           </label>
           <label class="field">
-            <span>Dichte</span>
-            <div class="input-group"><input class="input num" type="number" step="0.01" bind:value={s.density} placeholder={mat ? String(mat.density) : '1,24'} /><span class="unit">g/cm³</span></div>
+            <span>{t('Dichte')}</span>
+            <div class="input-group"><input class="input num" type="number" step="0.01" bind:value={s.density} placeholder={mat ? String(mat.density) : t('1,24')} /><span class="unit">g/cm³</span></div>
           </label>
           <label class="field">
-            <span>Flussrate</span>
-            <div class="input-group"><input class="input num" type="number" step="0.005" min="0.8" max="1.2" bind:value={s.flowRatio} placeholder="0,98" /><span class="unit">×</span></div>
-            <small>Für das Profil in Bambu Studio.</small>
+            <span>{t('Flussrate')}</span>
+            <div class="input-group"><input class="input num" type="number" step="0.005" min="0.8" max="1.2" bind:value={s.flowRatio} placeholder={t('0,98')} /><span class="unit">×</span></div>
+            <small>{t('Für das Profil in Bambu Studio.')}</small>
           </label>
           <div class="field span2 kfield">
-            <span>K-Wert (Druckausgleich) <small class="faint">je Drucker und Düse</small></span>
+            <span>{t('K-Wert (Druckausgleich)')} <small class="faint">{t('je Drucker und Düse')}</small></span>
             {#if s.pa?.length}
               <ul class="klist">
                 {#each s.pa as e, i (e.printerId + e.nozzle)}
@@ -270,44 +271,44 @@
                     {#if app.data.printers.length > 1}
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>
                     {:else}<span class="grow ellipsis">{printerName(e.printerId)}</span>{/if}
-                    <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label="Düse" /><span class="unit">mm</span></div>
+                    <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label={t('Düse')} /><span class="unit">mm</span></div>
                     <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="0.001" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = new Date().toISOString() }} /></div>
-                    <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? 'von Hand' : e.caliIdx != null ? `Profil ${e.caliIdx}` : 'gelernt'}</span>
-                    <button type="button" class="btn icon sm ghost" title="Entfernen" onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
+                    <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? t('von Hand') : e.caliIdx != null ? t('Profil {n}', { n: e.caliIdx }) : t('gelernt')}</span>
+                    <button type="button" class="btn icon sm ghost" title={t('Entfernen')} onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
                   </li>
                 {/each}
               </ul>
             {:else}
-              <small>Noch keiner. Kalibriert der Drucker ein Fach mit dieser Spule, merkt sie sich den Wert von selbst.</small>
+              <small>{t('Noch keiner. Kalibriert der Drucker ein Fach mit dieser Spule, merkt sie sich den Wert von selbst.')}</small>
             {/if}
-            <button type="button" class="btn sm ghost addk" onclick={addK}><Icon name="plus" size={14} /> Wert eintragen</button>
+            <button type="button" class="btn sm ghost addk" onclick={addK}><Icon name="plus" size={14} /> {t('Wert eintragen')}</button>
           </div>
           <label class="field">
-            <span>Geöffnet am</span>
+            <span>{t('Geöffnet am')}</span>
             <input class="input" type="date" bind:value={s.openedAt} />
           </label>
           <label class="field">
-            <span>Zuletzt getrocknet</span>
+            <span>{t('Zuletzt getrocknet')}</span>
             <input class="input" type="date" bind:value={s.driedAt} />
           </label>
           <label class="field">
-            <span>Eigene Warngrenze</span>
+            <span>{t('Eigene Warngrenze')}</span>
             <div class="input-group"><input class="input num" type="number" min="0" step="10" bind:value={s.lowStock} placeholder={String(app.data.settings.lowStockGrams)} /><span class="unit">g</span></div>
-            <small>Leer lassen für die allgemeine Grenze.</small>
+            <small>{t('Leer lassen für die allgemeine Grenze.')}</small>
           </label>
           <label class="field span2">
-            <span>Schlagwörter</span>
-            <input class="input" bind:value={tags} placeholder="mit Komma trennen, z. B. Geschenk, Projekt Lampe" />
+            <span>{t('Schlagwörter')}</span>
+            <input class="input" bind:value={tags} placeholder={t('mit Komma trennen, z. B. Geschenk, Projekt Lampe')} />
           </label>
           <label class="field span2">
-            <span>Notizen</span>
+            <span>{t('Notizen')}</span>
             <textarea class="input" bind:value={s.notes} rows="3"></textarea>
           </label>
           {#if mat?.note}
-            <p class="hint span2"><Icon name="info" size={15} /> {mat.name}: {mat.note}. Trocknen bei {mat.dryTemp} °C für {mat.dryHours} Std.</p>
+            <p class="hint span2"><Icon name="info" size={15} /> {mat.name}: {mat.note}. {t('Trocknen bei {temp} °C für {h} Std.', { temp: mat.dryTemp, h: mat.dryHours })}</p>
           {/if}
           {#if s.rfidUuid}
-            <p class="hint span2"><Icon name="link" size={15} /> Bambu-RFID: <span class="num">{s.rfidUuid}</span></p>
+            <p class="hint span2"><Icon name="link" size={15} /> {t('Bambu-RFID:')} <span class="num">{s.rfidUuid}</span></p>
           {/if}
         </div>
       {/if}
@@ -322,13 +323,13 @@
 
   {#snippet footer()}
     {#if !ed.isNew && !picking}
-      <button class="btn ghost" title="Filamentprofil für Bambu Studio oder OrcaSlicer speichern" onclick={() => exportStudioProfile($state.snapshot(s) as Spool)}><Icon name="export" size={16} /> Für Bambu Studio</button>
+      <button class="btn ghost" title={t('Filamentprofil für Bambu Studio oder OrcaSlicer speichern')} onclick={() => exportStudioProfile($state.snapshot(s) as Spool)}><Icon name="export" size={16} /> {t('Für Bambu Studio')}</button>
       <span class="grow"></span>
     {/if}
-    <button class="btn ghost" onclick={() => (app.spoolEditor = null)}>Abbrechen</button>
+    <button class="btn ghost" onclick={() => (app.spoolEditor = null)}>{t('Abbrechen')}</button>
     {#if !picking}
     <button class="btn primary" type="submit" form="spool-form" disabled={!valid || saving}>
-      {ed.isNew ? (count > 1 ? `${count} Spulen anlegen` : 'Spule anlegen') : 'Speichern'}
+      {ed.isNew ? (count > 1 ? t('{n} Spulen anlegen', { n: count }) : t('Spule anlegen')) : t('Speichern')}
     </button>
     {/if}
   {/snippet}

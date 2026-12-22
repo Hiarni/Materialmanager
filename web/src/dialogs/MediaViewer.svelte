@@ -13,6 +13,7 @@
 <script lang="ts">
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { t } from '../lib/i18n.svelte'
 
   let { title, subtitle = '', items, start = 0, onclose }: { title: string; subtitle?: string; items: MediaItem[]; start?: number; onclose: () => void } = $props()
 
@@ -60,18 +61,18 @@
         {/if}
       {/key}
       {#if list.length > 1}
-        <button class="nav l" onclick={() => step(-1)} aria-label="Vorheriges"><Icon name="left" size={20} /></button>
-        <button class="nav r" onclick={() => step(1)} aria-label="Nächstes"><Icon name="right" size={20} /></button>
+        <button class="nav l" onclick={() => step(-1)} aria-label={t('Vorheriges')}><Icon name="left" size={20} /></button>
+        <button class="nav r" onclick={() => step(1)} aria-label={t('Nächstes')}><Icon name="right" size={20} /></button>
       {/if}
     </div>
     {#if cur.note}<p class="muted small note">{cur.note}</p>{/if}
   {/if}
   {#snippet footer()}
-    {#if cur?.remove}<button class="btn ghost danger-text" onclick={remove}><Icon name="trash" size={15} /> Löschen</button>{/if}
+    {#if cur?.remove}<button class="btn ghost danger-text" onclick={remove}><Icon name="trash" size={15} /> {t('Löschen')}</button>{/if}
     <span class="grow"></span>
-    {#if cur?.reveal}<button class="btn" onclick={cur.reveal}><Icon name="folder" size={15} /> Im Ordner zeigen</button>{/if}
-    {#if cur?.open}<button class="btn" onclick={cur.open}><Icon name="external" size={15} /> Mit Windows öffnen</button>{/if}
-    <button class="btn primary" onclick={onclose}>Schließen</button>
+    {#if cur?.reveal}<button class="btn" onclick={cur.reveal}><Icon name="folder" size={15} /> {t('Im Ordner zeigen')}</button>{/if}
+    {#if cur?.open}<button class="btn" onclick={cur.open}><Icon name="external" size={15} /> {t('Mit Windows öffnen')}</button>{/if}
+    <button class="btn primary" onclick={onclose}>{t('Schließen')}</button>
   {/snippet}
 </Modal>
 

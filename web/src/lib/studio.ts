@@ -2,6 +2,7 @@
 // Aufbau wie ein Benutzer-Profil: erbt vom „Generic …“-Profil des Materials und überschreibt nur, was die Spule weiß.
 // Werte sind wie in Bambu Studio Listen aus Text (je Extruder ein Eintrag).
 import type { MaterialInfo, Spool } from './types'
+import { t } from './i18n.svelte'
 
 const GENERIC: Record<string, string> = {
   PLA: 'Generic PLA', 'PLA+': 'Generic PLA', 'PLA SILK': 'Generic PLA Silk', 'PLA-CF': 'Generic PLA-CF', PETG: 'Generic PETG',
@@ -11,7 +12,7 @@ const GENERIC: Record<string, string> = {
 
 /** Profilname wie in Bambu Studio üblich: Marke, Material, Variante, Farbe. */
 export function profileName(s: Spool): string {
-  return [s.brand, s.material, s.variant, s.colorName].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() || `Spule ${s.number}`
+  return [s.brand, s.material, s.variant, s.colorName].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim() || t('Spule {n}', { n: s.number })
 }
 
 export function genericFor(material: string): string {
@@ -59,7 +60,7 @@ export function studioProfile(s: Spool, mat: MaterialInfo | undefined, opt: Stud
     enable_pressure_advance: opt.k ? ['1'] : undefined,
     pressure_advance: one(opt.k ?? null),
     compatible_printers: opt.printers?.length ? opt.printers : undefined,
-    filament_notes: one([`Aus dem Materialmanager, Spule #${s.number}`, s.notes].filter(Boolean).join('\n')),
+    filament_notes: one([t('Aus dem Materialmanager, Spule #{n}', { n: s.number }), s.notes].filter(Boolean).join('\n')),
     version: '2.0.0.0',
   }
   for (const k of Object.keys(p)) if (p[k] === undefined) delete p[k]

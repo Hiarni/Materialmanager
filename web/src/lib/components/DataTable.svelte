@@ -19,6 +19,7 @@
   import { app } from '../state.svelte'
   import type { TableLayout } from '../types'
   import Icon from './Icon.svelte'
+  import { t } from '../i18n.svelte'
 
   interface Props {
     /** Schlüssel, unter dem Spalten, Breiten und Sortierung gespeichert werden. */
@@ -184,31 +185,31 @@
           >
             <span class="lab">{c.label}{#if sortCol === c.id}<Icon name={saved?.desc ? 'down' : 'up'} size={12} stroke={2.4} />{/if}</span>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <span class="grab" onpointerdown={(e) => startResize(e, c)} ondblclick={() => resetWidth(c)} title="Breite ziehen, Doppelklick setzt zurück"></span>
+            <span class="grab" onpointerdown={(e) => startResize(e, c)} ondblclick={() => resetWidth(c)} title={t('Breite ziehen, Doppelklick setzt zurück')}></span>
           </th>
         {/each}
         <th class="cfg">
-          <button class="btn ghost icon sm" title="Spalten wählen" aria-label="Spalten wählen" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
+          <button class="btn ghost icon sm" title={t('Spalten wählen')} aria-label={t('Spalten wählen')} aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
             <Icon name="columns" size={15} />
           </button>
           {#if menuOpen}
             <div class="menu" bind:this={menuEl}>
-              <div class="mh"><strong>Spalten</strong><span class="faint small">Breite am Spaltenrand ziehen</span></div>
+              <div class="mh"><strong>{t('Spalten')}</strong><span class="faint small">{t('Breite am Spaltenrand ziehen')}</span></div>
               {#each menuOrder as cid (cid)}
                 {@const c = byId.get(cid)!}
                 {@const on = order.includes(cid)}
                 <div class="mrow" class:off={!on}>
                   <label>
                     <input type="checkbox" checked={on} disabled={c.fixed} onchange={() => toggleCol(cid)} />
-                    <span>{c.label || 'Bild'}</span>
+                    <span>{c.label || t('Bild')}</span>
                   </label>
                   {#if on}
-                    <button class="btn ghost icon xs" disabled={order.indexOf(cid) === 0} onclick={() => shift(cid, -1)} aria-label="Nach links"><Icon name="up" size={13} /></button>
-                    <button class="btn ghost icon xs" disabled={order.indexOf(cid) === order.length - 1} onclick={() => shift(cid, 1)} aria-label="Nach rechts"><Icon name="down" size={13} /></button>
+                    <button class="btn ghost icon xs" disabled={order.indexOf(cid) === 0} onclick={() => shift(cid, -1)} aria-label={t('Nach links')}><Icon name="up" size={13} /></button>
+                    <button class="btn ghost icon xs" disabled={order.indexOf(cid) === order.length - 1} onclick={() => shift(cid, 1)} aria-label={t('Nach rechts')}><Icon name="down" size={13} /></button>
                   {/if}
                 </div>
               {/each}
-              <button class="btn sm ghost wide" onclick={reset}><Icon name="refresh" size={14} /> Zurücksetzen</button>
+              <button class="btn sm ghost wide" onclick={reset}><Icon name="refresh" size={14} /> {t('Zurücksetzen')}</button>
             </div>
           {/if}
         </th>
@@ -232,7 +233,7 @@
           <td></td>
         </tr>
       {:else}
-        <tr><td class="none muted" colspan={visible.length + 1}>{empty ?? 'Nichts gefunden'}</td></tr>
+        <tr><td class="none muted" colspan={visible.length + 1}>{empty ?? t('Nichts gefunden')}</td></tr>
       {/each}
     </tbody>
   </table>

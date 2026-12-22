@@ -7,7 +7,8 @@
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import type { Nozzle } from '../lib/types'
-  import { abrasiveOk, hoursText, mm, nozzleHours, nozzleType, NOZZLE_POSITIONS, sameType, STATE_LABEL } from '../lib/nozzles'
+  import { abrasiveOk, hoursText, mm, nozzleHours, nozzleType, NOZZLE_POSITIONS, sameType, stateLabel } from '../lib/nozzles'
+  import { t } from '../lib/i18n.svelte'
   import { date, money, relative } from '../lib/util'
   import { compareUrl } from '../lib/filaments'
 
@@ -21,7 +22,7 @@
   const view = $derived(s.nozzleView ?? 'cards')
   const all = $derived(app.data.nozzles)
   const hours = (n: Nozzle) => nozzleHours(n, app.data.jobs)
-  const printerName = (id: string | null) => app.data.printers.find((p) => p.id === id)?.name ?? 'Drucker'
+  const printerName = (id: string | null) => app.data.printers.find((p) => p.id === id)?.name ?? t('Drucker||einer')
 
   const counts = $derived({
     all: all.length,
@@ -48,14 +49,14 @@
       if (!items.length) continue
       const st = app.printers[p.id]
       const reported = (st?.nozzles ?? []).map((x) => x.diameter).filter(Boolean)
-      out.push({ id: 'p' + p.id, title: `Eingebaut in ${p.name}`, sub: reported.length ? `Der Drucker meldet: ${reported.map((d) => d + ' mm').join(', ')}` : undefined, items })
+      out.push({ id: 'p' + p.id, title: t('Eingebaut in {name}', { name: p.name }), sub: reported.length ? t('Der Drucker meldet: {list}', { list: reported.map((d) => d + ' mm').join(', ') }) : undefined, items })
     }
     const orphan = shown.filter((n) => n.state === 'installed' && !app.data.printers.some((p) => p.id === n.printerId))
-    if (orphan.length) out.push({ id: 'orphan', title: 'Eingebaut in einem gelöschten Drucker', items: orphan })
+    if (orphan.length) out.push({ id: 'orphan', title: t('Eingebaut in einem gelöschten Drucker'), items: orphan })
     const spare = shown.filter((n) => n.state === 'new' || n.state === 'used').sort((a, b) => Number(a.state === 'used') - Number(b.state === 'used') || a.diameter - b.diameter)
-    if (spare.length) out.push({ id: 'spare', title: 'Ersatz', sub: `${spare.filter((n) => n.state === 'new').length} neu, ${spare.filter((n) => n.state === 'used').length} gebraucht`, items: spare })
+    if (spare.length) out.push({ id: 'spare', title: t('Ersatz'), sub: t('{a} neu, {b} gebraucht', { a: spare.filter((n) => n.state === 'new').length, b: spare.filter((n) => n.state === 'used').length }), items: spare })
     const retired = shown.filter((n) => n.state === 'retired')
-    if (retired.length) out.push({ id: 'retired', title: 'Ausgemustert', items: retired })
+    if (retired.length) out.push({ id: 'retired', title: t('Ausgemustert'), items: retired })
     return out
   })
 
@@ -78,7 +79,7 @@
   function startInstall(n: Nozzle) {
     const printerId = n.printerId ?? app.data.printers[0]?.id ?? ''
     if (!printerId) {
-      app.toast('Noch kein Drucker eingerichtet', 'warn', { label: 'Einrichten', run: () => app.go('printers') })
+      app.toast(t('Noch kein Drucker eingerichtet'), 'warn', { label: t('Einrichten'), run: () => app.go('printers') })
       return
     }
     installing = { n, printerId, position: n.position || 'links' }
@@ -86,7 +87,7 @@
 
   async function install() {
     if (!installing) return
-    const r = await app.run('nozzles.install', { id: installing.n.id, printerId: installing.printerId, position: installing.position }, `#${installing.n.number} eingebaut`)
+    const r = await app.run('nozzles.install', { id: installing.n.id, printerId: installing.printerId, position: installing.position }, t('#{n} eingebaut', { n: installing.n.number }))
     if (r) installing = null
   }
 
@@ -97,54 +98,54 @@
   )
 
   const takeOut = (n: Nozzle, state: 'used' | 'new' | 'retired') =>
-    app.run('nozzles.remove', { id: n.id, state }, state === 'retired' ? `#${n.number} ausgemustert` : `#${n.number} ausgebaut`)
+    app.run('nozzles.remove', { id: n.id, state }, state === 'retired' ? t('#{n} ausgemustert', { n: n.number }) : t('#{n} ausgebaut', { n: n.number }))
 
   async function del(n: Nozzle) {
-    const ok = await app.confirm(`Düse #${n.number} löschen?`, 'Sie verschwindet samt Verlauf. Abgenutzte Düsen besser ausmustern, dann bleiben die Stunden erhalten.', 'Löschen', true)
-    if (ok) app.run('nozzles.delete', { ids: [n.id] }, 'Düse gelöscht')
+    const ok = await app.confirm(t('Düse #{n} löschen?', { n: n.number }), t('Sie verschwindet samt Verlauf. Abgenutzte Düsen besser ausmustern, dann bleiben die Stunden erhalten.'), t('Löschen'), true)
+    if (ok) app.run('nozzles.delete', { ids: [n.id] }, t('Düse gelöscht'))
   }
 
   function more(e: MouseEvent, n: Nozzle) {
     e.preventDefault()
     e.stopPropagation()
-    const items: MenuItem[] = [{ label: 'Bearbeiten', icon: 'edit', run: () => (app.nozzleEditor = { nozzle: n, isNew: false, count: 1 }) }]
+    const items: MenuItem[] = [{ label: t('Bearbeiten'), icon: 'edit', run: () => (app.nozzleEditor = { nozzle: n, isNew: false, count: 1 }) }]
     if (n.state === 'installed') {
       items.push(
-        { label: 'Ausbauen, gebraucht', icon: 'down', run: () => takeOut(n, 'used') },
-        { label: 'Ausbauen, wie neu', icon: 'down', run: () => takeOut(n, 'new') },
-        { label: 'Ausbauen und ausmustern', icon: 'archive', run: () => takeOut(n, 'retired') },
-        { label: 'An andere Stelle setzen …', icon: 'refresh', run: () => startInstall(n) },
+        { label: t('Ausbauen, gebraucht'), icon: 'down', run: () => takeOut(n, 'used') },
+        { label: t('Ausbauen, wie neu'), icon: 'down', run: () => takeOut(n, 'new') },
+        { label: t('Ausbauen und ausmustern'), icon: 'archive', run: () => takeOut(n, 'retired') },
+        { label: t('An andere Stelle setzen …'), icon: 'refresh', run: () => startInstall(n) },
       )
     } else {
-      items.push({ label: 'Einbauen …', icon: 'up', run: () => startInstall(n) })
-      if (n.state !== 'new') items.push({ label: 'Als neu markieren', icon: 'check', run: () => takeOut(n, 'new') })
-      if (n.state !== 'used') items.push({ label: 'Als gebraucht markieren', icon: 'refresh', run: () => takeOut(n, 'used') })
-      if (n.state !== 'retired') items.push({ label: 'Ausmustern', icon: 'archive', run: () => takeOut(n, 'retired') })
+      items.push({ label: t('Einbauen …'), icon: 'up', run: () => startInstall(n) })
+      if (n.state !== 'new') items.push({ label: t('Als neu markieren'), icon: 'check', run: () => takeOut(n, 'new') })
+      if (n.state !== 'used') items.push({ label: t('Als gebraucht markieren'), icon: 'refresh', run: () => takeOut(n, 'used') })
+      if (n.state !== 'retired') items.push({ label: t('Ausmustern'), icon: 'archive', run: () => takeOut(n, 'retired') })
     }
     items.push(
-      { label: 'Gleiche nachkaufen', icon: 'cart', run: () => window.open(shopUrl(n), '_blank') },
-      { label: 'Gleiche nochmal anlegen', icon: 'copy', run: () => app.newNozzle({ ...$state.snapshot(n), id: Math.random().toString(16).slice(2, 14), state: 'new', printerId: null, installedAt: null, position: '', hours: 0, log: [] }) },
+      { label: t('Gleiche nachkaufen'), icon: 'cart', run: () => window.open(shopUrl(n), '_blank') },
+      { label: t('Gleiche nochmal anlegen'), icon: 'copy', run: () => app.newNozzle({ ...$state.snapshot(n), id: Math.random().toString(16).slice(2, 14), state: 'new', printerId: null, installedAt: null, position: '', hours: 0, log: [] }) },
       { sep: true },
-      { label: 'Löschen', icon: 'trash', danger: true, run: () => del(n) },
+      { label: t('Löschen'), icon: 'trash', danger: true, run: () => del(n) },
     )
     menu = { x: e.clientX, y: e.clientY, items }
   }
 
   const cols: Column<Nozzle>[] = [
     { id: 'pic', label: '', width: 48, fixed: true },
-    { id: 'number', label: 'Nr.', width: 60, sort: (a, b) => a.number - b.number },
-    { id: 'type', label: 'Düse', fixed: true, sort: (a, b) => a.diameter - b.diameter || a.material.localeCompare(b.material) },
-    { id: 'flow', label: 'Fluss', width: 100, sort: (a, b) => a.flow.localeCompare(b.flow) },
-    { id: 'kind', label: 'Bauart', width: 110, hidden: true },
-    { id: 'state', label: 'Zustand', width: 110, sort: (a, b) => a.state.localeCompare(b.state) },
-    { id: 'where', label: 'Wo', width: 190 },
-    { id: 'hours', label: 'Druckstunden', width: 120, align: 'right', sort: (a, b) => hours(a) - hours(b) },
-    { id: 'fits', label: 'Passend für', width: 110 },
-    { id: 'brand', label: 'Marke', width: 110, hidden: true },
-    { id: 'bought', label: 'Gekauft', width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
-    { id: 'price', label: 'Preis', width: 90, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
-    { id: 'changed', label: 'Geändert', width: 120, hidden: true, sort: (a, b) => a.updatedAt.localeCompare(b.updatedAt) },
-    { id: 'notes', label: 'Notizen', width: 200, hidden: true },
+    { id: 'number', label: t('Nr.'), width: 60, sort: (a, b) => a.number - b.number },
+    { id: 'type', label: t('Düse'), fixed: true, sort: (a, b) => a.diameter - b.diameter || a.material.localeCompare(b.material) },
+    { id: 'flow', label: t('Fluss'), width: 100, sort: (a, b) => a.flow.localeCompare(b.flow) },
+    { id: 'kind', label: t('Bauart'), width: 110, hidden: true },
+    { id: 'state', label: t('Zustand'), width: 110, sort: (a, b) => a.state.localeCompare(b.state) },
+    { id: 'where', label: t('Wo'), width: 190 },
+    { id: 'hours', label: t('Druckstunden'), width: 120, align: 'right', sort: (a, b) => hours(a) - hours(b) },
+    { id: 'fits', label: t('Passend für'), width: 110 },
+    { id: 'brand', label: t('Marke'), width: 110, hidden: true },
+    { id: 'bought', label: t('Gekauft'), width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
+    { id: 'price', label: t('Preis'), width: 90, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
+    { id: 'changed', label: t('Geändert'), width: 120, hidden: true, sort: (a, b) => a.updatedAt.localeCompare(b.updatedAt) },
+    { id: 'notes', label: t('Notizen'), width: 200, hidden: true },
   ]
 </script>
 
@@ -152,18 +153,18 @@
   <header class="page-head">
     <PageTabs group="printer" />
     <span class="grow"></span>
-    <div class="seg" role="group" aria-label="Ansicht">
-      <button class:on={view === 'cards'} onclick={() => app.saveSettings({ nozzleView: 'cards' })} title="Karten"><Icon name="grid" size={16} /></button>
-      <button class:on={view === 'table'} onclick={() => app.saveSettings({ nozzleView: 'table' })} title="Tabelle"><Icon name="list" size={16} /></button>
+    <div class="seg" role="group" aria-label={t('Ansicht')}>
+      <button class:on={view === 'cards'} onclick={() => app.saveSettings({ nozzleView: 'cards' })} title={t('Karten')}><Icon name="grid" size={16} /></button>
+      <button class:on={view === 'table'} onclick={() => app.saveSettings({ nozzleView: 'table' })} title={t('Tabelle')}><Icon name="list" size={16} /></button>
     </div>
-    <button class="btn primary" onclick={() => app.newNozzle()}><Icon name="plus" size={17} /> Düse anlegen</button>
+    <button class="btn primary" onclick={() => app.newNozzle()}><Icon name="plus" size={17} /> {t('Düse anlegen')}</button>
   </header>
   <div class="page-tools">
     <div class="seg">
-      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>Alle <span class="faint">{counts.all}</span></button>
-      <button class:on={filter === 'installed'} onclick={() => (filter = 'installed')}>Eingebaut <span class="faint">{counts.installed}</span></button>
-      <button class:on={filter === 'spare'} onclick={() => (filter = 'spare')}>Ersatz <span class="faint">{counts.spare}</span></button>
-      <button class:on={filter === 'retired'} onclick={() => (filter = 'retired')}>Ausgemustert <span class="faint">{counts.retired}</span></button>
+      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('Alle')} <span class="faint">{counts.all}</span></button>
+      <button class:on={filter === 'installed'} onclick={() => (filter = 'installed')}>{t('Eingebaut')} <span class="faint">{counts.installed}</span></button>
+      <button class:on={filter === 'spare'} onclick={() => (filter = 'spare')}>{t('Ersatz')} <span class="faint">{counts.spare}</span></button>
+      <button class:on={filter === 'retired'} onclick={() => (filter = 'retired')}>{t('Ausgemustert')} <span class="faint">{counts.retired}</span></button>
     </div>
     {#if diameters.length > 1}
       <span class="divider"></span>
@@ -177,19 +178,19 @@
     {#if all.length === 0}
       <div class="empty big">
         <NozzleGraphic material="Gehärteter Stahl" size={84} />
-        <h3>Noch keine Düsen eingetragen</h3>
-        <p>Trag die eingebauten Hotends und deine Ersatzdüsen ein. Dann siehst du, was im Drucker steckt, wie viele Stunden eine Düse gelaufen ist und ob für jede Größe Ersatz da ist.</p>
-        <button class="btn primary" onclick={() => app.newNozzle()}><Icon name="plus" size={16} /> Erste Düse anlegen</button>
+        <h3>{t('Noch keine Düsen eingetragen')}</h3>
+        <p>{t('Trag die eingebauten Hotends und deine Ersatzdüsen ein. Dann siehst du, was im Drucker steckt, wie viele Stunden eine Düse gelaufen ist und ob für jede Größe Ersatz da ist.')}</p>
+        <button class="btn primary" onclick={() => app.newNozzle()}><Icon name="plus" size={16} /> {t('Erste Düse anlegen')}</button>
       </div>
     {:else}
       {#if noSpare.length && filter !== 'retired'}
         <div class="alert">
           <Icon name="alert" size={18} />
           <div>
-            <strong>Kein Ersatz im Regal für</strong>
+            <strong>{t('Kein Ersatz im Regal für')}</strong>
             <div class="miss">
               {#each noSpare as n}
-                <a class="badge" href={shopUrl(n)} target="_blank" rel="noreferrer" title="Im Shop suchen">{nozzleType(n)} <Icon name="cart" size={11} /></a>
+                <a class="badge" href={shopUrl(n)} target="_blank" rel="noreferrer" title={t('Im Shop suchen')}>{nozzleType(n)} <Icon name="cart" size={11} /></a>
               {/each}
             </div>
           </div>
@@ -201,11 +202,11 @@
           {#snippet cell(n, c)}
             {#if c === 'pic'}<NozzleGraphic material={n.material} flow={n.flow} kind={n.kind} size={30} dim={n.state === 'retired'} />
             {:else if c === 'number'}<span class="num muted">#{n.number}</span>
-            {:else if c === 'type'}<strong>{mm(n.diameter)}</strong> <span class="muted">{n.material}</span>
-            {:else if c === 'flow'}{n.flow}
-            {:else if c === 'kind'}<span class="muted">{n.kind === 'hotend' ? 'Hotend' : 'Nur Düse'}</span>
-            {:else if c === 'state'}<span class="badge {n.state}">{STATE_LABEL[n.state]}</span>
-            {:else if c === 'where'}<span class="muted">{n.state === 'installed' ? `${printerName(n.printerId)}${n.position ? ', ' + n.position : ''}` : n.location || '–'}</span>
+            {:else if c === 'type'}<strong>{mm(n.diameter)}</strong> <span class="muted">{t(n.material)}</span>
+            {:else if c === 'flow'}{t(n.flow)}
+            {:else if c === 'kind'}<span class="muted">{n.kind === 'hotend' ? t('Hotend') : t('Nur Düse')}</span>
+            {:else if c === 'state'}<span class="badge {n.state}">{stateLabel(n.state)}</span>
+            {:else if c === 'where'}<span class="muted">{n.state === 'installed' ? `${printerName(n.printerId)}${n.position ? ', ' + t(n.position) : ''}` : n.location || '–'}</span>
             {:else if c === 'hours'}<span class="num">{hoursText(hours(n))}</span>
             {:else if c === 'fits'}<span class="muted">{n.fits || '–'}</span>
             {:else if c === 'brand'}<span class="muted">{n.brand}</span>
@@ -228,27 +229,27 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="card" class:retired={n.state === 'retired'} oncontextmenu={(e) => more(e, n)}>
                   <span class="no num">#{n.number}</span>
-                  <button class="pic" onclick={() => (app.nozzleEditor = { nozzle: n, isNew: false, count: 1 })} aria-label="Bearbeiten">
+                  <button class="pic" onclick={() => (app.nozzleEditor = { nozzle: n, isNew: false, count: 1 })} aria-label={t('Bearbeiten')}>
                     <NozzleGraphic material={n.material} flow={n.flow} kind={n.kind} size={76} dim={n.state === 'retired'} />
                   </button>
                   <div class="txt">
                     <strong class="display-num">{mm(n.diameter)}</strong>
-                    <span class="small">{n.material}{n.flow !== 'Standard' ? `, ${n.flow}` : ''}</span>
-                    <span class="muted small ellipsis">{[n.kind === 'hotend' ? 'Hotend' : 'Nur Düse', n.fits, n.brand].filter(Boolean).join(' · ')}</span>
+                    <span class="small">{t(n.material)}{n.flow !== 'Standard' ? `, ${t(n.flow)}` : ''}</span>
+                    <span class="muted small ellipsis">{[n.kind === 'hotend' ? t('Hotend') : t('Nur Düse'), n.fits, n.brand].filter(Boolean).join(' · ')}</span>
                   </div>
                   <div class="facts small">
-                    <span class="badge {n.state}">{n.state === 'installed' && n.position ? n.position : STATE_LABEL[n.state]}</span>
-                    <span class="num muted" title="Druckstunden"><Icon name="clock" size={12} /> {hoursText(h)}</span>
+                    <span class="badge {n.state}">{n.state === 'installed' && n.position ? t(n.position) : stateLabel(n.state)}</span>
+                    <span class="num muted" title={t('Druckstunden')}><Icon name="clock" size={12} /> {hoursText(h)}</span>
                     {#if n.state !== 'installed' && n.location}<span class="muted ellipsis"><Icon name="pin" size={12} /> {n.location}</span>{/if}
-                    {#if !abrasiveOk(n.material)}<span class="faint" title="Kohle- und Glasfaser schleifen diese Düse schnell ab">nicht für CF/GF</span>{/if}
+                    {#if !abrasiveOk(n.material)}<span class="faint" title={t('Kohle- und Glasfaser schleifen diese Düse schnell ab')}>{t('nicht für CF/GF')}</span>{/if}
                   </div>
                   <div class="acts">
                     {#if n.state === 'installed'}
-                      <button class="btn sm" onclick={() => takeOut(n, 'used')} title="Als gebraucht in den Ersatz legen"><Icon name="down" size={14} /> Ausbauen</button>
+                      <button class="btn sm" onclick={() => takeOut(n, 'used')} title={t('Als gebraucht in den Ersatz legen')}><Icon name="down" size={14} /> {t('Ausbauen')}</button>
                     {:else if n.state !== 'retired'}
-                      <button class="btn sm" onclick={() => startInstall(n)}><Icon name="up" size={14} /> Einbauen</button>
+                      <button class="btn sm" onclick={() => startInstall(n)}><Icon name="up" size={14} /> {t('Einbauen')}</button>
                     {/if}
-                    <button class="btn sm ghost icon" onclick={(e) => more(e, n)} aria-label="Weitere Aktionen"><Icon name="more" size={16} /></button>
+                    <button class="btn sm ghost icon" onclick={(e) => more(e, n)} aria-label={t('Weitere Aktionen')}><Icon name="more" size={16} /></button>
                   </div>
                 </div>
               {/each}
@@ -263,26 +264,26 @@
 {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
 
 {#if installing}
-  <Modal title="Düse #{installing.n.number} einbauen" subtitle={nozzleType(installing.n)} width={460} onclose={() => (installing = null)}>
+  <Modal title={t('Düse #{n} einbauen', { n: installing.n.number })} subtitle={nozzleType(installing.n)} width={460} onclose={() => (installing = null)}>
     <form id="install" class="grid2" onsubmit={(e) => { e.preventDefault(); install() }}>
       <label class="field span2">
-        <span>Drucker</span>
+        <span>{t('Drucker||einer')}</span>
         <select class="input" bind:value={installing.printerId}>
           {#each app.data.printers as p}<option value={p.id}>{p.name} ({p.model})</option>{/each}
         </select>
       </label>
       <label class="field span2">
-        <span>Stelle</span>
-        <input class="input" list="mm-nozzle-pos" bind:value={installing.position} placeholder="z. B. links, rechts oder Halter 2" />
+        <span>{t('Stelle')}</span>
+        <input class="input" list="mm-nozzle-pos" bind:value={installing.position} placeholder={t('z. B. links, rechts oder Halter 2')} />
       </label>
       {#if occupant}
-        <p class="span2 small hint"><Icon name="info" size={14} /> Dort steckt #{occupant.number} ({nozzleType(occupant)}). Sie wird als gebraucht ausgebaut.</p>
+        <p class="span2 small hint"><Icon name="info" size={14} /> {t('Dort steckt #{n} ({type}). Sie wird als gebraucht ausgebaut.', { n: occupant.number, type: nozzleType(occupant) })}</p>
       {/if}
     </form>
-    <datalist id="mm-nozzle-pos">{#each NOZZLE_POSITIONS as p}<option value={p}></option>{/each}</datalist>
+    <datalist id="mm-nozzle-pos">{#each NOZZLE_POSITIONS as p}<option value={p} label={t(p) === p ? undefined : t(p)}></option>{/each}</datalist>
     {#snippet footer()}
-      <button class="btn ghost" onclick={() => (installing = null)}>Abbrechen</button>
-      <button class="btn primary" type="submit" form="install">Einbauen</button>
+      <button class="btn ghost" onclick={() => (installing = null)}>{t('Abbrechen')}</button>
+      <button class="btn primary" type="submit" form="install">{t('Einbauen')}</button>
     {/snippet}
   </Modal>
 {/if}

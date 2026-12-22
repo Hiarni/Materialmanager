@@ -3,6 +3,7 @@
   import { CATALOG, shopUrlFor, type CatalogEntry } from '../filaments'
   import { call } from '../api'
   import { isLight } from '../util'
+  import { t, tn } from '../i18n.svelte'
 
   interface Props {
     onpick: (e: CatalogEntry) => void
@@ -22,7 +23,7 @@
     return CATALOG.filter((e) => {
       if (brand && e.brand !== brand) return false
       if (material && e.material !== material) return false
-      const hay = `${e.brand} ${e.material} ${e.variant} ${e.colorName}`.toLowerCase()
+      const hay = `${e.brand} ${e.material} ${e.variant} ${e.colorName} ${t(e.colorName)}`.toLowerCase()
       return words.every((w) => hay.includes(w))
     })
   })
@@ -49,12 +50,12 @@
     <div class="search grow">
       <Icon name="search" size={16} class="icon" />
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" placeholder="Suchen, z. B. „Bambu PLA Matte Terrakotta“" bind:value={query} autofocus />
+      <input class="input" placeholder={t('Suchen, z. B. „Bambu PLA Matte Terrakotta“')} bind:value={query} autofocus />
     </div>
-    {#if onskip}<button type="button" class="btn" onclick={onskip}>Ohne Vorlage anlegen</button>{/if}
+    {#if onskip}<button type="button" class="btn" onclick={onskip}>{t('Ohne Vorlage anlegen')}</button>{/if}
   </div>
   <div class="chips">
-    <button type="button" class="chip" class:on={!brand} onclick={() => { brand = null; material = null }}>Alle Marken</button>
+    <button type="button" class="chip" class:on={!brand} onclick={() => { brand = null; material = null }}>{t('Alle Marken')}</button>
     {#each brands as b}
       <button type="button" class="chip" class:on={brand === b} onclick={() => { brand = brand === b ? null : b; material = null }}>{b}</button>
     {/each}
@@ -70,23 +71,23 @@
   <div class="list">
     {#each groups as [line, entries] (line)}
       <section>
-        <h3>{line} <span class="faint small">{entries.length} Farben</span>
-          <button type="button" class="shoplink small" onclick={(ev) => openShop(entries[0], ev)} title="Im Shop ansehen"><Icon name="external" size={13} /> {shopUrlFor({ ...entries[0], colorName: '' }).label}</button>
+        <h3>{line} <span class="faint small">{tn(entries.length, '{n} Farbe', '{n} Farben')}</span>
+          <button type="button" class="shoplink small" onclick={(ev) => openShop(entries[0], ev)} title={t('Im Shop ansehen')}><Icon name="external" size={13} /> {shopUrlFor({ ...entries[0], colorName: '' }).label}</button>
         </h3>
         <div class="swatches">
           {#each entries as e (e.key)}
-            <button type="button" class="sw" onclick={() => onpick(e)} title="{line}, {e.colorName}">
+            <button type="button" class="sw" onclick={() => onpick(e)} title="{line}, {t(e.colorName)}">
               <span class="dot" style:background={e.colors[0]} class:light={isLight(e.colors[0])}></span>
-              <span class="ellipsis">{e.colorName}</span>
+              <span class="ellipsis">{t(e.colorName)}</span>
             </button>
           {/each}
         </div>
       </section>
     {:else}
-      <div class="empty"><Icon name="search" size={26} /><h3>Nichts gefunden</h3><p>Nicht in der Liste? Dann „Ohne Vorlage anlegen“ und die Daten selbst eintragen.</p></div>
+      <div class="empty"><Icon name="search" size={26} /><h3>{t('Nichts gefunden')}</h3><p>{t('Nicht in der Liste? Dann „Ohne Vorlage anlegen“ und die Daten selbst eintragen.')}</p></div>
     {/each}
   </div>
-  <p class="faint small foot">Farbwerte sind Näherungen. Der Shop-Link öffnet die Suche im Hersteller-Shop; einen eigenen Link kannst du je Spule eintragen.</p>
+  <p class="faint small foot">{t('Farbwerte sind Näherungen. Der Shop-Link öffnet die Suche im Hersteller-Shop; einen eigenen Link kannst du je Spule eintragen.')}</p>
 </div>
 
 <style>

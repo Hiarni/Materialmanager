@@ -4,6 +4,7 @@
   import Modal from '../lib/components/Modal.svelte'
   import { spoolTitle } from '../lib/util'
   import type { Spool } from '../lib/types'
+  import { t } from '../lib/i18n.svelte'
 
   let { ids }: { ids: string[] } = $props()
   const spools = ids.map((i) => app.spoolsById.get(i)).filter(Boolean) as Spool[]
@@ -22,7 +23,7 @@
     const el = document.getElementById('labels')!
     const w = window.open('', '_blank', 'width=800,height=600')
     // In WebView2 öffnet sich kein Fenster: dann über ein unsichtbares iframe drucken
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Etiketten</title><style>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${t('Etiketten')}</title><style>
       @page { margin: 8mm }
       body { font-family: 'Segoe UI', sans-serif; margin: 0 }
       .labels { display: flex; flex-wrap: wrap; gap: 3mm }
@@ -61,13 +62,13 @@
   }
 </script>
 
-<Modal title={spools.length > 1 ? `${spools.length} Etiketten` : 'Etikett'} subtitle="Für Spulenseite, Trockenbox oder Regal" width={680} onclose={() => (app.labelSpools = null)}>
+<Modal title={spools.length > 1 ? t('{n} Etiketten', { n: spools.length }) : t('Etikett')} subtitle={t('Für Spulenseite, Trockenbox oder Regal')} width={680} onclose={() => (app.labelSpools = null)}>
   <div class="row" style="margin-bottom:14px">
     <div class="seg">
       <button class:on={size === 'small'} onclick={() => (size = 'small')}>62 × 29 mm</button>
       <button class:on={size === 'large'} onclick={() => (size = 'large')}>89 × 36 mm</button>
     </div>
-    <span class="muted small">Passt auf gängige Etikettendrucker (z. B. Brother DK) und auf A4.</span>
+    <span class="muted small">{t('Passt auf gängige Etikettendrucker (z. B. Brother DK) und auf A4.')}</span>
   </div>
   <div class="paper">
     <div id="labels" class="labels {size}">
@@ -76,7 +77,7 @@
           {#if qrs[s.id]}<img src={qrs[s.id]} alt="" />{/if}
           <div class="t">
             <span class="n">#{s.number} {s.brand}</span>
-            <span class="c"><span class="sw" style:background={s.colors[0]}></span>{s.colorName || s.colors[0]}</span>
+            <span class="c"><span class="sw" style:background={s.colors[0]}></span>{s.colorName ? t(s.colorName) : s.colors[0]}</span>
             <span class="m">{spoolTitle(s)} {s.diameter} mm</span>
             <span class="m">{s.nozzleMin ?? ''}{s.nozzleMin || s.nozzleMax ? '–' : ''}{s.nozzleMax ?? ''}{s.nozzleMin || s.nozzleMax ? ' °C' : ''}</span>
           </div>
@@ -85,8 +86,8 @@
     </div>
   </div>
   {#snippet footer()}
-    <button class="btn ghost" onclick={() => (app.labelSpools = null)}>Schließen</button>
-    <button class="btn primary" onclick={print}>Drucken</button>
+    <button class="btn ghost" onclick={() => (app.labelSpools = null)}>{t('Schließen')}</button>
+    <button class="btn primary" onclick={print}>{t('Drucken')}</button>
   {/snippet}
 </Modal>
 

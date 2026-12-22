@@ -3,6 +3,7 @@
   import { app } from '../state.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import { t } from '../i18n.svelte'
 
   let promptValue = $state('')
   let promptInput = $state<HTMLInputElement>()
@@ -35,14 +36,14 @@
 </script>
 
 <div class="toasts" aria-live="polite">
-  {#each app.toasts as t (t.id)}
-    <div class="toast {t.kind}">
-      <Icon name={icons[t.kind]} size={17} />
-      <span class="grow">{t.text}</span>
-      {#if t.action}
-        <button class="btn sm ghost" onclick={() => { t.action?.run(); app.dismiss(t.id) }}>{t.action.label}</button>
+  {#each app.toasts as toast (toast.id)}
+    <div class="toast {toast.kind}">
+      <Icon name={icons[toast.kind]} size={17} />
+      <span class="grow">{toast.text}</span>
+      {#if toast.action}
+        <button class="btn sm ghost" onclick={() => { toast.action?.run(); app.dismiss(toast.id) }}>{toast.action.label}</button>
       {/if}
-      <button class="x" onclick={() => app.dismiss(t.id)} aria-label="Schließen"><Icon name="close" size={14} /></button>
+      <button class="x" onclick={() => app.dismiss(toast.id)} aria-label={t('Schließen')}><Icon name="close" size={14} /></button>
     </div>
   {/each}
 </div>
@@ -52,7 +53,7 @@
   <Modal title={c.title} width={460} onclose={() => answerConfirm(false)}>
     <p class="text">{c.text}</p>
     {#snippet footer()}
-      <button class="btn ghost" onclick={() => answerConfirm(false)}>Abbrechen</button>
+      <button class="btn ghost" onclick={() => answerConfirm(false)}>{t('Abbrechen')}</button>
       <button class="btn {c.danger ? 'danger solid' : 'primary'}" onclick={() => answerConfirm(true)}>{c.ok}</button>
     {/snippet}
   </Modal>
@@ -68,7 +69,7 @@
       </label>
     </form>
     {#snippet footer()}
-      <button class="btn ghost" onclick={() => answerPrompt(null)}>Abbrechen</button>
+      <button class="btn ghost" onclick={() => answerPrompt(null)}>{t('Abbrechen')}</button>
       <button class="btn primary" type="submit" form="prompt-form" disabled={!promptValue.trim()}>{p.ok}</button>
     {/snippet}
   </Modal>

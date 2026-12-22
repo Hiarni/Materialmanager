@@ -8,6 +8,7 @@
   import { shopUrlFor } from '../lib/filaments'
   import type { FileEntry, Spool } from '../lib/types'
   import { grams, kg, pct, spoolTitle, colorFamily, FAMILY_SWATCH, stageLabel, duration, eta, shortDuration, money, fileStem, lowLimit } from '../lib/util'
+  import { t, tn, locale } from '../lib/i18n.svelte'
 
   let queue = $state<FileEntry[]>([])
   let hover = $state<Spool | null>(null)
@@ -42,7 +43,7 @@
     for (let i = 29; i >= 0; i--) {
       const d = new Date(Date.now() - i * 86400000)
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      out.push({ day: key, g: map.get(key) ?? 0, label: d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) })
+      out.push({ day: key, g: map.get(key) ?? 0, label: d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) })
     }
     return out
   })
@@ -58,7 +59,7 @@
       ? app.soonEmpty.slice(0, Math.max(0, 6 - lows.length)).map((f) => ({ f, s: [...f.spools].sort((a, b) => a.remaining - b.remaining)[0] }))
       : [],
   )
-  const weeks = (d: number) => (d < 1 ? 'heute' : d < 14 ? `in ${Math.round(d)} Tagen` : `in ${Math.round(d / 7)} Wochen`)
+  const weeks = (d: number) => (d < 1 ? t('heute') : d < 14 ? tn(Math.round(d), 'in {n} Tag', 'in {n} Tagen') : t('in {n} Wochen', { n: Math.round(d / 7) }))
   const running = $derived(app.printerList.filter((p) => p.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(p.stage)))
   const queueTime = $derived(queue.reduce((a, q) => a + (q.info?.printSec ?? 0), 0))
 
@@ -80,11 +81,11 @@
       // Liegt dieselbe Sorte noch voll im Regal, muss nichts gekauft werden
       const spare = app.activeSpools.some((o) => o.id !== s.id && `${o.brand}|${o.material}|${o.variant}|${o.colorName}`.toLowerCase() === key && o.remaining >= o.netWeight * 0.5)
       if (spare) continue
-      lines.push(`- ${[s.brand, spoolTitle(s), s.colorName].filter(Boolean).join(' ')} (noch ${grams(s.remaining)}): ${shopUrlFor(s).url}`)
+      lines.push(`- ${[s.brand, spoolTitle(s), s.colorName].filter(Boolean).join(' ')} (${t('noch {g}', { g: grams(s.remaining) })}): ${shopUrlFor(s).url}`)
     }
-    if (!lines.length) return app.toast('Von allen knappen Sorten liegt noch eine volle Spule da', 'info')
-    await navigator.clipboard.writeText(`Filament nachkaufen\n${lines.join('\n')}`)
-    app.toast(`${lines.length} ${lines.length === 1 ? 'Sorte' : 'Sorten'} in der Zwischenablage`, 'ok')
+    if (!lines.length) return app.toast(t('Von allen knappen Sorten liegt noch eine volle Spule da'), 'info')
+    await navigator.clipboard.writeText(`${t('Filament nachkaufen')}\n${lines.join('\n')}`)
+    app.toast(tn(lines.length, '{n} Sorte in der Zwischenablage', '{n} Sorten in der Zwischenablage'), 'ok')
   }
 </script>
 
@@ -94,13 +95,13 @@
     <div class="shelf">
       <div class="head">
         <div>
-          <h1 class="big"><span class="display-num">{kg(total)}</span> kg Filament</h1>
+          <h1 class="big"><span class="display-num">{kg(total)}</span> {t('kg Filament')}</h1>
           <p class="muted">
-            {app.activeSpools.length} {app.activeSpools.length === 1 ? 'Spule' : 'Spulen'} im Bestand{#if hasPrices}, Restwert {money(value, app.data.settings.currency)}{/if}{#if used30 > 0}, {grams(used30)} verdruckt in 30 Tagen{/if}
+            {tn(app.activeSpools.length, '{n} Spule im Bestand', '{n} Spulen im Bestand')}{#if hasPrices}{t(', Restwert {v}', { v: money(value, app.data.settings.currency) })}{/if}{#if used30 > 0}{t(', {g} verdruckt in 30 Tagen', { g: grams(used30) })}{/if}
           </p>
         </div>
-        <button class="btn" onclick={() => app.go('spools')}>Alle Spulen</button>
-        <button class="btn primary" onclick={() => app.newSpool()}><Icon name="plus" size={16} /> Spule</button>
+        <button class="btn" onclick={() => app.go('spools')}>{t('Alle Spulen')}</button>
+        <button class="btn primary" onclick={() => app.newSpool()}><Icon name="plus" size={16} /> {t('Spule')}</button>
       </div>
 
       {#if strip.length}
@@ -116,68 +117,68 @@
               class:low={s.remaining < lowLimit(s, app.data.settings)}
               onmouseenter={() => (hover = s)}
               onclick={() => app.openSpool(s.id)}
-              aria-label="{s.colorName} {spoolTitle(s)}, {grams(s.remaining)}"
+              aria-label="{t(s.colorName)} {spoolTitle(s)}, {grams(s.remaining)}"
             ></button>
           {/each}
         </div>
         <div class="legend">
           {#if hover}
             <span class="swatch" style:background={hover.colors[0]}></span>
-            <strong>#{hover.number} {hover.colorName}</strong>
+            <strong>#{hover.number} {t(hover.colorName)}</strong>
             <span class="muted">{[hover.brand, spoolTitle(hover)].filter(Boolean).join(' ')}</span>
             <span class="num">{grams(hover.remaining)}</span>
             {#if app.slotOf(hover.id)}<span class="badge accent">{app.slotOf(hover.id)?.slot}</span>{:else if hover.location}<span class="badge">{hover.location}</span>{/if}
           {:else}
-            <span class="faint">Jeder Streifen ist eine Spule, so breit wie das, was noch drauf ist.</span>
+            <span class="faint">{t('Jeder Streifen ist eine Spule, so breit wie das, was noch drauf ist.')}</span>
           {/if}
         </div>
       {:else}
-        <div class="strip empty-strip"><span class="faint">Hier erscheint dein Filament als Farbband, sobald Spulen angelegt sind.</span></div>
+        <div class="strip empty-strip"><span class="faint">{t('Hier erscheint dein Filament als Farbband, sobald Spulen angelegt sind.')}</span></div>
       {/if}
     </div>
 
     {#if app.pendingReviews.length}
       <button class="review panel" onclick={() => (app.bookDialog = { jobId: app.pendingReviews[0].id })}>
         <Icon name="check" size={18} />
-        <span class="grow"><strong>{app.pendingReviews.length === 1 ? 'Ein Druck wartet' : `${app.pendingReviews.length} Drucke warten`} auf die Verbrauchsbuchung</strong><br /><span class="muted small">„{app.pendingReviews[0].name}“ zuerst</span></span>
-        <span class="btn sm primary">Jetzt buchen</span>
+        <span class="grow"><strong>{tn(app.pendingReviews.length, 'Ein Druck wartet auf die Verbrauchsbuchung', '{n} Drucke warten auf die Verbrauchsbuchung')}</strong><br /><span class="muted small">{t('„{name}“ zuerst', { name: app.pendingReviews[0].name })}</span></span>
+        <span class="btn sm primary">{t('Jetzt buchen')}</span>
       </button>
     {/if}
 
     {#if app.maintDue.length}
       <button class="review panel" onclick={() => app.go('printers')}>
         <Icon name="settings" size={18} />
-        <span class="grow"><strong>{app.maintDue.length === 1 ? 'Eine Wartung ist fällig' : `${app.maintDue.length} Wartungen sind fällig`}</strong><br /><span class="muted small">{app.maintDue.map((m) => m.name).slice(0, 3).join(', ')}</span></span>
-        <span class="btn sm">Ansehen</span>
+        <span class="grow"><strong>{tn(app.maintDue.length, 'Eine Wartung ist fällig', '{n} Wartungen sind fällig')}</strong><br /><span class="muted small">{app.maintDue.map((m) => m.name).slice(0, 3).join(', ')}</span></span>
+        <span class="btn sm">{t('Ansehen')}</span>
       </button>
     {/if}
 
     {#if app.dryDue.length}
       <button class="review panel" onclick={() => app.openSpool(app.dryDue[0].id)}>
         <Icon name="drop" size={18} />
-        <span class="grow"><strong>{app.dryDue.length === 1 ? 'Eine Spule sollte getrocknet werden' : `${app.dryDue.length} Spulen sollten getrocknet werden`}</strong><br /><span class="muted small">{app.dryDue.slice(0, 3).map((s) => `${s.colorName} ${s.material}`.trim()).join(', ')}{app.dryDue.length > 3 ? ' …' : ''}</span></span>
-        <span class="btn sm">Ansehen</span>
+        <span class="grow"><strong>{tn(app.dryDue.length, 'Eine Spule sollte getrocknet werden', '{n} Spulen sollten getrocknet werden')}</strong><br /><span class="muted small">{app.dryDue.slice(0, 3).map((s) => `${t(s.colorName)} ${s.material}`.trim()).join(', ')}{app.dryDue.length > 3 ? ' …' : ''}</span></span>
+        <span class="btn sm">{t('Ansehen')}</span>
       </button>
     {/if}
 
     {#if showSetup}
       <div class="setup panel">
         <div class="sh">
-          <h2>Einrichten in drei Schritten</h2>
-          <button class="btn sm ghost" onclick={() => app.saveSettings({ onboarded: true })}>Ausblenden</button>
+          <h2>{t('Einrichten in drei Schritten')}</h2>
+          <button class="btn sm ghost" onclick={() => app.saveSettings({ onboarded: true })}>{t('Ausblenden')}</button>
         </div>
         <div class="steps">
           <button class="step" class:done={hasLibrary} onclick={() => app.go('settings')}>
             <span class="n display-num">1</span>
-            <span><strong>Dateiordner festlegen</strong><br /><span class="muted small">Wo deine 3MF- und STL-Dateien liegen. Warteschlange und Archiv kommen daneben.</span></span>
+            <span><strong>{t('Dateiordner festlegen')}</strong><br /><span class="muted small">{t('Wo deine 3MF- und STL-Dateien liegen. Warteschlange und Archiv kommen daneben.')}</span></span>
           </button>
           <button class="step" class:done={app.data.spools.length > 0} onclick={() => app.newSpool()}>
             <span class="n display-num">2</span>
-            <span><strong>Spulen anlegen</strong><br /><span class="muted small">Einmal erfassen, dann rechnet der Materialmanager mit. Bambu-Spulen mit RFID erkennt er im AMS selbst.</span></span>
+            <span><strong>{t('Spulen anlegen')}</strong><br /><span class="muted small">{t('Einmal erfassen, dann rechnet der Materialmanager mit. Bambu-Spulen mit RFID erkennt er im AMS selbst.')}</span></span>
           </button>
           <button class="step" class:done={app.data.printers.length > 0} onclick={() => app.go('printers')}>
             <span class="n display-num">3</span>
-            <span><strong>Drucker verbinden</strong><br /><span class="muted small">Optional, im LAN ohne Cloud. Bringt Live-Status, AMS-Belegung und automatische Buchung.</span></span>
+            <span><strong>{t('Drucker verbinden')}</strong><br /><span class="muted small">{t('Optional, im LAN ohne Cloud. Bringt Live-Status, AMS-Belegung und automatische Buchung.')}</span></span>
           </button>
         </div>
       </div>
@@ -186,10 +187,10 @@
     <div class="row2">
       <!-- Drucker -->
       <div class="panel card">
-        <div class="section-title"><h2>Drucker</h2><button class="btn sm ghost" onclick={() => app.go('printers')}>Öffnen</button></div>
+        <div class="section-title"><h2>{t('Drucker')}</h2><button class="btn sm ghost" onclick={() => app.go('printers')}>{t('Öffnen')}</button></div>
         {#if app.printerList.length === 0}
-          <p class="muted">Noch kein Drucker verbunden.</p>
-          <button class="btn sm" onclick={() => app.go('printers')}><Icon name="plus" size={15} /> Drucker verbinden</button>
+          <p class="muted">{t('Noch kein Drucker verbunden.')}</p>
+          <button class="btn sm" onclick={() => app.go('printers')}><Icon name="plus" size={15} /> {t('Drucker verbinden')}</button>
         {:else}
           {#each app.printerList as p (p.id)}
             {@const busy = ['RUNNING', 'PAUSE', 'PREPARE'].includes(p.stage) && p.link === 'online'}
@@ -198,17 +199,17 @@
                 {#if busy && jobThumb(p.id)}<img src={jobThumb(p.id)} alt="" />{:else}<Icon name="printer" size={26} stroke={1.3} />{/if}
               </div>
               <div class="grow pinfo">
-                <span class="muted small">{p.name}, {p.link === 'online' ? stageLabel(p.stage) : 'offline'}</span>
-                <strong class="ellipsis">{busy ? p.file : p.link === 'online' ? 'Bereit' : p.linkError ?? 'Nicht verbunden'}</strong>
+                <span class="muted small">{p.name}, {p.link === 'online' ? stageLabel(p.stage) : t('offline')}</span>
+                <strong class="ellipsis">{busy ? p.file : p.link === 'online' ? t('Bereit') : p.linkError ?? t('Nicht verbunden')}</strong>
                 {#if busy}
                   <div class="bar"><i style:width="{p.percent}%"></i></div>
-                  <span class="muted small num">{p.percent} %, noch {duration(p.remainingMin * 60)}, fertig {eta(p.remainingMin)}</span>
+                  <span class="muted small num">{t('{p} %, noch {d}, fertig {eta}', { p: p.percent, d: duration(p.remainingMin * 60), eta: eta(p.remainingMin) })}</span>
                 {/if}
               </div>
               {#if p.link === 'online'}
                 <div class="minis">
-                  {#each p.ams.flatMap((a) => a.trays).slice(0, 9) as t}
-                    <span class="ms" style:background={t.empty ? 'transparent' : t.color} class:empty={t.empty} class:act={t.active}></span>
+                  {#each p.ams.flatMap((a) => a.trays).slice(0, 9) as tray}
+                    <span class="ms" style:background={tray.empty ? 'transparent' : tray.color} class:empty={tray.empty} class:act={tray.active}></span>
                   {/each}
                 </div>
               {/if}
@@ -220,12 +221,12 @@
       <!-- Warteschlange -->
       <div class="panel card">
         <div class="section-title">
-          <h2>Als Nächstes</h2>
-          {#if queue.length}<span class="muted small num">{queue.length} in der Warteschlange, {duration(queueTime)}</span>{/if}
-          <button class="btn sm ghost" onclick={() => app.go('queue')}>Öffnen</button>
+          <h2>{t('Als Nächstes')}</h2>
+          {#if queue.length}<span class="muted small num">{t('{n} in der Warteschlange, {d}', { n: queue.length, d: duration(queueTime) })}</span>{/if}
+          <button class="btn sm ghost" onclick={() => app.go('queue')}>{t('Öffnen')}</button>
         </div>
         {#if queue.length === 0}
-          <p class="muted">Nichts eingereiht. Ziehe 3MF-Dateien einfach ins Fenster.</p>
+          <p class="muted">{t('Nichts eingereiht. Ziehe 3MF-Dateien einfach ins Fenster.')}</p>
         {:else}
           <div class="next">
             {#each queue.slice(0, 4) as q, i (q.path)}
@@ -244,60 +245,60 @@
       <!-- Knapp -->
       <div class="panel card">
         <div class="section-title">
-          <h2>Wird knapp</h2>
+          <h2>{t('Wird knapp')}</h2>
           {#if app.lowStock.length || soon.length}
-            <button class="btn ghost sm" title="Einkaufsliste in die Zwischenablage kopieren" onclick={copyShoppingList}><Icon name="copy" size={14} /> Liste</button>
+            <button class="btn ghost sm" title={t('Einkaufsliste in die Zwischenablage kopieren')} onclick={copyShoppingList}><Icon name="copy" size={14} /> {t('Liste')}</button>
           {:else}
-            <span class="muted small">unter {grams(app.data.settings.lowStockGrams)}</span>
+            <span class="muted small">{t('unter {g}', { g: grams(app.data.settings.lowStockGrams) })}</span>
           {/if}
         </div>
         {#if lows.length === 0 && soon.length === 0}
-          <p class="muted">Alles gut gefüllt.</p>
+          <p class="muted">{t('Alles gut gefüllt.')}</p>
         {:else}
           <ul class="lows">
             {#each lows as s (s.id)}
               <li>
                 <button onclick={() => app.openSpool(s.id)}>
                   <SpoolGraphic colors={s.colors} pct={pct(s)} size={34} variant={s.variant} />
-                  <span class="grow"><strong>{s.colorName}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
+                  <span class="grow"><strong>{t(s.colorName)}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
                   <span class="num warnc">{grams(s.remaining)}</span>
                 </button>
-                <button class="buy" title="Nachkaufen: {shopUrlFor(s).label} öffnen" aria-label="Nachkaufen" onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
+                <button class="buy" title={t('Nachkaufen: {shop} öffnen', { shop: shopUrlFor(s).label })} aria-label={t('Nachkaufen')} onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
               </li>
             {/each}
             {#each soon as { f, s } (f.key)}
               <li class="soonrow">
-                <button onclick={() => app.openSpool(s.id)} title="{grams(f.perDay * 7)} je Woche verbraucht, noch {grams(f.remaining)}{f.spools.length > 1 ? ` auf ${f.spools.length} Spulen` : ''}">
+                <button onclick={() => app.openSpool(s.id)} title={t('{w} je Woche verbraucht, noch {r}', { w: grams(f.perDay * 7), r: grams(f.remaining) }) + (f.spools.length > 1 ? t(' auf {n} Spulen', { n: f.spools.length }) : '')}>
                   <SpoolGraphic colors={s.colors} pct={pct(s)} size={34} variant={s.variant} />
-                  <span class="grow"><strong>{s.colorName}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
-                  <span class="soonc small">leer {weeks(f.days ?? 0)}</span>
+                  <span class="grow"><strong>{t(s.colorName)}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
+                  <span class="soonc small">{t('leer {when}', { when: weeks(f.days ?? 0) })}</span>
                 </button>
-                <button class="buy" title="Nachkaufen: {shopUrlFor(s).label} öffnen" aria-label="Nachkaufen" onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
+                <button class="buy" title={t('Nachkaufen: {shop} öffnen', { shop: shopUrlFor(s).label })} aria-label={t('Nachkaufen')} onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
               </li>
             {/each}
           </ul>
           {#if app.lowStock.length > lows.length}
-            <button class="btn sm ghost" onclick={() => { app.spoolFilter = { low: true }; app.go('spools') }}>Alle {app.lowStock.length} anzeigen</button>
+            <button class="btn sm ghost" onclick={() => { app.spoolFilter = { low: true }; app.go('spools') }}>{t('Alle {n} anzeigen', { n: app.lowStock.length })}</button>
           {/if}
         {/if}
       </div>
 
       <!-- Verbrauch -->
       <div class="panel card">
-        <div class="section-title"><h2>Verbrauch</h2><span class="muted small num">30 Tage, {grams(used30)}</span></div>
-        <div class="chart" role="img" aria-label="Verbrauch pro Tag in den letzten 30 Tagen">
+        <div class="section-title"><h2>{t('Verbrauch')}</h2><span class="muted small num">{t('30 Tage, {g}', { g: grams(used30) })}</span></div>
+        <div class="chart" role="img" aria-label={t('Verbrauch pro Tag in den letzten 30 Tagen')}>
           {#each days as d}
             <div class="col" title="{d.label}: {grams(d.g)}"><i style:height="{(d.g / maxDay) * 100}%"></i></div>
           {/each}
         </div>
-        <div class="axis faint small"><span>{days[0].label}</span><span>heute</span></div>
+        <div class="axis faint small"><span>{days[0].label}</span><span>{t('heute')}</span></div>
       </div>
 
       <!-- Material -->
       <div class="panel card">
-        <div class="section-title"><h2>Nach Material</h2></div>
+        <div class="section-title"><h2>{t('Nach Material')}</h2></div>
         {#if byMaterial.length === 0}
-          <p class="muted">Noch keine Daten.</p>
+          <p class="muted">{t('Noch keine Daten.')}</p>
         {:else}
           <ul class="mats">
             {#each byMaterial as [m, g]}

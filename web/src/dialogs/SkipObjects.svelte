@@ -3,6 +3,7 @@
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
 
   let { printerId, onclose }: { printerId: string; onclose: () => void } = $props()
 
@@ -40,19 +41,19 @@
 
   async function skip() {
     if (!picked.length) return
-    if (picked.length >= left) return app.toast('Mindestens ein Objekt muss weiterlaufen. Sonst den Druck abbrechen.', 'warn')
-    const names = (objects ?? []).filter((o) => picked.includes(o.id)).map((o) => o.name || `Objekt ${o.id}`)
+    if (picked.length >= left) return app.toast(t('Mindestens ein Objekt muss weiterlaufen. Sonst den Druck abbrechen.'), 'warn')
+    const names = (objects ?? []).filter((o) => picked.includes(o.id)).map((o) => o.name || t('Objekt {id}', { id: o.id }))
     const ok = await app.confirm(
-      picked.length === 1 ? 'Objekt überspringen?' : `${picked.length} Objekte überspringen?`,
-      `${names.join(', ')} wird ab der nächsten Schicht nicht mehr gedruckt. Das lässt sich nicht zurücknehmen.`,
-      'Überspringen',
+      tn(picked.length, 'Objekt überspringen?', '{n} Objekte überspringen?'),
+      t('{names} wird ab der nächsten Schicht nicht mehr gedruckt. Das lässt sich nicht zurücknehmen.', { names: names.join(', ') }),
+      t('Überspringen'),
       true,
     )
     if (!ok) return
     busy = true
     try {
       await call('printer.skip', { id: printerId, objects: picked })
-      app.toast(picked.length === 1 ? 'Objekt wird übersprungen' : `${picked.length} Objekte werden übersprungen`, 'ok')
+      app.toast(tn(picked.length, 'Objekt wird übersprungen', '{n} Objekte werden übersprungen'), 'ok')
       onclose()
     } catch (e) {
       app.error(e)
@@ -62,19 +63,19 @@
   }
 </script>
 
-<Modal title="Objekte überspringen" subtitle="Misslingt ein Teil auf der Platte, druckt der Rest einfach weiter." width={520} {onclose}>
+<Modal title={t('Objekte überspringen')} subtitle={t('Misslingt ein Teil auf der Platte, druckt der Rest einfach weiter.')} width={520} {onclose}>
   {#if error}
     <div class="msg bad"><Icon name="alert" size={16} /><span>{error}</span></div>
-    <p class="muted small">Die App braucht die 3MF-Datei des laufenden Drucks, entweder auf dem PC (aus Warteschlange oder Archiv gestartet) oder auf der Speicherkarte des Druckers.</p>
+    <p class="muted small">{t('Die App braucht die 3MF-Datei des laufenden Drucks, entweder auf dem PC (aus Warteschlange oder Archiv gestartet) oder auf der Speicherkarte des Druckers.')}</p>
   {:else if !objects}
-    <p class="muted">Liest die Objekte aus der Datei …</p>
+    <p class="muted">{t('Liest die Objekte aus der Datei …')}</p>
   {:else if objects.length < 2}
-    <p class="muted">Auf Platte {plate} liegt nur ein Objekt. Überspringen geht erst ab zwei Objekten.</p>
+    <p class="muted">{t('Auf Platte {plate} liegt nur ein Objekt. Überspringen geht erst ab zwei Objekten.', { plate })}</p>
   {:else}
     {#if objects.length > 8}
       <div class="search" style="margin-bottom:10px">
         <Icon name="search" size={16} />
-        <input class="input" placeholder="Objekt suchen" bind:value={filter} style="width:100%" />
+        <input class="input" placeholder={t('Objekt suchen')} bind:value={filter} style="width:100%" />
       </div>
     {/if}
     <ul class="objs">
@@ -83,18 +84,18 @@
         <li>
           <label class="obj" class:done class:on={picked.includes(o.id)}>
             <input type="checkbox" disabled={done} checked={done || picked.includes(o.id)} onchange={() => toggle(o.id)} />
-            <span class="grow ellipsis">{o.name || `Objekt ${o.id}`}</span>
-            {#if done}<span class="badge">übersprungen</span>{:else}<span class="faint small num">ID {o.id}</span>{/if}
+            <span class="grow ellipsis">{o.name || t('Objekt {id}', { id: o.id })}</span>
+            {#if done}<span class="badge">{t('übersprungen')}</span>{:else}<span class="faint small num">{t('ID {id}', { id: o.id })}</span>{/if}
           </label>
         </li>
       {/each}
     </ul>
-    <p class="faint small foot">Platte {plate}, {objects.length} Objekte, {left} laufen noch. Die Namen stammen aus Bambu Studio.</p>
+    <p class="faint small foot">{t('Platte {plate}, {n} Objekte, {left} laufen noch. Die Namen stammen aus Bambu Studio.', { plate, n: objects.length, left })}</p>
   {/if}
   {#snippet footer()}
     <span class="grow"></span>
-    <button class="btn ghost" onclick={onclose}>Abbrechen</button>
-    <button class="btn danger" disabled={!picked.length || busy} onclick={skip}><Icon name="skip" size={16} /> {picked.length > 1 ? `${picked.length} überspringen` : 'Überspringen'}</button>
+    <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
+    <button class="btn danger" disabled={!picked.length || busy} onclick={skip}><Icon name="skip" size={16} /> {picked.length > 1 ? t('{n} überspringen', { n: picked.length }) : t('Überspringen')}</button>
   {/snippet}
 </Modal>
 

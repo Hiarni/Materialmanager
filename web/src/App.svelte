@@ -25,6 +25,7 @@
   import DryDialog from './dialogs/DryDialog.svelte'
   import LabelPrint from './dialogs/LabelPrint.svelte'
   import { stageLabel } from './lib/util'
+  import { t, tn } from './lib/i18n.svelte'
 
   let failed = $state('')
 
@@ -77,8 +78,8 @@
   let scanLast = 0
   function scanner(e: KeyboardEvent) {
     if (!app.data.settings.scannerInput) return false
-    const t = e.target as HTMLElement | null
-    if (t && (t.closest('input, textarea, select, [contenteditable]'))) return false
+    const el = e.target as HTMLElement | null
+    if (el && (el.closest('input, textarea, select, [contenteditable]'))) return false
     const now = performance.now()
     if (now - scanLast > 80) {
       scanBuf = ''
@@ -92,7 +93,7 @@
       if (!m || !fast) return false
       const s = app.data.spools.find((x) => x.number === Number(m[1]))
       if (s) app.openSpool(s.id)
-      else app.toast(`Spule #${m[1]} gibt es nicht (mehr)`, 'warn')
+      else app.toast(t('Spule #{n} gibt es nicht (mehr)', { n: m[1] }), 'warn')
       e.preventDefault()
       return true
     }
@@ -155,7 +156,7 @@
     // Standard: in die Warteschlange legen
     try {
       const r = await callWithFiles<string[]>('files.import', { queue: true }, files)
-      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} in die Warteschlange gelegt`, 'ok')
+      app.toast(tn(r.length, '{n} Datei in die Warteschlange gelegt', '{n} Dateien in die Warteschlange gelegt'), 'ok')
       reportDuplicates(r)
     } catch (err) {
       app.error(err)
@@ -168,7 +169,7 @@
 {#if failed}
   <div class="boot empty">
     <Icon name="alert" size={30} />
-    <h3>Die Daten konnten nicht geladen werden</h3>
+    <h3>{t('Die Daten konnten nicht geladen werden')}</h3>
     <p>{failed}</p>
   </div>
 {:else if !app.ready}
@@ -183,22 +184,22 @@
         {#if !collapsed}
           <div class="grow">
             <strong>Materialmanager</strong>
-            <span class="faint small">lokal, ohne Konto</span>
+            <span class="faint small">{t('lokal, ohne Konto')}</span>
           </div>
         {/if}
       </div>
 
-      <button class="finder" class:icon={collapsed} onclick={() => (app.palette = true)} title="Suchen und Befehle (Strg+K)">
+      <button class="finder" class:icon={collapsed} onclick={() => (app.palette = true)} title={t('Suchen und Befehle (Strg+K)')}>
         <Icon name="search" size={16} />
-        {#if !collapsed}<span class="grow">Suchen</span><span class="kbd">Strg K</span>{/if}
+        {#if !collapsed}<span class="grow">{t('Suchen')}</span><span class="kbd">{t('Strg K')}</span>{/if}
       </button>
 
       <div class="links">
         {#each nav as n}
           {@const c = count(n.id)}
-          <button class="link" class:on={isOn(n)} onclick={() => app.go(target(n))} title={collapsed ? `${n.label} (Strg+${nav.indexOf(n) + 1})` : undefined}>
+          <button class="link" class:on={isOn(n)} onclick={() => app.go(target(n))} title={collapsed ? t('{label} (Strg+{n})', { label: t(n.label), n: nav.indexOf(n) + 1 }) : undefined}>
             <Icon name={n.icon} size={19} />
-            {#if !collapsed}<span class="grow">{n.label}</span>{/if}
+            {#if !collapsed}<span class="grow">{t(n.label)}</span>{/if}
             {#if c}<span class="count" class:attn={n.id === 'history'} class:pip={collapsed}>{c}</span>{/if}
           </button>
         {/each}
@@ -207,7 +208,7 @@
       <div class="printers">
         {#each app.printerList as p (p.id)}
           {@const busy = p.link === 'online' && (p.stage === 'RUNNING' || p.stage === 'PAUSE')}
-          {@const line = p.link !== 'online' ? (p.link === 'connecting' ? 'Verbinde …' : p.link === 'error' ? 'Keine Verbindung' : 'Nicht verbunden') : busy ? `${stageLabel(p.stage)}, ${p.percent} %` : stageLabel(p.stage)}
+          {@const line = p.link !== 'online' ? (p.link === 'connecting' ? t('Verbinde …') : p.link === 'error' ? t('Keine Verbindung') : t('Nicht verbunden')) : busy ? `${stageLabel(p.stage)}, ${p.percent} %` : stageLabel(p.stage)}
           {#if collapsed}
             <button class="mini-ring" title="{p.name}: {line}" onclick={() => { app.printerTab = p.id; app.go('printers') }}>
               <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
@@ -232,18 +233,18 @@
         {/each}
       </div>
 
-      <button class="link" class:on={app.page === 'settings'} onclick={() => app.go('settings')} title={collapsed ? 'Einstellungen (Strg+6)' : undefined}>
+      <button class="link" class:on={app.page === 'settings'} onclick={() => app.go('settings')} title={collapsed ? t('Einstellungen (Strg+6)') : undefined}>
         <Icon name="settings" size={19} />
-        {#if !collapsed}<span class="grow">Einstellungen</span>{/if}
-        {#if app.update && (app.update.state === 'available' || app.update.state === 'ready')}<span class="upd-dot" title="Update {app.update.latest}"></span>{/if}
+        {#if !collapsed}<span class="grow">{t('Einstellungen')}</span>{/if}
+        {#if app.update && (app.update.state === 'available' || app.update.state === 'ready')}<span class="upd-dot" title={t('Update {v}', { v: app.update.latest })}></span>{/if}
       </button>
-      <button class="link fold" onclick={toggleSidebar} title={collapsed ? 'Seitenleiste ausklappen (Strg+B)' : 'Seitenleiste einklappen (Strg+B)'}>
+      <button class="link fold" onclick={toggleSidebar} title={collapsed ? t('Seitenleiste ausklappen (Strg+B)') : t('Seitenleiste einklappen (Strg+B)')}>
         <Icon name="sidebar" size={19} />
-        {#if !collapsed}<span class="grow">Einklappen</span>{/if}
+        {#if !collapsed}<span class="grow">{t('Einklappen')}</span>{/if}
       </button>
-      <button class="link quit" onclick={() => call('app.quit')} title={collapsed ? 'Programm beenden' : 'Beendet das Programm ganz, nicht nur in den Infobereich'}>
+      <button class="link quit" onclick={() => call('app.quit')} title={collapsed ? t('Programm beenden') : t('Beendet das Programm ganz, nicht nur in den Infobereich')}>
         <Icon name="power" size={19} />
-        {#if !collapsed}<span class="grow">Beenden</span>{/if}
+        {#if !collapsed}<span class="grow">{t('Beenden')}</span>{/if}
       </button>
     </nav>
 
@@ -266,7 +267,7 @@
   {#if dropActive && app.page !== 'files' && app.page !== 'queue'}
     <div class="dropzone">
       <Icon name="inbox" size={34} />
-      <strong>Loslassen, um die Dateien in die Warteschlange zu legen</strong>
+      <strong>{t('Loslassen, um die Dateien in die Warteschlange zu legen')}</strong>
     </div>
   {/if}
 

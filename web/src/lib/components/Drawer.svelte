@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import Icon from './Icon.svelte'
+  import { t } from '../i18n.svelte'
 
   interface Props {
     onclose: () => void
@@ -21,7 +22,7 @@
 <aside class="drawer" style:width="{width}px">
   <div class="top">
     <div class="grow">{#if header}{@render header()}{/if}</div>
-    <button class="btn ghost icon sm" onclick={onclose} aria-label="Schließen"><Icon name="close" size={16} /></button>
+    <button class="btn ghost icon sm" onclick={onclose} aria-label={t('Schließen')}><Icon name="close" size={16} /></button>
   </div>
   <div class="content">
     {@render children()}

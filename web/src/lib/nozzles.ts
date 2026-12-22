@@ -1,5 +1,6 @@
 // Düsen und Hotends: Vorlagen, Vorschläge und Berechnungen
 import type { Nozzle, PrintJob } from './types'
+import { t, locale } from './i18n.svelte'
 
 export const NOZZLE_MATERIALS = ['Gehärteter Stahl', 'Edelstahl', 'Wolframkarbid', 'Messing', 'Kupfer vernickelt']
 export const NOZZLE_FLOWS = ['Standard', 'Hochfluss']
@@ -8,6 +9,11 @@ export const NOZZLE_FITS = ['H3C', 'H2C', 'H2D', 'H2S', 'X1 / P1', 'P2S', 'A1 / 
 export const NOZZLE_POSITIONS = ['links', 'rechts', 'Halter 1', 'Halter 2', 'Halter 3', 'Halter 4', 'Halter 5', 'Halter 6']
 
 export const STATE_LABEL: Record<Nozzle['state'], string> = { new: 'neu', used: 'gebraucht', installed: 'eingebaut', retired: 'ausgemustert' }
+
+/** Zustand in der Sprache der Oberfläche. */
+export function stateLabel(s: Nozzle['state']): string {
+  return t(STATE_LABEL[s])
+}
 
 /** Vorlagen nach dem Angebot von Bambu Lab für die Induktions-Hotends (H2C, gleiche Bauart bei H3C angenommen). */
 export const NOZZLE_PRESETS: { label: string; v: Partial<Nozzle> }[] = [
@@ -21,17 +27,17 @@ export const NOZZLE_PRESETS: { label: string; v: Partial<Nozzle> }[] = [
 ]
 
 export function mm(d: number): string {
-  return `${d.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 })} mm`
+  return `${d.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 2 })} mm`
 }
 
 export function nozzleTitle(n: Pick<Nozzle, 'diameter' | 'material'>): string {
-  return `${mm(n.diameter)} ${n.material}`
+  return `${mm(n.diameter)} ${t(n.material)}`
 }
 
 /** Kurzform für Hinweise: „0,4 mm gehärtet, Hochfluss“. */
 export function nozzleType(n: Pick<Nozzle, 'diameter' | 'material' | 'flow'>): string {
-  const m = n.material === 'Gehärteter Stahl' ? 'gehärtet' : n.material
-  return `${mm(n.diameter)} ${m}${n.flow && n.flow !== 'Standard' ? ', ' + n.flow : ''}`
+  const m = n.material === 'Gehärteter Stahl' ? t('gehärtet') : t(n.material)
+  return `${mm(n.diameter)} ${m}${n.flow && n.flow !== 'Standard' ? ', ' + t(n.flow) : ''}`
 }
 
 /** Edelstahl und Messing nutzen sich mit Kohle- oder Glasfaser schnell ab. */
@@ -53,5 +59,5 @@ export const sameType = (a: Nozzle, b: Nozzle) =>
   Math.abs(a.diameter - b.diameter) < 0.001 && a.material.toLowerCase() === b.material.toLowerCase() && (a.flow || 'Standard') === (b.flow || 'Standard')
 
 export function hoursText(h: number): string {
-  return h < 10 ? `${h.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h` : `${Math.round(h).toLocaleString('de-DE')} h`
+  return h < 10 ? `${h.toLocaleString(locale(), { maximumFractionDigits: 1 })} h` : `${Math.round(h).toLocaleString(locale())} h`
 }

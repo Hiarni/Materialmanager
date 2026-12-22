@@ -16,6 +16,7 @@
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import PageTabs from '../lib/components/PageTabs.svelte'
   import FolderBar from '../lib/components/FolderBar.svelte'
+  import { t, tn, locale } from '../lib/i18n.svelte'
 
   let items = $state<FileEntry[]>([])
   let loaded = $state(false)
@@ -60,22 +61,22 @@
   })
   // Nur nennen, was bekannt ist: ungeslicte Dateien haben weder Zeit noch Gewicht
   const summary = $derived.by(() => {
-    const parts = [`${items.length} ${items.length === 1 ? 'Datei' : 'Dateien'}`]
-    if (totals.sec > 0) parts.push(`zusammen ${duration(totals.sec)}`)
+    const parts = [tn(items.length, '{n} Datei', '{n} Dateien')]
+    if (totals.sec > 0) parts.push(t('zusammen {d}', { d: duration(totals.sec) }))
     if (totals.g > 0) parts.push(grams(totals.g))
     const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced).length
-    if (raw) parts.push(`${raw} nicht geslict`)
-    if (cfg.showFileCost && totalCost > 0) parts.push(`etwa ${money(totalCost, cfg.currency)}`)
-    if (lastEnd) parts.push(`alles fertig ${dayHm(lastEnd)}`)
+    if (raw) parts.push(t('{n} nicht geslict', { n: raw }))
+    if (cfg.showFileCost && totalCost > 0) parts.push(t('etwa {x}', { x: money(totalCost, cfg.currency) }))
+    if (lastEnd) parts.push(t('alles fertig {at}', { at: dayHm(lastEnd) }))
     return parts.join(', ')
   })
 
   async function pickFiles() {
-    const paths = await app.run<string[] | null>('dialog.file', { title: 'Dateien in die Warteschlange legen', filter: 'Druckdateien|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|Alle Dateien|*.*', multi: true })
+    const paths = await app.run<string[] | null>('dialog.file', { title: t('Dateien in die Warteschlange legen'), filter: t('Druckdateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|' + t('Alle Dateien') + '|*.*', multi: true })
     if (!paths?.length) return
     const r = await app.run<string[]>('files.import', { queue: true, paths })
     if (r) {
-      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} eingereiht`, 'ok')
+      app.toast(tn(r.length, '{n} Datei eingereiht', '{n} Dateien eingereiht'), 'ok')
       load()
       reportDuplicates(r)
     }
@@ -94,16 +95,16 @@
   // Geplante Drucke
   const scheduled = $derived((app.data.scheduled ?? []).slice().sort((a, b) => a.at.localeCompare(b.at)))
   const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && x.state === 'waiting')
-  const when = (iso: string) => new Date(iso).toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
   const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
-  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? 'Drucker'
+  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Drucker||einer')
   const missing = $derived(stock.filter((s) => !s.enough))
 
   // ---- Kosten, Zeitplan und „Reicht die Spule?“
   let clock = $state(Date.now())
   $effect(() => {
-    const t = setInterval(() => (clock = Date.now()), 60000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => (clock = Date.now()), 60000)
+    return () => clearInterval(timer)
   })
   const cfg = $derived(app.data.settings)
   const avg = $derived(averagePrices(app.data.spools))
@@ -115,10 +116,10 @@
   const timeline = $derived(planQueue(items.filter((e) => !planFor(e.path)).map((e) => ({ path: e.path, name: displayName(e), sec: plateOf(e)?.printSec ?? e.info?.printSec ?? null })), mainPrinter, cfg, new Date(clock)))
   const planOf = $derived(new Map(timeline.map((p) => [p.path, p])))
   const lastEnd = $derived(timeline.filter((p) => p.sec > 0).at(-1)?.end ?? null)
-  const hm = (d: Date) => d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })
+  const hm = (d: Date) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
   const dayHm = (d: Date) => {
     const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(clock).setHours(0, 0, 0, 0)) / 86400000)
-    return days === 0 ? hm(d) : days === 1 ? `morgen ${hm(d)}` : `${d.toLocaleDateString('de-AT', { weekday: 'short' })} ${hm(d)}`
+    return days === 0 ? hm(d) : days === 1 ? t('morgen {t}', { t: hm(d) }) : `${d.toLocaleDateString(locale(), { weekday: 'short' })} ${hm(d)}`
   }
   const slotChecks = (e: FileEntry) => checkSlots(needsOf(e), mainPrinter, app.spoolsById)
 
@@ -205,7 +206,7 @@
     if (!files.length) return
     try {
       const r = await callWithFiles<string[]>('files.import', { queue: true }, files)
-      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} eingereiht`, 'ok')
+      app.toast(tn(r.length, '{n} Datei eingereiht', '{n} Dateien eingereiht'), 'ok')
       load()
       reportDuplicates(r)
     } catch (err) {
@@ -216,7 +217,7 @@
   function context(ev: MouseEvent, e: FileEntry) {
     ev.preventDefault()
     const extra: MenuItem[] = [
-      { label: 'Aus der Warteschlange nehmen', icon: 'left', run: async () => { await app.run('queue.remove', { path: e.path }, 'Zurück in der Bibliothek'); load() } },
+      { label: t('Aus der Warteschlange nehmen'), icon: 'left', run: async () => { await app.run('queue.remove', { path: e.path }, t('Zurück in der Bibliothek')); load() } },
       { sep: true },
     ]
     menu = { x: ev.clientX, y: ev.clientY, items: [...extra, ...fileMenu(e, [e.path], { onOpen: () => (app.fileDrawer = e.path), onChanged: load })] }
@@ -227,11 +228,11 @@
   <header class="page-head">
     <PageTabs group="prints" />
     <span class="grow"></span>
-    <button class="btn" onclick={pickFiles}><Icon name="plus" size={16} /> Dateien hinzufügen</button>
+    <button class="btn" onclick={pickFiles}><Icon name="plus" size={16} /> {t('Dateien hinzufügen')}</button>
   </header>
   <div class="page-tools">
     <FolderBar
-      label="Ordner der Warteschlange"
+      label={t('Ordner der Warteschlange')}
       path={app.data.settings.queueFolder}
       onchange={async (p) => { await app.saveSettings({ queueFolder: p }); await app.loadRoots(); load() }}
     />
@@ -245,24 +246,24 @@
     {#if loaded && items.length === 0}
       <div class="empty big">
         <Icon name="queue" size={34} />
-        <h3>Die Warteschlange ist leer</h3>
-        <p>Ziehe 3MF-Dateien hierher, wähle sie aus oder hole sie aus den Downloads. Was gedruckt ist, wandert mit einem Klick ins Archiv und der Verbrauch wird von den Spulen abgezogen.</p>
+        <h3>{t('Die Warteschlange ist leer')}</h3>
+        <p>{t('Ziehe 3MF-Dateien hierher, wähle sie aus oder hole sie aus den Downloads. Was gedruckt ist, wandert mit einem Klick ins Archiv und der Verbrauch wird von den Spulen abgezogen.')}</p>
         <div class="row">
-          <button class="btn primary" onclick={pickFiles}><Icon name="plus" size={16} /> Dateien auswählen</button>
-          <button class="btn" onclick={() => app.go('downloads')}><Icon name="download" size={16} /> Aus den Downloads</button>
-          <button class="btn" onclick={() => app.go('files')}><Icon name="folder" size={16} /> Aus dem Archiv</button>
+          <button class="btn primary" onclick={pickFiles}><Icon name="plus" size={16} /> {t('Dateien auswählen')}</button>
+          <button class="btn" onclick={() => app.go('downloads')}><Icon name="download" size={16} /> {t('Aus den Downloads')}</button>
+          <button class="btn" onclick={() => app.go('files')}><Icon name="folder" size={16} /> {t('Aus dem Archiv')}</button>
         </div>
       </div>
     {:else}
       {#if scheduled.length}
         <div class="plan">
-          <div class="plan-head"><Icon name="clock" size={16} /><strong>Geplant</strong><span class="muted small">Startet zur Zeit, sobald der Drucker frei ist. Die App muss dafür laufen.</span></div>
+          <div class="plan-head"><Icon name="clock" size={16} /><strong>{t('Geplant')}</strong><span class="muted small">{t('Startet zur Zeit, sobald der Drucker frei ist. Die App muss dafür laufen.')}</span></div>
           {#each scheduled as sp (sp.id)}
             <div class="plan-row" class:failed={sp.state === 'failed'}>
               <span class="when num">{when(sp.at)}</span>
-              <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">auf {printerName(sp.printerId)}</span></span>
-              {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> nicht gestartet</span>{/if}
-              <button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? 'Entfernt' : 'Plan abgebrochen')}>{sp.state === 'failed' ? 'Entfernen' : 'Nicht starten'}</button>
+              <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
+              {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
+              <button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>
             </div>
             {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
           {/each}
@@ -273,10 +274,10 @@
         <div class="alert">
           <Icon name="alert" size={18} />
           <div>
-            <strong>Für die ganze Warteschlange fehlt Material</strong>
+            <strong>{t('Für die ganze Warteschlange fehlt Material')}</strong>
             <div class="miss">
               {#each missing as m}
-                <span class="badge"><span class="swatch" style:background={m.need.color}></span>{m.need.type} {grams(m.need.grams)}{m.spool && m.close ? `, da: ${grams(m.spool.remaining)}` : ''}</span>
+                <span class="badge"><span class="swatch" style:background={m.need.color}></span>{m.need.type} {grams(m.need.grams)}{m.spool && m.close ? t(', da: {g}', { g: grams(m.spool.remaining) }) : ''}</span>
               {/each}
             </div>
           </div>
@@ -284,15 +285,15 @@
       {/if}
 
       {#if bar.blocks.length}
-        <div class="tl" aria-label="Zeitplan der Warteschlange">
+        <div class="tl" aria-label={t('Zeitplan der Warteschlange')}>
           <div class="tl-track">
-            {#each bar.quiet as q}<span class="tl-quiet" style:left="{q.l}%" style:width="{q.w}%" title="Ruhezeit {cfg.quietFrom}–{cfg.quietTo}"></span>{/each}
-            {#if bar.running}<span class="tl-run" style:width="{bar.running}%" title="{mainPrinter?.file}: läuft noch {duration((mainPrinter?.remainingMin ?? 0) * 60)}"><span class="ellipsis">{mainPrinter?.file}</span></span>{/if}
+            {#each bar.quiet as q}<span class="tl-quiet" style:left="{q.l}%" style:width="{q.w}%" title={t('Ruhezeit {from}–{to}', { from: cfg.quietFrom, to: cfg.quietTo })}></span>{/each}
+            {#if bar.running}<span class="tl-run" style:width="{bar.running}%" title={`${mainPrinter?.file}: ` + t('läuft noch {d}', { d: duration((mainPrinter?.remainingMin ?? 0) * 60) })}><span class="ellipsis">{mainPrinter?.file}</span></span>{/if}
             {#each bar.blocks as b (b.p.path)}
-              <button class="tl-b" class:quiet={b.p.quiet} style:left="{b.l}%" style:width="{b.w}%" title="{b.i + 1}. {b.p.name}: {dayHm(b.p.start)} bis {dayHm(b.p.end)}" onclick={() => (app.fileDrawer = b.p.path)}><span>{b.i + 1}</span></button>
+              <button class="tl-b" class:quiet={b.p.quiet} style:left="{b.l}%" style:width="{b.w}%" title={`${b.i + 1}. ${b.p.name}: ` + t('{start} bis {end}', { start: dayHm(b.p.start), end: dayHm(b.p.end) })} onclick={() => (app.fileDrawer = b.p.path)}><span>{b.i + 1}</span></button>
             {/each}
           </div>
-          <div class="tl-ticks">{#each bar.ticks as t}<span style:left="{t.l}%">{t.label}</span>{/each}</div>
+          <div class="tl-ticks">{#each bar.ticks as tk}<span style:left="{tk.l}%">{tk.label}</span>{/each}</div>
         </div>
       {/if}
 
@@ -316,25 +317,25 @@
             ondrop={(ev) => dropRow(ev, i)}
             oncontextmenu={(ev) => context(ev, e)}
           >
-            <span class="grip" title="Ziehen zum Sortieren"><Icon name="grip" size={16} /></span>
+            <span class="grip" title={t('Ziehen zum Sortieren')}><Icon name="grip" size={16} /></span>
             <span class="pos display-num">{i + 1}</span>
-            <button class="thumb" onclick={() => (app.fileDrawer = e.path)} aria-label="Details"><FileThumb entry={e} /></button>
+            <button class="thumb" onclick={() => (app.fileDrawer = e.path)} aria-label={t('Details')}><FileThumb entry={e} /></button>
             <div class="txt">
               <button class="nm" onclick={() => (app.fileDrawer = e.path)}>{displayName(e)}</button>
               <div class="meta muted small num">
                 {#if e.info?.printSec}<span><Icon name="clock" size={13} /> {shortDuration(e.info.printSec)}</span>{/if}
                 {#if e.info?.grams}<span><Icon name="weight" size={13} /> {grams(e.info.grams, 1)}</span>{/if}
-                {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {e.info.plates.length} Platten</span>{/if}
-                {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">nicht geslict</span>{/if}
+                {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
+                {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => x.replace('.', ',')).join(' / ')} mm</span>{/if}
-                {#if plan}<span class="planned"><Icon name="clock" size={13} /> geplant {when(plan.at)}</span>
-                {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? `Läuft in die Ruhezeit (${cfg.quietFrom}–${cfg.quietTo})` : `Start etwa ${dayHm(tp.start)}`}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> fertig {dayHm(tp.end)}</span>{/if}
-                {#if cost && cost.total > 0}<span title="Material {money(cost.material, cfg.currency)}{cost.energy ? `, Strom ${money(cost.energy, cfg.currency)}` : ''}{cost.estimated ? ' (teils mit Durchschnittspreis)' : ''}{cost.unknown ? ', ohne Preis für ein Filament' : ''}"><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, cfg.currency)}</span>{/if}
+                {#if plan}<span class="planned"><Icon name="clock" size={13} /> {t('geplant {at}', { at: when(plan.at) })}</span>
+                {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? t('Läuft in die Ruhezeit ({from}–{to})', { from: cfg.quietFrom, to: cfg.quietTo }) : t('Start etwa {at}', { at: dayHm(tp.start) })}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> {t('fertig {at}', { at: dayHm(tp.end) })}</span>{/if}
+                {#if cost && cost.total > 0}<span title={t('Material {x}', { x: money(cost.material, cfg.currency) }) + (cost.energy ? t(', Strom {x}', { x: money(cost.energy, cfg.currency) }) : '') + (cost.estimated ? ` (${t('teils mit Durchschnittspreis')})` : '') + (cost.unknown ? t(', ohne Preis für ein Filament') : '')}><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, cfg.currency)}</span>{/if}
               </div>
               {#each slots as sc}
-                <div class="nz" title={sc.backup ? 'Wenn die Spule leer ist, wechselt das AMS auf das Fach mit gleichem Material und gleicher Farbe (AMS-Nachfüllung in Bambu Studio einschalten).' : ''}>
-                  <Icon name="alert" size={13} /> {slotName(sc.tray!.slot)}: noch {grams(sc.remaining)}, braucht {grams(sc.need.grams)}
-                  {#if sc.backup}<span class="okc">· weiter mit {slotName(sc.backup.slot)}{sc.backupSpool ? ` (#${sc.backupSpool.number}, ${grams(sc.backupSpool.remaining)})` : ''}</span>{/if}
+                <div class="nz" title={sc.backup ? t('Wenn die Spule leer ist, wechselt das AMS auf das Fach mit gleichem Material und gleicher Farbe (AMS-Nachfüllung in Bambu Studio einschalten).') : ''}>
+                  <Icon name="alert" size={13} /> {t('{slot}: noch {left}, braucht {need}', { slot: slotName(sc.tray!.slot), left: grams(sc.remaining), need: grams(sc.need.grams) })}
+                  {#if sc.backup}<span class="okc">· {t('weiter mit {slot}', { slot: slotName(sc.backup.slot) })}{sc.backupSpool ? ` (#${sc.backupSpool.number}, ${grams(sc.backupSpool.remaining)})` : ''}</span>{/if}
                 </div>
               {/each}
               {#if nz.length}
@@ -342,7 +343,7 @@
               {/if}
               <div class="fil">
                 {#each st as m}
-                  <span class="fchip" class:ok={m.enough} class:no={!m.enough} title={m.spool ? `#${m.spool.number} ${m.spool.colorName}: ${grams(m.spool.remaining)}` : 'nicht im Bestand'}>
+                  <span class="fchip" class:ok={m.enough} class:no={!m.enough} title={m.spool ? `#${m.spool.number} ${t(m.spool.colorName)}: ${grams(m.spool.remaining)}` : t('nicht im Bestand')}>
                     <span class="swatch" style:background={m.need.color}></span>{m.need.type} {grams(m.need.grams)}
                     {#if !m.enough}<Icon name="alert" size={12} />{/if}
                   </span>
@@ -350,24 +351,24 @@
               </div>
             </div>
             <div class="acts">
-              <button class="btn icon sm ghost" title="Nach oben" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" size={15} /></button>
-              <button class="btn icon sm ghost" title="Nach unten" disabled={i === items.length - 1} onclick={() => move(i, 1)}><Icon name="down" size={15} /></button>
-              <button class="btn sm" onclick={() => app.run('files.slicer', { path: e.path })}><Icon name="external" size={15} /> Studio</button>
+              <button class="btn icon sm ghost" title={t('Nach oben')} disabled={i === 0} onclick={() => move(i, -1)}><Icon name="up" size={15} /></button>
+              <button class="btn icon sm ghost" title={t('Nach unten')} disabled={i === items.length - 1} onclick={() => move(i, 1)}><Icon name="down" size={15} /></button>
+              <button class="btn sm" onclick={() => app.run('files.slicer', { path: e.path })}><Icon name="external" size={15} /> {t('Studio')}</button>
               {#if canPrint(e)}
-                <button class="btn sm primary" onclick={() => startPrint(e.path)}><Icon name="print" size={15} /> Drucken</button>
+                <button class="btn sm primary" onclick={() => startPrint(e.path)}><Icon name="print" size={15} /> {t('Drucken')}</button>
               {/if}
-              <button class="btn sm" title="Gedruckt: Verbrauch buchen und archivieren" onclick={() => (app.bookDialog = { path: e.path })}><Icon name="check" size={15} /> Gedruckt</button>
+              <button class="btn sm" title={t('Gedruckt: Verbrauch buchen und archivieren')} onclick={() => (app.bookDialog = { path: e.path })}><Icon name="check" size={15} /> {t('Gedruckt')}</button>
             </div>
           </li>
         {/each}
       </ol>
       <button class="dropbox" onclick={pickFiles}>
         <Icon name="upload" size={20} />
-        <span><strong>Dateien hier ablegen</strong> oder klicken zum Auswählen</span>
-        <span class="faint small">3MF, STL, OBJ, STEP und G-Code; sie kommen {app.data.settings.queueInsert === 'top' ? 'an den Anfang' : 'ans Ende'} der Warteschlange</span>
+        <span><strong>{t('Dateien hier ablegen')}</strong> {t('oder klicken zum Auswählen')}</span>
+        <span class="faint small">{app.data.settings.queueInsert === 'top' ? t('3MF, STL, OBJ, STEP und G-Code; sie kommen an den Anfang der Warteschlange') : t('3MF, STL, OBJ, STEP und G-Code; sie kommen ans Ende der Warteschlange')}</span>
       </button>
     {/if}
-    {#if dropping}<div class="dz"><Icon name="inbox" size={28} /> Loslassen zum Einreihen</div>{/if}
+    {#if dropping}<div class="dz"><Icon name="inbox" size={28} /> {t('Loslassen zum Einreihen')}</div>{/if}
   </div>
 
   {#if app.fileDrawer}<FileDrawer path={app.fileDrawer} onchanged={load} />{/if}

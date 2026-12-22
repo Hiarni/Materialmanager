@@ -4,6 +4,7 @@
   import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
   import { loadGeometry, buildScene, frameCamera, size } from '../render3d'
   import { num } from '../util'
+  import { t } from '../i18n.svelte'
 
   let { path, color = '#C9D1DC' }: { path: string; color?: string } = $props()
 
@@ -91,11 +92,11 @@
 </script>
 
 <div class="viewer" bind:this={host}>
-  {#if phase === 'loading'}<div class="msg muted small">Modell wird geladen …</div>{/if}
+  {#if phase === 'loading'}<div class="msg muted small">{t('Modell wird geladen …')}</div>{/if}
   {#if phase === 'error'}<div class="msg muted small">{message}</div>{/if}
   {#if phase === 'ready' && dims}
     <div class="dims num small">{num(dims.x, 1)} × {num(dims.y, 1)} × {num(dims.z, 1)} mm</div>
-    <button class="wire small" class:on={wire} onclick={() => (wire = !wire)}>Gitternetz</button>
+    <button class="wire small" class:on={wire} onclick={() => (wire = !wire)}>{t('Gitternetz')}</button>
   {/if}
 </div>
 

@@ -1,6 +1,7 @@
 // Eigene Grundliste gängiger Filamente mit Shop-Verweisen.
 // Farbwerte sind Näherungen für die Anzeige, Leergewichte typische Werte (beim ersten Wiegen prüfen).
 import type { Spool } from './types'
+import { t } from './i18n.svelte'
 
 export interface CatalogEntry {
   key: string
@@ -151,13 +152,13 @@ export function shopUrlFor(s: Pick<Spool, 'brand' | 'material' | 'variant' | 'co
   if (url) {
     let host = ''
     try { host = new URL(url).hostname.replace(/^www\./, '') } catch {}
-    return { url, label: host || 'Shop' }
+    return { url, label: host || t('Shop') }
   }
   const b = BRANDS[s.brand] ?? Object.values(BRANDS).find((x) => x.name.toLowerCase() === s.brand.trim().toLowerCase())
   const q = [s.material, s.variant, s.colorName].filter(Boolean).join(' ')
-  if (b?.search && q) return { url: fill(b.search, q), label: `${b.name}-Shop` }
-  if (b) return { url: b.home, label: `${b.name}-Shop` }
-  return { url: compareUrl([s.brand, q].filter(Boolean).join(' ') + ' Filament'), label: 'Preisvergleich' }
+  if (b?.search && q) return { url: fill(b.search, q), label: t('{brand}-Shop', { brand: b.name }) }
+  if (b) return { url: b.home, label: t('{brand}-Shop', { brand: b.name }) }
+  return { url: compareUrl([s.brand, q].filter(Boolean).join(' ') + ' Filament'), label: t('Preisvergleich') }
 }
 
 /** Gängige Varianten (Sorten-Zusatz hinter dem Material). */

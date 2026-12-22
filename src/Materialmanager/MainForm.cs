@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using Materialmanager.Bridge;
 using Materialmanager.Files;
+using Materialmanager.Util;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -178,6 +179,7 @@ public sealed class MainForm : Form
         {
             var on = _host.Store.Read(d => d.Settings.TrayIcon);
             _tray.Visible = on;
+            _tray.Relabel();
             if (!on && !Visible) ShowFromTray();   // ohne Symbol darf das Fenster nicht unsichtbar bleiben
             return 0;
         });
@@ -227,7 +229,7 @@ public sealed class MainForm : Form
             if (!_trayHintShown)
             {
                 _trayHintShown = true;
-                _tray.Notify("Materialmanager läuft weiter", "Das Programm ist jetzt im Infobereich. Beenden über Rechtsklick auf das Symbol.", "info", null);
+                _tray.Notify(Tr.T("Materialmanager läuft weiter", "Materialmanager keeps running"), Tr.T("Das Programm ist jetzt im Infobereich. Beenden über Rechtsklick auf das Symbol.", "The program is now in the notification area. Quit via right-click on the icon."), "info", null);
             }
             return;
         }
@@ -343,7 +345,7 @@ public sealed class MainForm : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            MessageBox.Show(this, "Für die Oberfläche wird die Microsoft Edge WebView2 Runtime gebraucht. Unter Windows 11 ist sie normalerweise vorhanden; bitte über Windows Update nachinstallieren.",
+            MessageBox.Show(this, Tr.T("Für die Oberfläche wird die Microsoft Edge WebView2 Runtime gebraucht. Unter Windows 11 ist sie normalerweise vorhanden; bitte über Windows Update nachinstallieren.", "The interface needs the Microsoft Edge WebView2 Runtime. It is normally present on Windows 11; please install it via Windows Update."),
                 Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;

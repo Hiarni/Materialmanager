@@ -91,3 +91,64 @@ public sealed class NozzleKeyTests
     [Fact]
     public void CooledIsAPushEvent() => Assert.Contains("cooled", Push.Events);
 }
+
+[Collection("Sprache")]
+public sealed class LanguageTests
+{
+    [Fact]
+    public void BambuResponseIsReadInTheRequestedLanguage()
+    {
+        var json = """
+            {"result":0,"ver":9,"data":{
+              "device_hms":{"de":[{"ecode":"0300100000010001","intro":"Düse zu heiß"}],"en":[{"ecode":"0300100000010001","intro":"Nozzle too hot"}]},
+              "device_error":{"en":[{"ecode":"0300800A","intro":"Filament broke"}]}}}
+            """;
+        var en = HmsText.Parse(json, "en");
+        Assert.Equal("Nozzle too hot", en.Hms["0300100000010001"]);
+        Assert.Equal("Filament broke", en.Err["0300800A"]);
+        Assert.Equal("Düse zu heiß", HmsText.Parse(json, "de").Hms["0300100000010001"]);
+    }
+
+    [Fact]
+    public void BuiltInListsExistForBothLanguages()
+    {
+        var asm = typeof(HmsText).Assembly;
+        Assert.NotNull(asm.GetManifestResourceStream("hms-de.json.gz"));
+        Assert.NotNull(asm.GetManifestResourceStream("hms-en.json.gz"));
+    }
+
+    [Fact]
+    public void TextFollowsTheLanguage()
+    {
+        try
+        {
+            Tr.Set("en");
+            Assert.Equal("Print finished", Tr.T("Druck fertig", "Print finished"));
+            Tr.Set("de");
+            Assert.Equal("Druck fertig", Tr.T("Druck fertig", "Print finished"));
+            Tr.Set(null);
+            Assert.False(Tr.En);
+        }
+        finally { Tr.Set("de"); }
+    }
+}
+
+[Collection("Sprache")]
+public sealed class MessageTranslationTests
+{
+    [Fact]
+    public void ErrorMessagesAreTranslatedOnlyInEnglish()
+    {
+        try
+        {
+            Tr.Set("de");
+            Assert.Equal("Drucker nicht gefunden.", Tr.Message("Drucker nicht gefunden."));
+            Tr.Set("en");
+            Assert.Equal("Printer not found.", Tr.Message("Drucker nicht gefunden."));
+            Assert.Equal("The brand “Sunlu” already exists.", Tr.Message("Die Marke „Sunlu“ gibt es schon."));
+            Assert.StartsWith("This brand still has 2", Tr.Message("Zu dieser Marke gehören noch 2 Spulen. Erst diese löschen oder einer anderen Marke zuordnen."));
+            Assert.Equal("Something from Windows", Tr.Message("Something from Windows"));
+        }
+        finally { Tr.Set("de"); }
+    }
+}

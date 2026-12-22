@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte'
   import { date, num } from '../util'
   import type { MaintView } from '../types'
+  import { t } from '../i18n.svelte'
 
   let { printerId }: { printerId: string } = $props()
 
@@ -13,16 +14,16 @@
 
   function interval(m: MaintView) {
     const p: string[] = []
-    if (m.everyHours) p.push(`alle ${num(m.everyHours)} Druckstunden`)
-    if (m.everyDays) p.push(`alle ${m.everyDays} Tage`)
-    return p.join(' oder ')
+    if (m.everyHours) p.push(t('alle {n} Druckstunden', { n: num(m.everyHours) }))
+    if (m.everyDays) p.push(t('alle {n} Tage', { n: m.everyDays }))
+    return p.join(' ' + t('oder') + ' ')
   }
 
   function left(m: MaintView) {
-    if (m.due) return 'fällig'
+    if (m.due) return t('fällig')
     const p: string[] = []
-    if (m.everyHours) p.push(`noch ${num(Math.max(0, m.everyHours - m.hoursSince))} h`)
-    if (m.everyDays) p.push(`noch ${Math.max(0, m.everyDays - m.daysSince)} Tage`)
+    if (m.everyHours) p.push(t('noch {n} h', { n: num(Math.max(0, m.everyHours - m.hoursSince)) }))
+    if (m.everyDays) p.push(t('noch {n} Tage', { n: Math.max(0, m.everyDays - m.daysSince) }))
     return p.join(', ')
   }
 
@@ -33,47 +34,47 @@
   }
 
   async function remove(m: MaintView) {
-    const ok = await app.confirm('Aufgabe entfernen?', `„${m.name}“ wird nicht mehr erinnert.`, 'Entfernen', true)
+    const ok = await app.confirm(t('Aufgabe entfernen?'), t('„{name}“ wird nicht mehr erinnert.', { name: t(m.name) }), t('Entfernen'), true)
     if (ok) await app.run('maint.delete', { id: m.id })
   }
 </script>
 
 <div class="panel maint">
   <div class="uhead">
-    <strong>Wartung</strong>
+    <strong>{t('Wartung')}</strong>
     <span class="grow"></span>
     {#if tasks.length === 0}
-      <button class="btn sm ghost" onclick={() => app.run('maint.suggest', { printerId }, 'Vorschläge übernommen')}>Vorschläge übernehmen</button>
+      <button class="btn sm ghost" onclick={() => app.run('maint.suggest', { printerId }, t('Vorschläge übernommen'))}>{t('Vorschläge übernehmen')}</button>
     {/if}
-    <button class="btn sm" onclick={() => (edit = { id: null, name: '', hours: 100, days: null })}><Icon name="plus" size={15} /> Aufgabe</button>
+    <button class="btn sm" onclick={() => (edit = { id: null, name: '', hours: 100, days: null })}><Icon name="plus" size={15} /> {t('Aufgabe')}</button>
   </div>
 
   {#if edit}
     <form class="edit" onsubmit={(e) => { e.preventDefault(); save() }}>
-      <input class="input grow" bind:value={edit.name} placeholder="z. B. Düse reinigen" required />
+      <input class="input grow" bind:value={edit.name} placeholder={t('z. B. Düse reinigen')} required />
       <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={edit.hours} placeholder="–" /><span class="unit">h</span></div>
-      <span class="faint small">oder</span>
-      <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={edit.days} placeholder="–" /><span class="unit">Tage</span></div>
-      <button class="btn sm primary" type="submit">Speichern</button>
-      <button class="btn sm ghost" type="button" onclick={() => (edit = null)}>Abbrechen</button>
+      <span class="faint small">{t('oder')}</span>
+      <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={edit.days} placeholder="–" /><span class="unit">{t('Tage')}</span></div>
+      <button class="btn sm primary" type="submit">{t('Speichern')}</button>
+      <button class="btn sm ghost" type="button" onclick={() => (edit = null)}>{t('Abbrechen')}</button>
     </form>
   {/if}
 
   {#if tasks.length === 0 && !edit}
-    <p class="faint small pad">Erinnert an Pflege nach Druckstunden oder Tagen. Die Stunden kommen aus dem Druckverlauf. Die Vorschläge sind allgemeine Richtwerte, das Handbuch des Druckers hat Vorrang.</p>
+    <p class="faint small pad">{t('Erinnert an Pflege nach Druckstunden oder Tagen. Die Stunden kommen aus dem Druckverlauf. Die Vorschläge sind allgemeine Richtwerte, das Handbuch des Druckers hat Vorrang.')}</p>
   {:else}
     <ul>
       {#each tasks as m (m.id)}
         <li class:due={m.due}>
           <div class="grow info">
-            <strong class="ellipsis">{m.name}</strong>
-            <span class="muted small">{interval(m)}, zuletzt {date(m.doneAt)}</span>
+            <strong class="ellipsis">{t(m.name)}</strong>
+            <span class="muted small">{t('{interval}, zuletzt {date}', { interval: interval(m), date: date(m.doneAt) })}</span>
             <div class="bar"><i style:width="{Math.min(100, m.ratio * 100)}%"></i></div>
           </div>
           <span class="state small" class:warnc={m.due}>{left(m)}</span>
-          <button class="btn sm" class:primary={m.due} onclick={() => app.run('maint.done', { id: m.id }, `„${m.name}“ erledigt`)}><Icon name="check" size={14} /> Erledigt</button>
-          <button class="btn icon sm ghost" title="Bearbeiten" onclick={() => (edit = { id: m.id, name: m.name, hours: m.everyHours, days: m.everyDays })}><Icon name="edit" size={14} /></button>
-          <button class="btn icon sm ghost" title="Entfernen" onclick={() => remove(m)}><Icon name="trash" size={14} /></button>
+          <button class="btn sm" class:primary={m.due} onclick={() => app.run('maint.done', { id: m.id }, t('„{name}“ erledigt', { name: t(m.name) }))}><Icon name="check" size={14} /> {t('Erledigt')}</button>
+          <button class="btn icon sm ghost" title={t('Bearbeiten')} onclick={() => (edit = { id: m.id, name: m.name, hours: m.everyHours, days: m.everyDays })}><Icon name="edit" size={14} /></button>
+          <button class="btn icon sm ghost" title={t('Entfernen')} onclick={() => remove(m)}><Icon name="trash" size={14} /></button>
         </li>
       {/each}
     </ul>

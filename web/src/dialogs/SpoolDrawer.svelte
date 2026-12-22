@@ -6,6 +6,7 @@
   import { call } from '../lib/api'
   import { shopUrlFor } from '../lib/filaments'
   import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState } from '../lib/util'
+  import { t, tn } from '../lib/i18n.svelte'
 
   let { id }: { id: string } = $props()
 
@@ -19,7 +20,7 @@
   const value = $derived(s && s.price != null ? (s.price * s.remaining) / s.netWeight : null)
   const daysLeft = $derived(used30 > 0 && s ? Math.round(s.remaining / (used30 / 30)) : null)
 
-  const kindLabel: Record<string, string> = { print: 'Druck', manual: 'Von Hand', weigh: 'Gewogen', rfid: 'AMS (RFID)' }
+  const kindLabel: Record<string, string> = { print: t('Druck'), manual: t('Von Hand'), weigh: t('Gewogen'), rfid: t('AMS (RFID)') }
   const dry = $derived(s && app.data.settings.dryReminder ? dryState(s, app.data.settings) : null)
 
   // Ein Verlauf aus Buchungen, Trocknungen und Ereignissen (Ort, Zustand), neueste zuerst
@@ -27,37 +28,37 @@
   let filter = $state<'all' | 'usage' | 'dry' | 'event'>('all')
   const rows = $derived.by(() => {
     if (!s) return [] as Row[]
-    const r: Row[] = usage.map((u) => ({ at: u.at, kind: 'usage', label: kindLabel[u.kind] ?? u.kind, text: u.note || '–', grams: u.grams, id: u.id }))
+    const r: Row[] = usage.map((u) => ({ at: u.at, kind: 'usage', label: kindLabel[u.kind] ?? u.kind, text: u.note ? t(u.note) : '–', grams: u.grams, id: u.id }))
     for (const d of s.dryings ?? [])
-      r.push({ at: d.at, kind: 'dry', label: 'Getrocknet', text: [d.temp ? `${d.temp} °C` : '', d.hours ? `${num(d.hours, 1)} h` : '', d.note].filter(Boolean).join(', ') || '–' })
-    for (const e of s.log ?? []) r.push({ at: e.at, kind: 'event', label: 'Bestand', text: e.text })
+      r.push({ at: d.at, kind: 'dry', label: t('Getrocknet'), text: [d.temp ? `${d.temp} °C` : '', d.hours ? `${num(d.hours, 1)} h` : '', d.note].filter(Boolean).join(', ') || '–' })
+    for (const e of s.log ?? []) r.push({ at: e.at, kind: 'event', label: t('Bestand'), text: e.text })
     return r.filter((x) => filter === 'all' || x.kind === filter).sort((a, b) => b.at.localeCompare(a.at))
   })
 
   async function undoDry(at: string) {
-    const ok = await app.confirm('Trocknen entfernen?', 'Der Eintrag verschwindet aus dem Verlauf.', 'Entfernen', true)
+    const ok = await app.confirm(t('Trocknen entfernen?'), t('Der Eintrag verschwindet aus dem Verlauf.'), t('Entfernen'), true)
     if (ok && s) await app.run('spools.dryDelete', { id: s.id, at })
   }
 
   async function consume() {
     if (!s) return
-    const v = await app.prompt('Verbrauch buchen', 'Wie viel Gramm wurden verbraucht?', '', 'Buchen')
+    const v = await app.prompt(t('Verbrauch buchen'), t('Wie viel Gramm wurden verbraucht?'), '', t('Buchen'))
     if (v == null) return
     const g = Number(v.replace(',', '.'))
-    if (!isFinite(g) || g === 0) return app.toast('Bitte eine Zahl eingeben', 'warn')
-    await app.run('spools.consume', { id: s.id, grams: g, note: 'Von Hand gebucht' }, `${grams(g)} gebucht`)
+    if (!isFinite(g) || g === 0) return app.toast(t('Bitte eine Zahl eingeben'), 'warn')
+    await app.run('spools.consume', { id: s.id, grams: g, note: 'Von Hand gebucht' }, t('{g} gebucht', { g: grams(g) }))
   }
 
   async function undo(uid: string) {
-    const ok = await app.confirm('Buchung zurücknehmen?', 'Die Menge wird der Spule wieder gutgeschrieben.', 'Zurücknehmen')
+    const ok = await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben.'), t('Zurücknehmen'))
     if (ok) await app.run('usage.delete', { id: uid, revert: true })
   }
 
   async function remove() {
     if (!s) return
-    const ok = await app.confirm('Spule löschen?', 'Die Spule und ihr Verbrauchsverlauf werden entfernt. Leere Spulen besser archivieren, dann bleibt die Statistik erhalten.', 'Löschen', true)
+    const ok = await app.confirm(t('Spule löschen?'), t('Die Spule und ihr Verbrauchsverlauf werden entfernt. Leere Spulen besser archivieren, dann bleibt die Statistik erhalten.'), t('Löschen'), true)
     if (!ok) return
-    await app.run('spools.delete', { ids: [s.id] }, 'Spule gelöscht')
+    await app.run('spools.delete', { ids: [s.id] }, t('Spule gelöscht'))
     app.spoolDrawer = null
   }
 </script>
@@ -65,73 +66,73 @@
 {#if s}
   <Drawer onclose={() => (app.spoolDrawer = null)} width={460}>
     {#snippet header()}
-      <div class="no faint small num">Spule #{s.number}</div>
+      <div class="no faint small num">{t('Spule #{n}', { n: s.number })}</div>
     {/snippet}
 
     <div class="hero">
       <SpoolGraphic colors={s.colors} pct={pct(s)} size={150} variant={s.variant} active={!!slot} />
       <div class="ht">
-        <h2>{s.colorName || 'Ohne Farbname'}</h2>
+        <h2>{s.colorName ? t(s.colorName) : t('Ohne Farbname')}</h2>
         <span class="muted">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span>
         <div class="big">
           <span class="display-num">{grams(s.remaining)}</span>
-          <span class="muted small num">von {grams(s.netWeight)}, ≈ {num(meters(s.remaining, s.diameter, density))} m</span>
+          <span class="muted small num">{t('von {g}', { g: grams(s.netWeight) })}, ≈ {num(meters(s.remaining, s.diameter, density))} m</span>
         </div>
         <div class="badges">
           {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.printer}: {slot.slot}</span>{/if}
           {#if s.location && !slot}<span class="badge"><Icon name="pin" size={11} /> {s.location}</span>{/if}
-          {#if s.status === 'empty'}<span class="badge bad">leer</span>{/if}
-          {#if s.status === 'archived'}<span class="badge">archiviert</span>{/if}
-          {#if s.status === 'active' && s.remaining < lowLimit(s, app.data.settings)}<span class="badge warn">wird knapp</span>{/if}
-          {#if dry?.due}<span class="badge warn" title="Seit {dry.days} Tagen offen oder nicht getrocknet"><Icon name="drop" size={11} /> trocknen</span>{/if}
+          {#if s.status === 'empty'}<span class="badge bad">{t('leer')}</span>{/if}
+          {#if s.status === 'archived'}<span class="badge">{t('archiviert')}</span>{/if}
+          {#if s.status === 'active' && s.remaining < lowLimit(s, app.data.settings)}<span class="badge warn">{t('wird knapp')}</span>{/if}
+          {#if dry?.due}<span class="badge warn" title={t('Seit {n} Tagen offen oder nicht getrocknet', { n: dry.days })}><Icon name="drop" size={11} /> {t('trocknen')}</span>{/if}
         </div>
       </div>
     </div>
 
     <div class="actions">
-      <button class="btn primary" onclick={() => app.editSpool(s.id)}><Icon name="edit" size={16} /> Bearbeiten</button>
-      <button class="btn" onclick={() => (app.weighDialog = s.id)}><Icon name="scale" size={16} /> Wiegen</button>
-      <button class="btn" onclick={consume}><Icon name="minus" size={16} /> Verbrauch</button>
-      <button class="btn icon" title="Getrocknet eintragen" onclick={() => (app.dryDialog = s.id)}><Icon name="drop" size={16} /></button>
-      <button class="btn icon" title="Nachkaufen: {shopUrlFor(s).label} öffnen" onclick={() => s && call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
-      <button class="btn icon" title="Etikett drucken" onclick={() => (app.labelSpools = [s.id])}><Icon name="qr" size={16} /></button>
+      <button class="btn primary" onclick={() => app.editSpool(s.id)}><Icon name="edit" size={16} /> {t('Bearbeiten')}</button>
+      <button class="btn" onclick={() => (app.weighDialog = s.id)}><Icon name="scale" size={16} /> {t('Wiegen')}</button>
+      <button class="btn" onclick={consume}><Icon name="minus" size={16} /> {t('Verbrauch')}</button>
+      <button class="btn icon" title={t('Getrocknet eintragen')} onclick={() => (app.dryDialog = s.id)}><Icon name="drop" size={16} /></button>
+      <button class="btn icon" title={t('Nachkaufen: {shop} öffnen', { shop: shopUrlFor(s).label })} onclick={() => s && call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
+      <button class="btn icon" title={t('Etikett drucken')} onclick={() => (app.labelSpools = [s.id])}><Icon name="qr" size={16} /></button>
     </div>
 
     <div class="stats">
-      <div><span class="display-num">{grams(used30)}</span><span class="muted small">in 30 Tagen</span></div>
-      <div><span class="display-num">{prints}</span><span class="muted small">Drucke</span></div>
-      <div><span class="display-num">{daysLeft != null ? (daysLeft > 365 ? '> 1 J' : daysLeft + ' T') : '–'}</span><span class="muted small">reicht noch</span></div>
+      <div><span class="display-num">{grams(used30)}</span><span class="muted small">{t('in 30 Tagen')}</span></div>
+      <div><span class="display-num">{prints}</span><span class="muted small">{t('Drucke')}</span></div>
+      <div><span class="display-num">{daysLeft != null ? (daysLeft > 365 ? t('> 1 J') : t('{n} T', { n: daysLeft })) : '–'}</span><span class="muted small">{t('reicht noch')}</span></div>
     </div>
 
-    <h3 class="sub">Angaben</h3>
+    <h3 class="sub">{t('Angaben')}</h3>
     <dl class="kv">
-      <dt>Durchmesser</dt><dd>{num(s.diameter, 2)} mm</dd>
-      <dt>Leere Spule</dt><dd>{grams(s.spoolWeight)}</dd>
-      {#if s.nozzleMin || s.nozzleMax || mat}<dt>Düse</dt><dd>{s.nozzleMin ?? mat?.nozzleMin}–{s.nozzleMax ?? mat?.nozzleMax} °C</dd>{/if}
-      {#if s.bedTemp || mat}<dt>Druckbett</dt><dd>{s.bedTemp ? s.bedTemp + ' °C' : `${mat?.bedMin}–${mat?.bedMax} °C`}</dd>{/if}
-      {#if s.price != null}<dt>Preis</dt><dd>{money(s.price, app.data.settings.currency)} ({money(pricePerKg(s), app.data.settings.currency)}/kg), Restwert {money(value, app.data.settings.currency)}</dd>{/if}
-      {#if s.purchaseDate}<dt>Gekauft</dt><dd>{date(s.purchaseDate)}{s.shop ? ' bei ' + s.shop : ''}</dd>{/if}
-      {#if s.openedAt}<dt>Geöffnet</dt><dd>{date(s.openedAt)}</dd>{/if}
-      {#if s.driedAt}<dt>Getrocknet</dt><dd>{date(s.driedAt)}{s.dryings?.length ? ` (${s.dryings.length}×)` : ''}</dd>{/if}
-      {#if dry}<dt>Feuchte</dt><dd class:warn-text={dry.due}>{dry.days === 1 ? '1 Tag' : `${dry.days} Tage`} {dry.sinceDry ? 'seit dem Trocknen' : 'offen'}{dry.due ? ', Trocknen empfohlen' : `, Trocknen ab ${dry.limit} Tagen`}</dd>{/if}
-      <dt>Warngrenze</dt><dd>{grams(lowLimit(s, app.data.settings))}{s.lowStock != null ? ' (eigene)' : ''}</dd>
-      {#if s.lot}<dt>Charge</dt><dd>{s.lot}</dd>{/if}
-      {#if s.tags.length}<dt>Schlagwörter</dt><dd>{s.tags.join(', ')}</dd>{/if}
-      <dt>Zuletzt benutzt</dt><dd>{relative(s.lastUsedAt)}</dd>
+      <dt>{t('Durchmesser')}</dt><dd>{num(s.diameter, 2)} mm</dd>
+      <dt>{t('Leere Spule')}</dt><dd>{grams(s.spoolWeight)}</dd>
+      {#if s.nozzleMin || s.nozzleMax || mat}<dt>{t('Düse')}</dt><dd>{s.nozzleMin ?? mat?.nozzleMin}–{s.nozzleMax ?? mat?.nozzleMax} °C</dd>{/if}
+      {#if s.bedTemp || mat}<dt>{t('Druckbett')}</dt><dd>{s.bedTemp ? s.bedTemp + ' °C' : `${mat?.bedMin}–${mat?.bedMax} °C`}</dd>{/if}
+      {#if s.price != null}<dt>{t('Preis')}</dt><dd>{money(s.price, app.data.settings.currency)} ({money(pricePerKg(s), app.data.settings.currency)}/kg), {t('Restwert {v}', { v: money(value, app.data.settings.currency) })}</dd>{/if}
+      {#if s.purchaseDate}<dt>{t('Gekauft')}</dt><dd>{date(s.purchaseDate)}{#if s.shop} {t('bei {shop}', { shop: s.shop })}{/if}</dd>{/if}
+      {#if s.openedAt}<dt>{t('Geöffnet')}</dt><dd>{date(s.openedAt)}</dd>{/if}
+      {#if s.driedAt}<dt>{t('Getrocknet')}</dt><dd>{date(s.driedAt)}{s.dryings?.length ? ` (${s.dryings.length}×)` : ''}</dd>{/if}
+      {#if dry}<dt>{t('Feuchte')}</dt><dd class:warn-text={dry.due}>{tn(dry.days, '{n} Tag', '{n} Tage')} {dry.sinceDry ? t('seit dem Trocknen') : t('offen')}{dry.due ? t(', Trocknen empfohlen') : t(', Trocknen ab {n} Tagen', { n: dry.limit })}</dd>{/if}
+      <dt>{t('Warngrenze')}</dt><dd>{grams(lowLimit(s, app.data.settings))}{s.lowStock != null ? ` (${t('eigene')})` : ''}</dd>
+      {#if s.lot}<dt>{t('Charge')}</dt><dd>{s.lot}</dd>{/if}
+      {#if s.tags.length}<dt>{t('Schlagwörter')}</dt><dd>{s.tags.join(', ')}</dd>{/if}
+      <dt>{t('Zuletzt benutzt')}</dt><dd>{relative(s.lastUsedAt)}</dd>
     </dl>
     {#if s.notes}<p class="notes">{s.notes}</p>{/if}
 
     <div class="sub-row">
-      <h3 class="sub">Verlauf</h3>
+      <h3 class="sub">{t('Verlauf')}</h3>
       <div class="seg mini">
-        <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>Alles</button>
-        <button class:on={filter === 'usage'} onclick={() => (filter = 'usage')}>Verbrauch</button>
-        <button class:on={filter === 'dry'} onclick={() => (filter = 'dry')}>Trocknen</button>
-        <button class:on={filter === 'event'} onclick={() => (filter = 'event')}>Bestand</button>
+        <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('Alles')}</button>
+        <button class:on={filter === 'usage'} onclick={() => (filter = 'usage')}>{t('Verbrauch')}</button>
+        <button class:on={filter === 'dry'} onclick={() => (filter = 'dry')}>{t('Trocknen')}</button>
+        <button class:on={filter === 'event'} onclick={() => (filter = 'event')}>{t('Bestand')}</button>
       </div>
     </div>
     {#if rows.length === 0}
-      <p class="muted small">{filter === 'dry' ? 'Noch nie getrocknet. Mit dem Tropfen oben eintragen.' : 'Noch nichts passiert. Verbrauch kommt automatisch von Drucken oder von Hand über „Verbrauch“.'}</p>
+      <p class="muted small">{filter === 'dry' ? t('Noch nie getrocknet. Mit dem Tropfen oben eintragen.') : t('Noch nichts passiert. Verbrauch kommt automatisch von Drucken oder von Hand über „Verbrauch“.')}</p>
     {:else}
       <ul class="log">
         {#each rows.slice(0, 80) as r (r.kind + r.at + (r.id ?? r.text))}
@@ -140,9 +141,9 @@
             <span class="grow ellipsis" title={r.text}>{r.text}<br /><span class="faint small">{date(r.at, true)}</span></span>
             {#if r.grams != null}<span class="num g" class:plus={r.grams < 0}>{r.grams > 0 ? '−' : '+'}{grams(Math.abs(r.grams), 1)}</span>{/if}
             {#if r.kind === 'usage' && r.id}
-              <button class="btn ghost icon sm" title="Zurücknehmen" onclick={() => undo(r.id!)}><Icon name="refresh" size={14} /></button>
+              <button class="btn ghost icon sm" title={t('Zurücknehmen')} onclick={() => undo(r.id!)}><Icon name="refresh" size={14} /></button>
             {:else if r.kind === 'dry'}
-              <button class="btn ghost icon sm" title="Eintrag entfernen" onclick={() => undoDry(r.at)}><Icon name="close" size={14} /></button>
+              <button class="btn ghost icon sm" title={t('Eintrag entfernen')} onclick={() => undoDry(r.at)}><Icon name="close" size={14} /></button>
             {/if}
           </li>
         {/each}
@@ -150,14 +151,14 @@
     {/if}
 
     {#snippet footer()}
-      <button class="btn sm" onclick={() => app.run('spools.duplicate', { id: s.id, count: 1 }, 'Spule dupliziert')}><Icon name="copy" size={15} /> Duplizieren</button>
+      <button class="btn sm" onclick={() => app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert'))}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
       {#if s.status === 'archived'}
-        <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'active' }, 'Zurück im Bestand')}><Icon name="inbox" size={15} /> Zurück in den Bestand</button>
+        <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'active' }, t('Zurück im Bestand'))}><Icon name="inbox" size={15} /> {t('Zurück in den Bestand')}</button>
       {:else}
-        <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'archived' }, 'Spule archiviert')}><Icon name="archive" size={15} /> Archivieren</button>
+        <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'archived' }, t('Spule archiviert'))}><Icon name="archive" size={15} /> {t('Archivieren')}</button>
       {/if}
       <span class="grow"></span>
-      <button class="btn sm danger" onclick={remove}><Icon name="trash" size={15} /> Löschen</button>
+      <button class="btn sm danger" onclick={remove}><Icon name="trash" size={15} /> {t('Löschen')}</button>
     {/snippet}
   </Drawer>
 {/if}

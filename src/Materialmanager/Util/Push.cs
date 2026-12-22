@@ -46,7 +46,7 @@ public static class Push
         return errors;
     }
 
-    private static string Short(Exception ex) => ex is TaskCanceledException ? "keine Antwort (Zeitüberschreitung)" : ex.Message;
+    private static string Short(Exception ex) => ex is TaskCanceledException ? Tr.T("keine Antwort (Zeitüberschreitung)", "no answer (timeout)") : ex.Message;
 
     private static int Color(string kind) => kind switch
     {
@@ -140,7 +140,7 @@ public static class Push
         try { body = (await res.Content.ReadAsStringAsync(ct)).Trim(); } catch { }
         if (body.Length > 160) body = body[..160] + " …";
         if (secret is { Length: > 0 }) body = body.Replace(secret, "***");
-        throw new HttpRequestException($"Antwort {(int)res.StatusCode}{(body.Length > 0 ? ": " + body : "")}");
+        throw new HttpRequestException(Tr.T("Antwort ", "Response ") + $"{(int)res.StatusCode}{(body.Length > 0 ? ": " + body : "")}");
     }
 
     public static string Rfc2047(string s) =>

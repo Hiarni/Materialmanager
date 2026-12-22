@@ -9,6 +9,7 @@
   import { grams, pct, spoolTitle, colorFamily, FAMILY_SWATCH, relative, money, pricePerKg, toCsv, today, lowLimit, date, kg } from '../lib/util'
   import { brandShop, catalogSorts } from '../lib/filaments'
   import { exportStudioProfile } from '../lib/fileActions.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
 
   let query = $state('')
   let material = $state<string | null>(app.spoolFilter?.material ?? null)
@@ -31,7 +32,7 @@
   const cardSize = $derived(s.spoolCardSize || 184)
   const browse = $derived(forceAll || query.trim() ? 'all' : s.spoolBrowse)
   const isLowSpool = (x: Spool) => x.status === 'active' && x.remaining < lowLimit(x, s)
-  const daysText = (d: number | null | undefined) => d == null ? '–' : d < 1 ? 'heute' : d < 14 ? `${Math.round(d)} Tagen` : d < 90 ? `${Math.round(d / 7)} Wochen` : d < 730 ? `${Math.round(d / 30)} Monaten` : 'über 2 Jahre'
+  const daysText = (d: number | null | undefined) => d == null ? '–' : d < 1 ? t('heute') : d < 14 ? t('{n} Tagen', { n: Math.round(d) }) : d < 90 ? t('{n} Wochen', { n: Math.round(d / 7) }) : d < 730 ? t('{n} Monaten', { n: Math.round(d / 30) }) : t('über 2 Jahre')
   const NO_BRAND = '\u0000'
   const sortKey = (m: string, v: string) => `${m}|${v}`
   const sortName = (m: string, v: string) => [m, v].filter(Boolean).join(' ')
@@ -68,7 +69,7 @@
 
   const brand = $derived(app.spoolBrand)
   const brandInfo = $derived(brand && brand !== NO_BRAND ? app.data.brands.find((b) => sameBrand(b.name, brand)) : undefined)
-  const brandLabel = (n: string) => (n === NO_BRAND ? 'Ohne Marke' : n)
+  const brandLabel = (n: string) => (n === NO_BRAND ? t('Ohne Marke') : n)
   const inBrand = $derived(brand == null ? [] : byStatus.filter((x) => (brand === NO_BRAND ? !x.brand.trim() : sameBrand(x.brand.trim(), brand))))
 
   const sortTiles = $derived.by(() => {
@@ -179,7 +180,7 @@
     if (browse !== 'all' || sort !== 'material') return [{ name: '', items: shownSpools, total: shownSpools.reduce((a, x) => a + x.remaining, 0) }]
     const m = new Map<string, Spool[]>()
     for (const x of shownSpools) {
-      const k = x.material || 'Ohne Material'
+      const k = x.material || t('Ohne Material')
       if (!m.has(k)) m.set(k, [])
       m.get(k)!.push(x)
     }
@@ -225,39 +226,39 @@
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: 'Öffnen', icon: 'eye', run: () => app.openSpool(x.id), disabled: many },
-        { label: 'Bearbeiten', icon: 'edit', run: () => app.editSpool(x.id), disabled: many },
-        { label: 'Wiegen', icon: 'scale', run: () => (app.weighDialog = x.id), disabled: many },
-        { label: 'Duplizieren', icon: 'copy', run: () => app.run('spools.duplicate', { id: x.id, count: 1 }, 'Spule dupliziert'), disabled: many },
-        { label: 'Nachkaufen', icon: 'cart', run: () => window.open(shopFor(x), '_blank'), disabled: many },
-        { label: 'Für Bambu Studio exportieren', icon: 'export', run: () => exportStudioProfile(x), disabled: many },
+        { label: t('Öffnen'), icon: 'eye', run: () => app.openSpool(x.id), disabled: many },
+        { label: t('Bearbeiten'), icon: 'edit', run: () => app.editSpool(x.id), disabled: many },
+        { label: t('Wiegen'), icon: 'scale', run: () => (app.weighDialog = x.id), disabled: many },
+        { label: t('Duplizieren'), icon: 'copy', run: () => app.run('spools.duplicate', { id: x.id, count: 1 }, t('Spule dupliziert')), disabled: many },
+        { label: t('Nachkaufen'), icon: 'cart', run: () => window.open(shopFor(x), '_blank'), disabled: many },
+        { label: t('Für Bambu Studio exportieren'), icon: 'export', run: () => exportStudioProfile(x), disabled: many },
         { sep: true },
-        { label: many ? `Etiketten drucken (${ids.length})` : 'Etikett drucken', icon: 'qr', run: () => (app.labelSpools = ids) },
-        { label: 'Ort festlegen …', icon: 'pin', run: () => setLocation(ids) },
+        { label: many ? t('Etiketten drucken ({n})', { n: ids.length }) : t('Etikett drucken'), icon: 'qr', run: () => (app.labelSpools = ids) },
+        { label: t('Ort festlegen …'), icon: 'pin', run: () => setLocation(ids) },
         x.status === 'archived'
-          ? { label: 'Zurück in den Bestand', icon: 'inbox', run: () => app.run('spools.status', { ids, status: 'active' }) }
-          : { label: 'Archivieren', icon: 'archive', run: () => app.run('spools.status', { ids, status: 'archived' }, many ? `${ids.length} Spulen archiviert` : 'Spule archiviert') },
+          ? { label: t('Zurück in den Bestand'), icon: 'inbox', run: () => app.run('spools.status', { ids, status: 'active' }) }
+          : { label: t('Archivieren'), icon: 'archive', run: () => app.run('spools.status', { ids, status: 'archived' }, many ? t('{n} Spulen archiviert', { n: ids.length }) : t('Spule archiviert')) },
         { sep: true },
-        { label: many ? `${ids.length} Spulen löschen` : 'Löschen', icon: 'trash', danger: true, run: () => remove(ids) },
+        { label: many ? t('{n} Spulen löschen', { n: ids.length }) : t('Löschen'), icon: 'trash', danger: true, run: () => remove(ids) },
       ],
     }
   }
 
   async function setLocation(ids: string[]) {
-    const loc = await app.prompt('Ort festlegen', 'Wo liegen die Spulen?', '', 'Festlegen')
-    if (loc != null) await app.run('spools.location', { ids, location: loc }, 'Ort gespeichert')
+    const loc = await app.prompt(t('Ort festlegen'), t('Wo liegen die Spulen?'), '', t('Festlegen'))
+    if (loc != null) await app.run('spools.location', { ids, location: loc }, t('Ort gespeichert'))
     selected = new Set()
   }
 
   async function remove(ids: string[]) {
     const ok = await app.confirm(
-      ids.length > 1 ? `${ids.length} Spulen löschen?` : 'Spule löschen?',
-      'Die Spulen und ihr Verbrauchsverlauf werden entfernt. Leere Spulen besser archivieren, dann bleibt die Statistik erhalten.',
-      'Löschen',
+      ids.length > 1 ? t('{n} Spulen löschen?', { n: ids.length }) : t('Spule löschen?'),
+      t('Die Spulen und ihr Verbrauchsverlauf werden entfernt. Leere Spulen besser archivieren, dann bleibt die Statistik erhalten.'),
+      t('Löschen'),
       true,
     )
     if (!ok) return
-    await app.run('spools.delete', { ids }, ids.length > 1 ? `${ids.length} Spulen gelöscht` : 'Spule gelöscht')
+    await app.run('spools.delete', { ids }, ids.length > 1 ? t('{n} Spulen gelöscht', { n: ids.length }) : t('Spule gelöscht'))
     selected = new Set()
   }
 
@@ -266,8 +267,8 @@
       ['Nummer', 'Marke', 'Material', 'Variante', 'Farbname', 'Farben', 'Durchmesser', 'Netto (g)', 'Leerspule (g)', 'Rest (g)', 'Preis', 'Kaufdatum', 'Shop', 'Shop-Link', 'Ort', 'Charge', 'Düse min', 'Düse max', 'Bett', 'Status', 'Notizen'],
       ...app.data.spools.map((x) => [x.number, x.brand, x.material, x.variant, x.colorName, x.colors.join(' '), x.diameter, x.netWeight, x.spoolWeight, x.remaining, x.price, x.purchaseDate, x.shop, x.shopUrl, x.location, x.lot, x.nozzleMin, x.nozzleMax, x.bedTemp, x.status, x.notes]),
     ]
-    const f = await app.run<string>('data.saveText', { title: 'Spulen als CSV speichern', filter: 'CSV|*.csv', name: `Spulen-${today()}.csv`, content: toCsv(rows) })
-    if (f) app.toast('CSV gespeichert', 'ok')
+    const f = await app.run<string>('data.saveText', { title: t('Spulen als CSV speichern'), filter: 'CSV|*.csv', name: `${t('Spulen')}-${today()}.csv`, content: toCsv(rows) })
+    if (f) app.toast(t('CSV gespeichert'), 'ok')
   }
 
   function onKey(e: KeyboardEvent) {
@@ -302,29 +303,29 @@
   // Tabelle: Spalten zum Ein- und Ausblenden
   const spoolCols: Column<Spool>[] = [
     { id: 'graphic', label: '', width: 52, fixed: true },
-    { id: 'number', label: 'Nr.', width: 64, sort: (a, b) => a.number - b.number },
-    { id: 'color', label: 'Farbe', fixed: true, sort: (a, b) => a.colorName.localeCompare(b.colorName) },
-    { id: 'material', label: 'Sorte', width: 150, sort: (a, b) => spoolTitle(a).localeCompare(spoolTitle(b)) },
-    { id: 'brand', label: 'Marke', width: 130, sort: (a, b) => a.brand.localeCompare(b.brand) },
-    { id: 'remaining', label: 'Rest', width: 90, align: 'right', sort: (a, b) => a.remaining - b.remaining },
-    { id: 'bar', label: 'Füllstand', width: 120, sort: (a, b) => pct(a) - pct(b) },
-    { id: 'pct', label: 'Prozent', width: 80, align: 'right', hidden: true, sort: (a, b) => pct(a) - pct(b) },
-    { id: 'net', label: 'Netto', width: 80, align: 'right', hidden: true, sort: (a, b) => a.netWeight - b.netWeight },
-    { id: 'location', label: 'Ort', width: 130, sort: (a, b) => a.location.localeCompare(b.location) },
-    { id: 'pricekg', label: 'Preis/kg', width: 90, align: 'right', sort: (a, b) => (pricePerKg(a) ?? 0) - (pricePerKg(b) ?? 0) },
-    { id: 'price', label: 'Preis', width: 80, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
-    { id: 'bought', label: 'Gekauft', width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
-    { id: 'shop', label: 'Shop', width: 120, hidden: true },
-    { id: 'forecast', label: 'Leer in', width: 100, align: 'right', sort: (a, b) => (app.forecastOf(a)?.days ?? 1e9) - (app.forecastOf(b)?.days ?? 1e9) },
-    { id: 'used', label: 'Zuletzt benutzt', width: 130, sort: (a, b) => (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') },
-    { id: 'added', label: 'Angelegt', width: 110, hidden: true, sort: (a, b) => a.createdAt.localeCompare(b.createdAt) },
-    { id: 'opened', label: 'Geöffnet', width: 110, hidden: true, sort: (a, b) => (a.openedAt ?? '').localeCompare(b.openedAt ?? '') },
-    { id: 'dried', label: 'Getrocknet', width: 110, hidden: true, sort: (a, b) => (a.driedAt ?? '').localeCompare(b.driedAt ?? '') },
-    { id: 'temps', label: 'Düse / Bett', width: 120, hidden: true },
+    { id: 'number', label: t('Nr.'), width: 64, sort: (a, b) => a.number - b.number },
+    { id: 'color', label: t('Farbe'), fixed: true, sort: (a, b) => a.colorName.localeCompare(b.colorName) },
+    { id: 'material', label: t('Sorte'), width: 150, sort: (a, b) => spoolTitle(a).localeCompare(spoolTitle(b)) },
+    { id: 'brand', label: t('Marke'), width: 130, sort: (a, b) => a.brand.localeCompare(b.brand) },
+    { id: 'remaining', label: t('Rest'), width: 90, align: 'right', sort: (a, b) => a.remaining - b.remaining },
+    { id: 'bar', label: t('Füllstand'), width: 120, sort: (a, b) => pct(a) - pct(b) },
+    { id: 'pct', label: t('Prozent'), width: 80, align: 'right', hidden: true, sort: (a, b) => pct(a) - pct(b) },
+    { id: 'net', label: t('Netto'), width: 80, align: 'right', hidden: true, sort: (a, b) => a.netWeight - b.netWeight },
+    { id: 'location', label: t('Ort'), width: 130, sort: (a, b) => a.location.localeCompare(b.location) },
+    { id: 'pricekg', label: t('Preis/kg'), width: 90, align: 'right', sort: (a, b) => (pricePerKg(a) ?? 0) - (pricePerKg(b) ?? 0) },
+    { id: 'price', label: t('Preis'), width: 80, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
+    { id: 'bought', label: t('Gekauft'), width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
+    { id: 'shop', label: t('Shop'), width: 120, hidden: true },
+    { id: 'forecast', label: t('Leer in'), width: 100, align: 'right', sort: (a, b) => (app.forecastOf(a)?.days ?? 1e9) - (app.forecastOf(b)?.days ?? 1e9) },
+    { id: 'used', label: t('Zuletzt benutzt'), width: 130, sort: (a, b) => (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') },
+    { id: 'added', label: t('Angelegt'), width: 110, hidden: true, sort: (a, b) => a.createdAt.localeCompare(b.createdAt) },
+    { id: 'opened', label: t('Geöffnet'), width: 110, hidden: true, sort: (a, b) => (a.openedAt ?? '').localeCompare(b.openedAt ?? '') },
+    { id: 'dried', label: t('Getrocknet'), width: 110, hidden: true, sort: (a, b) => (a.driedAt ?? '').localeCompare(b.driedAt ?? '') },
+    { id: 'temps', label: t('Düse / Bett'), width: 120, hidden: true },
     { id: 'diameter', label: 'Ø', width: 64, align: 'right', hidden: true },
-    { id: 'lot', label: 'Charge', width: 100, hidden: true },
-    { id: 'status', label: 'Zustand', width: 100, hidden: true },
-    { id: 'notes', label: 'Notizen', width: 200, hidden: true },
+    { id: 'lot', label: t('Charge'), width: 100, hidden: true },
+    { id: 'status', label: t('Zustand'), width: 100, hidden: true },
+    { id: 'notes', label: t('Notizen'), width: 200, hidden: true },
   ]
 </script>
 
@@ -332,58 +333,58 @@
 
 <section class="page" style:--card="{cardSize}px">
   <header class="page-head">
-    <h1>Spulen</h1>
-    <div class="seg" role="group" aria-label="Gliederung">
-      <button class:on={browse === 'brands'} onclick={() => { forceAll = false; query = ''; app.saveSettings({ spoolBrowse: 'brands' }) }}>Nach Marke</button>
-      <button class:on={browse === 'all'} onclick={() => app.saveSettings({ spoolBrowse: 'all' })}>Alle Spulen</button>
+    <h1>{t('Spulen')}</h1>
+    <div class="seg" role="group" aria-label={t('Gliederung')}>
+      <button class:on={browse === 'brands'} onclick={() => { forceAll = false; query = ''; app.saveSettings({ spoolBrowse: 'brands' }) }}>{t('Nach Marke')}</button>
+      <button class:on={browse === 'all'} onclick={() => app.saveSettings({ spoolBrowse: 'all' })}>{t('Alle Spulen')}</button>
     </div>
     <span class="grow"></span>
     <div class="search">
       <Icon name="search" size={16} />
-      <input class="input" placeholder="Suchen: Farbe, Marke, Ort, #12 …" bind:value={query} />
+      <input class="input" placeholder={t('Suchen: Farbe, Marke, Ort, #12 …')} bind:value={query} />
     </div>
-    <div class="seg" role="group" aria-label="Ansicht">
-      <button class:on={view === 'shelf'} onclick={() => app.saveSettings({ spoolView: 'shelf' })} title="Regal"><Icon name="shelf" size={16} /></button>
-      <button class:on={view === 'table'} onclick={() => app.saveSettings({ spoolView: 'table' })} title="Tabelle"><Icon name="list" size={16} /></button>
+    <div class="seg" role="group" aria-label={t('Ansicht')}>
+      <button class:on={view === 'shelf'} onclick={() => app.saveSettings({ spoolView: 'shelf' })} title={t('Regal')}><Icon name="shelf" size={16} /></button>
+      <button class:on={view === 'table'} onclick={() => app.saveSettings({ spoolView: 'table' })} title={t('Tabelle')}><Icon name="list" size={16} /></button>
     </div>
     {#if view === 'shelf'}
-      <input class="zoom" type="range" min="150" max="280" step="10" value={cardSize} onchange={(e) => app.saveSettings({ spoolCardSize: Number((e.target as HTMLInputElement).value) })} aria-label="Kartengröße" title="Kartengröße" />
+      <input class="zoom" type="range" min="150" max="280" step="10" value={cardSize} onchange={(e) => app.saveSettings({ spoolCardSize: Number((e.target as HTMLInputElement).value) })} aria-label={t('Kartengröße')} title={t('Kartengröße')} />
     {/if}
-    <button class="btn icon" title="Als CSV exportieren" onclick={exportCsv}><Icon name="download" size={17} /></button>
-    <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={17} /> Spule anlegen</button>
+    <button class="btn icon" title={t('Als CSV exportieren')} onclick={exportCsv}><Icon name="download" size={17} /></button>
+    <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={17} /> {t('Spule anlegen')}</button>
   </header>
 
   <div class="page-tools">
     <div class="seg">
-      <button class:on={status === 'active'} onclick={() => (status = 'active')}>Im Bestand <span class="faint">{statusCounts.active}</span></button>
-      <button class:on={status === 'empty'} onclick={() => (status = 'empty')}>Leer <span class="faint">{statusCounts.empty}</span></button>
-      <button class:on={status === 'archived'} onclick={() => (status = 'archived')}>Archiv <span class="faint">{statusCounts.archived}</span></button>
-      <button class:on={status === 'all'} onclick={() => (status = 'all')}>Alle</button>
+      <button class:on={status === 'active'} onclick={() => (status = 'active')}>{t('Im Bestand')} <span class="faint">{statusCounts.active}</span></button>
+      <button class:on={status === 'empty'} onclick={() => (status = 'empty')}>{t('Leer')} <span class="faint">{statusCounts.empty}</span></button>
+      <button class:on={status === 'archived'} onclick={() => (status = 'archived')}>{t('Archiv')} <span class="faint">{statusCounts.archived}</span></button>
+      <button class:on={status === 'all'} onclick={() => (status = 'all')}>{t('Alle')}</button>
     </div>
     <span class="divider"></span>
-    <button class="chip" class:on={lowOnly} onclick={() => (lowOnly = !lowOnly)}><Icon name="alert" size={14} /> Wird knapp</button>
+    <button class="chip" class:on={lowOnly} onclick={() => (lowOnly = !lowOnly)}><Icon name="alert" size={14} /> {t('Wird knapp')}</button>
     {#if browse === 'all'}
       {#each materials as [m, n]}
         <button class="chip" class:on={material === m} onclick={() => (material = material === m ? null : m)}>{m} <span class="count">{n}</span></button>
       {/each}
     {:else}
-      <nav class="crumbs" aria-label="Pfad">
-        <button class="crumb" class:on={brand == null} onclick={() => openBrand(null)}>Alle Marken</button>
+      <nav class="crumbs" aria-label={t('Pfad')}>
+        <button class="crumb" class:on={brand == null} onclick={() => openBrand(null)}>{t('Alle Marken')}</button>
         {#if brand != null}
           <Icon name="right" size={13} class="faint" />
           <button class="crumb" class:on={!sortSel} onclick={() => openSort(null)}>{brandLabel(brand)}</button>
         {/if}
         {#if sortParts}
           <Icon name="right" size={13} class="faint" />
-          <span class="crumb on">{sortName(sortParts.m, sortParts.v) || 'Ohne Material'}</span>
+          <span class="crumb on">{sortName(sortParts.m, sortParts.v) || t('Ohne Material')}</span>
         {/if}
       </nav>
       <span class="grow"></span>
       {#if brand == null}
-        <select class="input narrow" bind:value={brandSort} aria-label="Marken sortieren">
-          <option value="count">Meiste Spulen zuerst</option>
-          <option value="weight">Meiste Menge zuerst</option>
-          <option value="name">Nach Name</option>
+        <select class="input narrow" bind:value={brandSort} aria-label={t('Marken sortieren')}>
+          <option value="count">{t('Meiste Spulen zuerst')}</option>
+          <option value="weight">{t('Meiste Menge zuerst')}</option>
+          <option value="name">{t('Nach Name')}</option>
         </select>
       {/if}
     {/if}
@@ -391,25 +392,25 @@
   {#if browse === 'all'}
     <div class="page-tools second">
       {#each families as [f, n]}
-        <button class="chip fam" class:on={family === f} onclick={() => (family = family === f ? null : f)} title="{f} ({n})">
-          <span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}
+        <button class="chip fam" class:on={family === f} onclick={() => (family = family === f ? null : f)} title="{t(f)} ({n})">
+          <span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{t(f)}
         </button>
       {/each}
       <span class="grow"></span>
       {#if locations.length}
-        <select class="input narrow" bind:value={location} aria-label="Ort">
-          <option value="">Alle Orte</option>
+        <select class="input narrow" bind:value={location} aria-label={t('Ort')}>
+          <option value="">{t('Alle Orte')}</option>
           {#each locations as l}<option value={l}>{l}</option>{/each}
         </select>
       {/if}
-      <select class="input narrow" bind:value={sort} aria-label="Sortierung">
-        <option value="material">Nach Material</option>
-        <option value="color">Nach Farbe</option>
-        <option value="remaining">Wenigste Restmenge</option>
-        <option value="used">Zuletzt benutzt</option>
-        <option value="added">Zuletzt angelegt</option>
-        <option value="brand">Nach Marke</option>
-        <option value="number">Nach Nummer</option>
+      <select class="input narrow" bind:value={sort} aria-label={t('Sortierung')}>
+        <option value="material">{t('Nach Material')}</option>
+        <option value="color">{t('Nach Farbe')}</option>
+        <option value="remaining">{t('Wenigste Restmenge')}</option>
+        <option value="used">{t('Zuletzt benutzt')}</option>
+        <option value="added">{t('Zuletzt angelegt')}</option>
+        <option value="brand">{t('Nach Marke')}</option>
+        <option value="number">{t('Nach Nummer')}</option>
       </select>
     </div>
   {/if}
@@ -418,41 +419,41 @@
     {#if app.data.spools.length === 0 && app.data.brands.length === 0}
       <div class="empty first">
         <SpoolGraphic colors={['#2E3643']} pct={0} size={110} empty />
-        <h3>Noch keine Spulen im Regal</h3>
-        <p>Lege deine Spulen einmal an. Danach siehst du jederzeit, was noch da ist, was knapp wird und was ein Druck verbraucht hat.</p>
+        <h3>{t('Noch keine Spulen im Regal')}</h3>
+        <p>{t('Lege deine Spulen einmal an. Danach siehst du jederzeit, was noch da ist, was knapp wird und was ein Druck verbraucht hat.')}</p>
         <div class="row">
-          <button class="btn primary" onclick={() => app.newSpool()}><Icon name="plus" size={17} /> Erste Spule anlegen</button>
+          <button class="btn primary" onclick={() => app.newSpool()}><Icon name="plus" size={17} /> {t('Erste Spule anlegen')}</button>
           {#if app.printerList.some((p) => p.link === 'online')}
-            <button class="btn" onclick={() => app.go('printers')}><Icon name="printer" size={17} /> Aus dem AMS übernehmen</button>
+            <button class="btn" onclick={() => app.go('printers')}><Icon name="printer" size={17} /> {t('Aus dem AMS übernehmen')}</button>
           {/if}
         </div>
       </div>
     {:else if browse === 'brands' && brand == null}
       <!-- Ebene 1: Marken -->
       <div class="tiles">
-        {#each brandTiles as t (t.name)}
-          <button class="tile" onclick={() => openBrand(t.name)} class:dim={t.list.length === 0}>
+        {#each brandTiles as bt (bt.name)}
+          <button class="tile" onclick={() => openBrand(bt.name)} class:dim={bt.list.length === 0}>
             <div class="stack" aria-hidden="true">
-              {#each t.colors as c, i}
+              {#each bt.colors as c, i}
                 <span class="mini" style:z-index={10 - i}><SpoolGraphic colors={[c]} pct={1} size={44} /></span>
               {:else}
                 <span class="mini"><SpoolGraphic colors={['#3A4250']} pct={0} size={44} empty /></span>
               {/each}
             </div>
-            <strong class="bname ellipsis">{brandLabel(t.name)}</strong>
+            <strong class="bname ellipsis">{brandLabel(bt.name)}</strong>
             <span class="muted small num">
-              {t.list.length} {t.list.length === 1 ? 'Spule' : 'Spulen'}{#if t.total}, {kg(t.total)} kg{/if}
+              {tn(bt.list.length, '{n} Spule', '{n} Spulen')}{#if bt.total}, {kg(bt.total)} kg{/if}
             </span>
             <span class="tfoot">
-              <span class="faint small">{t.sorts} {t.sorts === 1 ? 'Sorte' : 'Sorten'}</span>
-              {#if t.low}<span class="badge warn">{t.low} knapp</span>{/if}
+              <span class="faint small">{tn(bt.sorts, '{n} Sorte', '{n} Sorten')}</span>
+              {#if bt.low}<span class="badge warn">{t('{n} knapp', { n: bt.low })}</span>{/if}
             </span>
           </button>
         {/each}
         <button class="tile add" onclick={() => (brandEdit = { brand: null })}>
           <Icon name="plus" size={22} />
-          <strong>Marke anlegen</strong>
-          <span class="faint small">Entsteht auch von selbst mit der ersten Spule</span>
+          <strong>{t('Marke anlegen')}</strong>
+          <span class="faint small">{t('Entsteht auch von selbst mit der ersten Spule')}</span>
         </button>
       </div>
     {:else if browse === 'brands' && !sortSel}
@@ -462,38 +463,38 @@
         <div class="grow">
           <h2>{brandLabel(brand!)}</h2>
           <p class="muted small num">
-            {inBrand.length} {inBrand.length === 1 ? 'Spule' : 'Spulen'}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if s.brandSpoolWeights[brand!]}, leere Spule {s.brandSpoolWeights[brand!]} g{/if}
+            {tn(inBrand.length, '{n} Spule', '{n} Spulen')}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if s.brandSpoolWeights[brand!]}, {t('leere Spule {g} g', { g: s.brandSpoolWeights[brand!] })}{/if}
           </p>
           {#if brandInfo?.notes}<p class="note small">{brandInfo.notes}</p>{/if}
         </div>
         {#if shop}<a class="btn" href={shop.url} target="_blank" rel="noreferrer"><Icon name="cart" size={16} /> {shop.label}</a>{/if}
         {#if brand !== NO_BRAND}
-          <button class="btn" onclick={() => (brandEdit = { brand: brandInfo ?? { name: brand!, url: '', notes: '', sorts: [] } })}><Icon name="edit" size={16} /> Marke bearbeiten</button>
+          <button class="btn" onclick={() => (brandEdit = { brand: brandInfo ?? { name: brand!, url: '', notes: '', sorts: [] } })}><Icon name="edit" size={16} /> {t('Marke bearbeiten')}</button>
         {/if}
       </div>
       <div class="tiles">
-        {#each sortTiles as t (t.key)}
-          <button class="tile" onclick={() => openSort(t.key)} class:dim={t.list.length === 0}>
+        {#each sortTiles as st (st.key)}
+          <button class="tile" onclick={() => openSort(st.key)} class:dim={st.list.length === 0}>
             <div class="swatches" aria-hidden="true">
-              {#each t.colors.slice(0, 12) as c}<span class="dot" style:background={c}></span>{:else}<span class="faint small">nicht im Bestand</span>{/each}
+              {#each st.colors.slice(0, 12) as c}<span class="dot" style:background={c}></span>{:else}<span class="faint small">{t('nicht im Bestand')}</span>{/each}
             </div>
-            <strong class="sname">{sortName(t.m, t.v) || 'Ohne Material'}</strong>
-            <span class="muted small num">{t.list.length} {t.list.length === 1 ? 'Spule' : 'Spulen'}{#if t.total}, {grams(t.total)}{/if}</span>
-            {#if t.low}<span class="badge warn">{t.low} knapp</span>{/if}
+            <strong class="sname">{sortName(st.m, st.v) || t('Ohne Material')}</strong>
+            <span class="muted small num">{tn(st.list.length, '{n} Spule', '{n} Spulen')}{#if st.total}, {grams(st.total)}{/if}</span>
+            {#if st.low}<span class="badge warn">{t('{n} knapp', { n: st.low })}</span>{/if}
           </button>
         {/each}
         <button class="tile add" onclick={() => newInContext()}>
           <Icon name="plus" size={22} />
-          <strong>Spule anlegen</strong>
-          <span class="faint small">für {brandLabel(brand!)}</span>
+          <strong>{t('Spule anlegen')}</strong>
+          <span class="faint small">{t('für {brand}', { brand: brandLabel(brand!) })}</span>
         </button>
       </div>
       {#if moreSorts.length}
         <div class="more">
-          <h3 class="small muted">Weitere Sorten von {brand} in der Filament-Liste</h3>
+          <h3 class="small muted">{t('Weitere Sorten von {brand} in der Filament-Liste', { brand })}</h3>
           <div class="chips">
             {#each moreSorts as c}
-              <button class="chip" onclick={() => newInContext({ material: c.material, variant: c.variant })} title="Spule dieser Sorte anlegen">
+              <button class="chip" onclick={() => newInContext({ material: c.material, variant: c.variant })} title={t('Spule dieser Sorte anlegen')}>
                 <Icon name="plus" size={12} /> {sortName(c.material, c.variant)}
               </button>
             {/each}
@@ -503,11 +504,11 @@
     {:else if shownSpools.length === 0}
       <div class="empty">
         {#if browse === 'brands'}
-          <h3>Von dieser Sorte ist nichts {status === 'active' ? 'im Bestand' : 'in dieser Auswahl'}</h3>
-          <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={16} /> Spule anlegen</button>
+          <h3>{status === 'active' ? t('Von dieser Sorte ist nichts im Bestand') : t('Von dieser Sorte ist nichts in dieser Auswahl')}</h3>
+          <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={16} /> {t('Spule anlegen')}</button>
         {:else}
-          <h3>Keine Spule passt zu diesem Filter</h3>
-          <button class="btn" onclick={() => { query = ''; material = null; family = null; location = ''; lowOnly = false; forceAll = false }}>Filter zurücksetzen</button>
+          <h3>{t('Keine Spule passt zu diesem Filter')}</h3>
+          <button class="btn" onclick={() => { query = ''; material = null; family = null; location = ''; lowOnly = false; forceAll = false }}>{t('Filter zurücksetzen')}</button>
         {/if}
       </div>
     {:else if view === 'shelf'}
@@ -516,7 +517,7 @@
           {#if g.name}
             <div class="shelf-head">
               <h2>{g.name}</h2>
-              <span class="muted num">{g.items.length} {g.items.length === 1 ? 'Spule' : 'Spulen'}, {grams(g.total)}</span>
+              <span class="muted num">{tn(g.items.length, '{n} Spule', '{n} Spulen')}, {grams(g.total)}</span>
             </div>
           {/if}
           <div class="cards">
@@ -537,20 +538,20 @@
                 <span class="no num">#{x.number}</span>
                 <div class="art"><SpoolGraphic colors={x.colors} pct={pct(x)} size={Math.round(cardSize * 0.61)} variant={x.variant} active={!!slot} /></div>
                 <div class="txt">
-                  <strong class="ellipsis">{x.colorName || 'Ohne Farbname'}</strong>
+                  <strong class="ellipsis">{x.colorName ? t(x.colorName) : t('Ohne Farbname')}</strong>
                   <span class="muted ellipsis small">{[browse === 'all' ? x.brand : '', spoolTitle(x)].filter(Boolean).join(' ')}</span>
                 </div>
                 <div class="amount">
                   <span class="display-num" class:low={isLow}>{grams(x.remaining)}</span>
-                  <span class="faint small num">von {grams(x.netWeight)}</span>
+                  <span class="faint small num">{t('von {g}', { g: grams(x.netWeight) })}</span>
                 </div>
                 <div class="bar"><i style:width="{pct(x) * 100}%" style:background={isLow ? 'var(--warn)' : x.colors[0]}></i></div>
                 <div class="foot">
                   {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.slot}</span>
                   {:else if x.location}<span class="badge"><Icon name="pin" size={11} /> {x.location}</span>{/if}
-                  {#if x.rfidUuid}<span class="badge" title="Bambu-Spule mit RFID">RFID</span>{/if}
-                  {#if x.status === 'empty'}<span class="badge bad">leer</span>{/if}
-                  {#if x.status === 'archived'}<span class="badge">archiviert</span>{/if}
+                  {#if x.rfidUuid}<span class="badge" title={t('Bambu-Spule mit RFID')}>RFID</span>{/if}
+                  {#if x.status === 'empty'}<span class="badge bad">{t('leer')}</span>{/if}
+                  {#if x.status === 'archived'}<span class="badge">{t('archiviert')}</span>{/if}
                 </div>
               </button>
             {/each}
@@ -562,7 +563,7 @@
         {#snippet cell(x, c)}
           {#if c === 'graphic'}<SpoolGraphic colors={x.colors} pct={pct(x)} size={30} variant={x.variant} />
           {:else if c === 'number'}<span class="num muted">#{x.number}</span>
-          {:else if c === 'color'}<strong>{x.colorName || '–'}</strong>
+          {:else if c === 'color'}<strong>{x.colorName ? t(x.colorName) : '–'}</strong>
           {:else if c === 'material'}{spoolTitle(x)}
           {:else if c === 'brand'}<span class="muted">{x.brand || '–'}</span>
           {:else if c === 'remaining'}<span class="num" class:low={isLowSpool(x)}>{grams(x.remaining)}</span>
@@ -574,7 +575,7 @@
           {:else if c === 'price'}<span class="num">{money(x.price, s.currency)}</span>
           {:else if c === 'bought'}<span class="muted">{date(x.purchaseDate)}</span>
           {:else if c === 'shop'}<span class="muted">{x.shop || '–'}</span>
-          {:else if c === 'forecast'}{@const f = app.forecastOf(x)}<span class="num" class:muted={!f?.days || f.days > s.forecastWarnDays} class:soon={f?.days != null && f.days <= s.forecastWarnDays} title={f?.perDay ? `${grams(f.perDay * 7)} je Woche verbraucht, ${f.spools.length > 1 ? `${f.spools.length} Spulen dieser Sorte` : 'eine Spule'}` : 'Im Zeitraum nicht verbraucht'}>{daysText(f?.days)}</span>
+          {:else if c === 'forecast'}{@const f = app.forecastOf(x)}<span class="num" class:muted={!f?.days || f.days > s.forecastWarnDays} class:soon={f?.days != null && f.days <= s.forecastWarnDays} title={f?.perDay ? (f.spools.length > 1 ? t('{g} je Woche verbraucht, {n} Spulen dieser Sorte', { g: grams(f.perDay * 7), n: f.spools.length }) : t('{g} je Woche verbraucht, eine Spule', { g: grams(f.perDay * 7) })) : t('Im Zeitraum nicht verbraucht')}>{daysText(f?.days)}</span>
           {:else if c === 'used'}<span class="muted">{relative(x.lastUsedAt)}</span>
           {:else if c === 'added'}<span class="muted">{date(x.createdAt)}</span>
           {:else if c === 'opened'}<span class="muted">{date(x.openedAt)}</span>
@@ -582,7 +583,7 @@
           {:else if c === 'temps'}<span class="num muted">{x.nozzleMin && x.nozzleMax ? `${x.nozzleMin}–${x.nozzleMax} °C` : '–'}{x.bedTemp ? ` / ${x.bedTemp} °C` : ''}</span>
           {:else if c === 'diameter'}<span class="num muted">{x.diameter}</span>
           {:else if c === 'lot'}<span class="muted">{x.lot || '–'}</span>
-          {:else if c === 'status'}<span class="muted">{x.status === 'active' ? 'im Bestand' : x.status === 'empty' ? 'leer' : 'archiviert'}</span>
+          {:else if c === 'status'}<span class="muted">{x.status === 'active' ? t('im Bestand') : x.status === 'empty' ? t('leer') : t('archiviert')}</span>
           {:else if c === 'notes'}<span class="muted">{x.notes}</span>{/if}
         {/snippet}
       </DataTable>
@@ -591,14 +592,14 @@
 
   {#if selected.size > 0}
     <div class="bulk">
-      <strong>{selected.size} ausgewählt</strong>
-      <button class="btn sm ghost" onclick={() => (selected = new Set(shownSpools.map((x) => x.id)))}>Alle</button>
+      <strong>{t('{n} ausgewählt', { n: selected.size })}</strong>
+      <button class="btn sm ghost" onclick={() => (selected = new Set(shownSpools.map((x) => x.id)))}>{t('Alle')}</button>
       <span class="grow"></span>
-      <button class="btn sm" onclick={() => setLocation([...selected])}><Icon name="pin" size={15} /> Ort</button>
-      <button class="btn sm" onclick={() => (app.labelSpools = [...selected])}><Icon name="qr" size={15} /> Etiketten</button>
-      <button class="btn sm" onclick={async () => { await app.run('spools.status', { ids: [...selected], status: 'archived' }, 'Archiviert'); selected = new Set() }}><Icon name="archive" size={15} /> Archivieren</button>
-      <button class="btn sm danger" onclick={() => remove([...selected])}><Icon name="trash" size={15} /> Löschen</button>
-      <button class="btn sm ghost icon" onclick={() => (selected = new Set())} aria-label="Auswahl aufheben"><Icon name="close" size={15} /></button>
+      <button class="btn sm" onclick={() => setLocation([...selected])}><Icon name="pin" size={15} /> {t('Ort')}</button>
+      <button class="btn sm" onclick={() => (app.labelSpools = [...selected])}><Icon name="qr" size={15} /> {t('Etiketten')}</button>
+      <button class="btn sm" onclick={async () => { await app.run('spools.status', { ids: [...selected], status: 'archived' }, t('Archiviert')); selected = new Set() }}><Icon name="archive" size={15} /> {t('Archivieren')}</button>
+      <button class="btn sm danger" onclick={() => remove([...selected])}><Icon name="trash" size={15} /> {t('Löschen')}</button>
+      <button class="btn sm ghost icon" onclick={() => (selected = new Set())} aria-label={t('Auswahl aufheben')}><Icon name="close" size={15} /></button>
     </div>
   {/if}
 </section>

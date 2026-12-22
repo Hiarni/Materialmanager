@@ -1,6 +1,7 @@
 import { call, on, inApp } from './api'
 import { dryState, lowLimit } from './util'
 import { forecasts, sortKey } from './insights'
+import { setLang, t } from './i18n.svelte'
 import type { AppInfo, AppState, Nozzle, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
 export type Page = 'home' | 'spools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
@@ -140,21 +141,21 @@ class AppStore {
     on('printer.status', (st: PrinterStatus) => {
       this.printers[st.id] = st
     })
-    on('toast', (t: { kind: Toast['kind']; text: string }) => this.toast(t.text, t.kind === ('error' as any) ? 'bad' : t.kind))
+    on('toast', (m: { kind: Toast['kind']; text: string }) => this.toast(m.text, m.kind === ('error' as any) ? 'bad' : m.kind))
     on('update.changed', (u: UpdateInfo) => (this.update = u))
     on('app.navigate', (p: Page) => this.go(p))
     on('downloads.added', (d: { name: string }) => {
       if (this.page !== 'downloads') this.newDownloads++
       // Die Zahl am Reiter kommt immer, die Meldung nur, wenn sie in den Einstellungen an ist
       if (this.data.settings.notifyDownloads)
-        this.toast(`Neue Druckdatei: ${d.name}`, 'info', this.page === 'downloads' ? undefined : { label: 'Ansehen', run: () => this.go('downloads') })
+        this.toast(t('Neue Druckdatei: {name}', { name: d.name }), 'info', this.page === 'downloads' ? undefined : { label: t('Ansehen'), run: () => this.go('downloads') })
     })
     on('job.review', (d: { id: string }) => {
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
     })
-    on('job.started', (d: { name: string; printer: string }) => this.toast(`${d.printer} druckt jetzt „${d.name}“`, 'info'))
+    on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
     on('job.ended', (d: { name: string; result: string; printer: string }) => {
-      const text = d.result === 'finished' ? `„${d.name}“ ist fertig` : d.result === 'failed' ? `„${d.name}“ ist fehlgeschlagen` : `„${d.name}“ wurde abgebrochen`
+      const text = d.result === 'finished' ? t('„{name}“ ist fertig', { name: d.name }) : d.result === 'failed' ? t('„{name}“ ist fehlgeschlagen', { name: d.name }) : t('„{name}“ wurde abgebrochen', { name: d.name })
       // Die Meldung von Windows kommt vom Programm selbst (Symbol im Infobereich)
       this.toast(text, d.result === 'finished' ? 'ok' : 'warn')
     })
@@ -165,6 +166,7 @@ class AppStore {
       call<PrinterStatus[]>('printers.status'),
     ])
     this.data = state
+    setLang(state.settings.language)
     this.info = info
     for (const p of printers) this.printers[p.id] = p
     await this.loadRoots()
@@ -184,8 +186,14 @@ class AppStore {
 
   async saveSettings(patch: Partial<Settings>) {
     const next = { ...$state.snapshot(this.data.settings), ...patch } as Settings
+    const langChanged = patch.language != null && patch.language !== this.data.settings.language
     this.data.settings = next
     await call('settings.save', next)
+    // Neue Sprache: einmal neu laden, damit auch fest gebaute Listen und Menüs umschalten
+    if (langChanged) {
+      setLang(next.language)
+      location.reload()
+    }
   }
 
   toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action']) {
@@ -195,7 +203,7 @@ class AppStore {
   }
 
   dismiss(id: number) {
-    this.toasts = this.toasts.filter((t) => t.id !== id)
+    this.toasts = this.toasts.filter((x) => x.id !== id)
   }
 
   error(e: unknown) {
@@ -214,13 +222,13 @@ class AppStore {
     }
   }
 
-  confirm(title: string, text: string, ok = 'OK', danger = false): Promise<boolean> {
+  confirm(title: string, text: string, ok = t('OK'), danger = false): Promise<boolean> {
     return new Promise((resolve) => {
       this.confirmReq = { title, text, ok, danger, resolve }
     })
   }
 
-  prompt(title: string, label: string, value = '', ok = 'Speichern', select?: [number, number]): Promise<string | null> {
+  prompt(title: string, label: string, value = '', ok = t('Speichern'), select?: [number, number]): Promise<string | null> {
     return new Promise((resolve) => {
       this.promptReq = { title, label, value, ok, select, resolve }
     })
@@ -273,11 +281,11 @@ class AppStore {
 }
 
 export function slotName(slot: string): string {
-  if (slot.startsWith('ext:')) return 'Externe Spule'
+  if (slot.startsWith('ext:')) return t('Externe Spule')
   const [, ams, tray] = slot.split(':')
   const a = Number(ams)
   if (a >= 128) return `AMS HT ${a - 127}`
-  return `AMS ${a + 1}, Fach ${Number(tray) + 1}`
+  return t('AMS {a}, Fach {n}', { a: a + 1, n: Number(tray) + 1 })
 }
 
 export const app = new AppStore()

@@ -10,6 +10,7 @@
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money } from '../lib/util'
+  import { t, locale } from '../lib/i18n.svelte'
 
   const req = app.printDialog!
   let entry = $state<FileEntry | null>(null)
@@ -38,7 +39,7 @@
   let at = $state(nextHour())
   const atDate = $derived(new Date(at))
   const atValid = $derived(!isNaN(atDate.getTime()) && atDate.getTime() > Date.now() - 60_000)
-  const atText = $derived(atValid ? atDate.toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
+  const atText = $derived(atValid ? atDate.toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
 
   const off = on('print.progress', (d: { id: string; percent: number }) => {
     if (d.id === printerId) progress = d.percent
@@ -77,9 +78,9 @@
     slots = next
   })
 
-  function trayLabel(t: TrayState) {
-    const sp = t.spoolId ? app.spoolsById.get(t.spoolId) : null
-    return `${slotName(t.slot)}: ${t.type}${sp ? ` – #${sp.number} ${sp.colorName}` : t.subBrand ? ` – ${t.subBrand}` : ''}${t.remain >= 0 ? ` (${t.remain} %)` : ''}`
+  function trayLabel(tray: TrayState) {
+    const sp = tray.spoolId ? app.spoolsById.get(tray.spoolId) : null
+    return `${slotName(tray.slot)}: ${tray.type}${sp ? ` – #${sp.number} ${t(sp.colorName)}` : tray.subBrand ? ` – ${tray.subBrand}` : ''}${tray.remain >= 0 ? ` (${tray.remain} %)` : ''}`
   }
 
   const nozzleIssues = $derived(
@@ -92,31 +93,31 @@
 
   const problems = $derived.by(() => {
     const p: string[] = []
-    if (!printer) p.push('Kein Drucker gewählt.')
-    else if (printer.link !== 'online') p.push(`${printer.name} ist nicht verbunden.`)
-    else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(`${printer.name} ist gerade beschäftigt (${printer.stage}).`)
+    if (!printer) p.push(t('Kein Drucker gewählt.'))
+    else if (printer.link !== 'online') p.push(t('{name} ist nicht verbunden.', { name: printer.name }))
+    else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: printer.stage }))
     p.push(...nozzleIssues)
-    if (info && !current?.sliced) p.push('Diese Platte ist nicht geslict.')
+    if (info && !current?.sliced) p.push(t('Diese Platte ist nicht geslict.'))
     for (const f of needs.filter((x) => x.grams > 0)) {
       const slot = slots[f.id - 1]
-      if (!slot) p.push(`Filament ${f.id} (${f.type}) hat kein Fach.`)
+      if (!slot) p.push(t('Filament {n} ({type}) hat kein Fach.', { n: f.id, type: f.type }))
       else {
-        const t = trays.find((x) => x.slot === slot)
-        if (t && !sameType(t.type, f.type)) p.push(`Filament ${f.id}: ${f.type} im Projekt, aber ${t.type} im Fach.`)
+        const tray = trays.find((x) => x.slot === slot)
+        if (tray && !sameType(tray.type, f.type)) p.push(t('Filament {n}: {type} im Projekt, aber {tray} im Fach.', { n: f.id, type: f.type, tray: tray.type }))
         // Reicht die Spule? Sonst ein Fach mit gleichem Material und ähnlicher Farbe als Ersatz nennen
-        const sp = t?.spoolId ? app.spoolsById.get(t.spoolId) : null
-        const left = sp ? sp.remaining : t && t.remain >= 0 && t.weight ? (t.weight * t.remain) / 100 : null
-        if (t && left != null && left < f.grams) {
-          const backup = trays.find((x) => x.slot !== slot && !x.empty && x.amsId < 128 && t.amsId < 128 && sameType(x.type, t.type)
-            && Math.min(...(x.colors.length ? x.colors : [x.color]).map((c) => colorDistance(c, t.color))) < 40 && !slots.includes(x.slot))
-          p.push(`${slotName(slot)}: noch ${grams(left)}, gebraucht ${grams(f.grams)}.` + (backup ? ` Ersatz liegt in ${slotName(backup.slot)}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.` : ' Kein Ersatz mit gleicher Farbe im AMS.'))
+        const sp = tray?.spoolId ? app.spoolsById.get(tray.spoolId) : null
+        const left = sp ? sp.remaining : tray && tray.remain >= 0 && tray.weight ? (tray.weight * tray.remain) / 100 : null
+        if (tray && left != null && left < f.grams) {
+          const backup = trays.find((x) => x.slot !== slot && !x.empty && x.amsId < 128 && tray.amsId < 128 && sameType(x.type, tray.type)
+            && Math.min(...(x.colors.length ? x.colors : [x.color]).map((c) => colorDistance(c, tray.color))) < 40 && !slots.includes(x.slot))
+          p.push(t('{slot}: noch {left}, gebraucht {need}.', { slot: slotName(slot), left: grams(left), need: grams(f.grams) }) + ' ' + (backup ? t('Ersatz liegt in {slot}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.', { slot: slotName(backup.slot) }) : t('Kein Ersatz mit gleicher Farbe im AMS.')))
         }
       }
     }
     if (s.planWarnQuiet && s.quietHours && current?.printSec) {
       const start = later && atValid ? new Date(at) : new Date()
       const end = new Date(start.getTime() + current.printSec * 1000)
-      if (overlapsQuiet(start, end, s.quietFrom, s.quietTo)) p.push(`Der Druck läuft in die Ruhezeit (${s.quietFrom}–${s.quietTo}), fertig etwa ${end.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}.`)
+      if (overlapsQuiet(start, end, s.quietFrom, s.quietTo)) p.push(t('Der Druck läuft in die Ruhezeit ({from}–{to}), fertig etwa {end}.', { from: s.quietFrom, to: s.quietTo, end: end.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) }))
     }
     return p
   })
@@ -133,7 +134,7 @@
         path: req.path, printerId, plate, slots: $state.snapshot(slots), bedLeveling, flowCali, vibrationCali: vibrationCali, timelapse,
         at: at.length === 16 ? at + ':00' : at,
       })
-      app.toast(`Geplant für ${atText} auf ${printer?.name}`, 'ok')
+      app.toast(t('Geplant für {at} auf {printer}', { at: atText, printer: printer?.name }), 'ok')
       app.printDialog = null
     } catch (e) {
       app.error(e)
@@ -148,7 +149,7 @@
     try {
       await app.saveSettings({ printBedLeveling: bedLeveling, printFlowCali: flowCali, printVibrationCali: vibrationCali, printTimelapse: timelapse })
       await call('printer.print', { id: printerId, path: req.path, plate, slots: $state.snapshot(slots), bedLeveling, flowCali, vibrationCali, timelapse })
-      app.toast(`Druckauftrag an ${printer?.name} gesendet`, 'ok')
+      app.toast(t('Druckauftrag an {printer} gesendet', { printer: printer?.name }), 'ok')
       app.printDialog = null
       app.printerTab = printerId
       app.go('printers')
@@ -161,9 +162,9 @@
   }
 </script>
 
-<Modal title="Drucken" subtitle={entry ? fileStem(entry.name) : ''} width={720} onclose={() => !busy && (app.printDialog = null)}>
+<Modal title={t('Drucken')} subtitle={entry ? fileStem(entry.name) : ''} width={720} onclose={() => !busy && (app.printDialog = null)}>
   {#if !info}
-    <p class="muted">Datei wird gelesen …</p>
+    <p class="muted">{t('Datei wird gelesen …')}</p>
   {:else}
     <div class="top">
       <div class="pv">
@@ -171,65 +172,65 @@
       </div>
       <div class="grow col">
         <label class="field">
-          <span>Drucker</span>
+          <span>{t('Drucker||einer')}</span>
           <select class="input" bind:value={printerId}>
             {#each app.data.printers as p}
-              <option value={p.id}>{p.name} ({app.printers[p.id]?.link === 'online' ? 'verbunden' : 'nicht verbunden'})</option>
+              <option value={p.id}>{p.name} ({app.printers[p.id]?.link === 'online' ? t('verbunden') : t('nicht verbunden')})</option>
             {/each}
           </select>
         </label>
         {#if info.plates.length > 1}
           <label class="field">
-            <span>Platte</span>
+            <span>{t('Platte')}</span>
             <select class="input" bind:value={plate}>
-              {#each info.plates as p}<option value={p.index} disabled={!p.sliced}>Platte {p.index}{p.name ? `: ${p.name}` : ''}{p.sliced ? ` (${duration(p.printSec)})` : ' (nicht geslict)'}</option>{/each}
+              {#each info.plates as p}<option value={p.index} disabled={!p.sliced}>{t('Platte {n}', { n: p.index })}{p.name ? `: ${p.name}` : ''}{p.sliced ? ` (${duration(p.printSec)})` : ` (${t('nicht geslict')})`}</option>{/each}
             </select>
           </label>
         {/if}
         <div class="facts muted small num">
           <span><Icon name="clock" size={13} /> {duration(current?.printSec)}</span>
           <span><Icon name="weight" size={13} /> {grams(current?.grams, 1)}</span>
-          {#if cost && cost.total > 0}<span title="Material {money(cost.material, s.currency)}{cost.energy ? `, Strom ${money(cost.energy, s.currency)}` : ''}"><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, s.currency)}</span>{/if}
+          {#if cost && cost.total > 0}<span title={t('Material {x}', { x: money(cost.material, s.currency) }) + (cost.energy ? t(', Strom {x}', { x: money(cost.energy, s.currency) }) : '')}><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, s.currency)}</span>{/if}
           {#if info.printerModel}<span><Icon name="printer" size={13} /> {info.printerModel}</span>{/if}
         </div>
       </div>
     </div>
 
-    <h3 class="sub">Filament zuordnen</h3>
+    <h3 class="sub">{t('Filament zuordnen')}</h3>
     <ul class="map">
       {#each needs.filter((f) => f.grams > 0 || needs.length === 1) as f}
-        {@const t = trays.find((x) => x.slot === slots[f.id - 1])}
+        {@const tray = trays.find((x) => x.slot === slots[f.id - 1])}
         <li>
           <span class="sw" style:background={f.color}></span>
           <span class="need"><strong>{f.type}</strong><br /><span class="muted small num">{grams(f.grams, 1)}</span></span>
           <Icon name="right" size={16} class="faint" />
-          <span class="sw" style:background={t?.color ?? 'transparent'} class:none={!t}></span>
+          <span class="sw" style:background={tray?.color ?? 'transparent'} class:none={!tray}></span>
           <select class="input grow" bind:value={slots[f.id - 1]}>
-            <option value={null}>Kein Fach</option>
+            <option value={null}>{t('Kein Fach')}</option>
             {#each trays as tr}<option value={tr.slot}>{trayLabel(tr)}</option>{/each}
           </select>
         </li>
       {:else}
-        <li class="muted">Keine Filamentangaben in der Datei.</li>
+        <li class="muted">{t('Keine Filamentangaben in der Datei.')}</li>
       {/each}
     </ul>
     {#if trays.length === 0 && printer?.link === 'online'}
-      <p class="muted small">Der Drucker meldet keine belegten Fächer.</p>
+      <p class="muted small">{t('Der Drucker meldet keine belegten Fächer.')}</p>
     {/if}
 
-    <h3 class="sub">Vor dem Druck</h3>
+    <h3 class="sub">{t('Vor dem Druck')}</h3>
     <div class="grid2">
-      <label class="check"><input type="checkbox" bind:checked={bedLeveling} /><span>Druckbett vermessen</span></label>
-      <label class="check"><input type="checkbox" bind:checked={flowCali} /><span>Flussrate kalibrieren</span></label>
-      <label class="check"><input type="checkbox" bind:checked={vibrationCali} /><span>Vibrationen kompensieren</span></label>
-      <label class="check"><input type="checkbox" bind:checked={timelapse} /><span>Zeitraffer aufnehmen</span></label>
+      <label class="check"><input type="checkbox" bind:checked={bedLeveling} /><span>{t('Druckbett vermessen')}</span></label>
+      <label class="check"><input type="checkbox" bind:checked={flowCali} /><span>{t('Flussrate kalibrieren')}</span></label>
+      <label class="check"><input type="checkbox" bind:checked={vibrationCali} /><span>{t('Vibrationen kompensieren')}</span></label>
+      <label class="check"><input type="checkbox" bind:checked={timelapse} /><span>{t('Zeitraffer aufnehmen')}</span></label>
     </div>
 
     <div class="when" class:on={later}>
-      <label class="check"><input type="checkbox" bind:checked={later} /><span><strong>Später starten</strong></span></label>
+      <label class="check"><input type="checkbox" bind:checked={later} /><span><strong>{t('Später starten')}</strong></span></label>
       {#if later}
         <input class="input dt" type="datetime-local" bind:value={at} min={localIso(new Date())} />
-        <span class="muted small">{atValid ? `Startet ${atText}, sobald ${printer?.name ?? 'der Drucker'} frei ist. Ist er 30 Minuten danach noch nicht frei, kommt ein Hinweis.` : 'Bitte eine Zeit in der Zukunft wählen.'}</span>
+        <span class="muted small">{atValid ? t('Startet {at}, sobald {printer} frei ist. Ist er 30 Minuten danach noch nicht frei, kommt ein Hinweis.', { at: atText, printer: printer?.name ?? t('der Drucker') }) : t('Bitte eine Zeit in der Zukunft wählen.')}</span>
       {/if}
     </div>
 
@@ -241,20 +242,20 @@
 
     {#if progress != null}
       <div class="up">
-        <span class="small muted">Übertrage an den Drucker … {Math.round(progress)} %</span>
+        <span class="small muted">{t('Übertrage an den Drucker … {p} %', { p: Math.round(progress) })}</span>
         <div class="bar"><i style:width="{progress}%"></i></div>
       </div>
     {/if}
   {/if}
 
   {#snippet footer()}
-    <span class="muted small">{later ? 'Die App muss zur Startzeit laufen (auch im Infobereich).' : 'Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.'}</span>
+    <span class="muted small">{later ? t('Die App muss zur Startzeit laufen (auch im Infobereich).') : t('Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.')}</span>
     <span class="grow"></span>
-    <button class="btn ghost" disabled={busy} onclick={() => (app.printDialog = null)}>Abbrechen</button>
+    <button class="btn ghost" disabled={busy} onclick={() => (app.printDialog = null)}>{t('Abbrechen')}</button>
     {#if later}
-      <button class="btn primary" disabled={busy || blocking} onclick={schedule}><Icon name="clock" size={16} /> Druck planen</button>
+      <button class="btn primary" disabled={busy || blocking} onclick={schedule}><Icon name="clock" size={16} /> {t('Druck planen')}</button>
     {:else}
-      <button class="btn primary" disabled={busy || blocking} onclick={start}><Icon name="print" size={16} /> Druck starten</button>
+      <button class="btn primary" disabled={busy || blocking} onclick={start}><Icon name="print" size={16} /> {t('Druck starten')}</button>
     {/if}
   {/snippet}
 </Modal>

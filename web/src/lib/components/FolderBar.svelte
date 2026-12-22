@@ -2,6 +2,7 @@
   // Pfadleiste: zeigt einen Ordner, öffnet ihn im Explorer und lässt ihn ändern
   import { app } from '../state.svelte'
   import Icon from './Icon.svelte'
+  import { t } from '../i18n.svelte'
 
   interface Props {
     label: string
@@ -16,7 +17,7 @@
   const shown = $derived(path || fallback)
 
   async function pick() {
-    const p = await app.run<string | null>('dialog.folder', { title: label + ' wählen', start: shown })
+    const p = await app.run<string | null>('dialog.folder', { title: t('{label} wählen', { label }), start: shown })
     if (p) onchange(p)
   }
 </script>
@@ -24,10 +25,10 @@
 <div class="fb" title={shown}>
   <Icon name="folder" size={15} />
   <span class="lab muted small">{label}</span>
-  <span class="path ellipsis">{shown || 'nicht gesetzt'}</span>
-  {#if shown}<button class="btn ghost sm" onclick={() => app.run('files.reveal', { path: shown })} title="Im Explorer öffnen"><Icon name="external" size={14} /></button>{/if}
-  <button class="btn ghost sm" onclick={pick}>Ändern</button>
-  {#if onreset && path}<button class="btn ghost sm" onclick={onreset} title="Zurück auf den Standardordner">Standard</button>{/if}
+  <span class="path ellipsis">{shown || t('nicht gesetzt')}</span>
+  {#if shown}<button class="btn ghost sm" onclick={() => app.run('files.reveal', { path: shown })} title={t('Im Explorer öffnen')}><Icon name="external" size={14} /></button>{/if}
+  <button class="btn ghost sm" onclick={pick}>{t('Ändern')}</button>
+  {#if onreset && path}<button class="btn ghost sm" onclick={onreset} title={t('Zurück auf den Standardordner')}>{t('Standard')}</button>{/if}
 </div>
 
 <style>

@@ -32,6 +32,7 @@
     <EmbeddedResource Include="wwwroot\**\*" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <EmbeddedResource Include="Resources\hms-de.json.gz" LogicalName="hms-de.json.gz" />
+    <EmbeddedResource Include="Resources\hms-en.json.gz" LogicalName="hms-en.json.gz" />
     <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Changelog.de.md" />
     <!-- ffmpeg für die Kamera (GPL, gyan.dev); entsteht beim Bauen, nicht im Repo -->
     <EmbeddedResource Include="..\..\ffmpeg\ffmpeg-bundle.zip" LogicalName="ffmpeg-bundle.zip" Condition="Exists('..\..\ffmpeg\ffmpeg-bundle.zip')" />

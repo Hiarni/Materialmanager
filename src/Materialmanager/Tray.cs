@@ -14,18 +14,21 @@ internal sealed class Tray : IDisposable
 
     public Tray(Icon icon)
     {
-        _update = new TrayMenu.Entry("\uE896", "Update installieren und neu starten", () => UpdateRequested?.Invoke()) { Visible = false, Accent = true, SeparatorBefore = true };
-        _menu = new TrayMenu(
+        _update = new TrayMenu.Entry("\uE896", "", () => UpdateRequested?.Invoke()) { Visible = false, Accent = true, SeparatorBefore = true };
+        _labelled =
         [
-            new TrayMenu.Entry("\uE8A7", "Öffnen", () => OpenRequested?.Invoke()) { Bold = true },
-            new TrayMenu.Entry("\uE790", "Spulen", () => PageRequested?.Invoke("spools")),
-            new TrayMenu.Entry("\uE8FD", "Warteschlange", () => PageRequested?.Invoke("queue")),
-            new TrayMenu.Entry("\uE749", "Drucker", () => PageRequested?.Invoke("printers")),
-            new TrayMenu.Entry("\uE90F", "Düsen", () => PageRequested?.Invoke("nozzles")),
-            new TrayMenu.Entry("\uE713", "Einstellungen", () => PageRequested?.Invoke("settings")),
-            _update,
-            new TrayMenu.Entry("\uE7E8", "Beenden", () => QuitRequested?.Invoke()) { SeparatorBefore = true },
-        ], icon.ToBitmap());
+            (new TrayMenu.Entry("\uE8A7", "", () => OpenRequested?.Invoke()) { Bold = true }, "Öffnen", "Open"),
+            (new TrayMenu.Entry("\uE790", "", () => PageRequested?.Invoke("spools")), "Spulen", "Spools"),
+            (new TrayMenu.Entry("\uE8FD", "", () => PageRequested?.Invoke("queue")), "Warteschlange", "Print queue"),
+            (new TrayMenu.Entry("\uE749", "", () => PageRequested?.Invoke("printers")), "Drucker", "Printers"),
+            (new TrayMenu.Entry("\uE90F", "", () => PageRequested?.Invoke("nozzles")), "Düsen", "Nozzles"),
+            (new TrayMenu.Entry("\uE713", "", () => PageRequested?.Invoke("settings")), "Einstellungen", "Settings"),
+            (new TrayMenu.Entry("\uE7E8", "", () => QuitRequested?.Invoke()) { SeparatorBefore = true }, "Beenden", "Quit"),
+        ];
+        Relabel();
+        var entries = _labelled.Select(x => x.Entry).ToList();
+        entries.Insert(entries.Count - 1, _update);
+        _menu = new TrayMenu([.. entries], icon.ToBitmap());
 
         _icon = new NotifyIcon { Icon = icon, Text = "Materialmanager" };
         _icon.MouseUp += (_, e) =>
@@ -33,6 +36,18 @@ internal sealed class Tray : IDisposable
             if (e.Button == MouseButtons.Left) OpenRequested?.Invoke();
             else if (e.Button == MouseButtons.Right) _menu.ShowAt(Cursor.Position);
         };
+    }
+
+    private readonly (TrayMenu.Entry Entry, string De, string En)[] _labelled;
+    private string? _updateVersion;
+
+    /// <summary>Beschriftungen in der eingestellten Sprache (auch nach einem Sprachwechsel).</summary>
+    public void Relabel()
+    {
+        foreach (var (e, de, en) in _labelled) e.Text = Util.Tr.T(de, en);
+        _update.Text = _updateVersion != null
+            ? Util.Tr.T($"Update {_updateVersion} installieren", $"Install update {_updateVersion}")
+            : Util.Tr.T("Update installieren und neu starten", "Install update and restart");
     }
 
     public bool Visible
@@ -59,7 +74,8 @@ internal sealed class Tray : IDisposable
     public void SetUpdate(string? version)
     {
         _update.Visible = version != null;
-        if (version != null) _update.Text = $"Update {version} installieren";
+        _updateVersion = version;
+        Relabel();
     }
 
     /// <summary>Eigene Hinweiskarte unten rechts. page = Seite, die ein Klick öffnet.</summary>
@@ -68,11 +84,11 @@ internal sealed class Tray : IDisposable
         Action? open = page != null ? () => PageRequested?.Invoke(page) : () => OpenRequested?.Invoke();
         Toast.Show(title, text, kind, open, page switch
         {
-            "printers" => "Zu den Druckern",
-            "spools" => "Spulen ansehen",
-            "downloads" => "Zu den Downloads",
-            "settings" => "Ansehen",
-            _ => "Öffnen",
+            "printers" => Util.Tr.T("Zu den Druckern", "Go to printers"),
+            "spools" => Util.Tr.T("Spulen ansehen", "View spools"),
+            "downloads" => Util.Tr.T("Zu den Downloads", "Go to downloads"),
+            "settings" => Util.Tr.T("Ansehen", "View"),
+            _ => Util.Tr.T("Öffnen", "Open"),
         });
     }
 

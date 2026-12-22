@@ -4,6 +4,7 @@
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import type { PrinterConfig } from '../lib/types'
+  import { t } from '../lib/i18n.svelte'
 
   let { config, onclose }: { config: PrinterConfig | null; onclose: () => void } = $props()
 
@@ -31,7 +32,7 @@
   }
 
   async function save() {
-    const r = await app.run('printers.save', $state.snapshot(p), isNew ? 'Drucker hinzugefügt' : 'Gespeichert')
+    const r = await app.run('printers.save', $state.snapshot(p), isNew ? t('Drucker hinzugefügt') : t('Gespeichert'))
     if (r) {
       app.printerTab = p.id
       onclose()
@@ -39,82 +40,83 @@
   }
 
   async function del() {
-    const ok = await app.confirm('Drucker entfernen?', `${p.name} wird aus dem Materialmanager entfernt. Druckverlauf und Spulen bleiben erhalten.`, 'Entfernen', true)
+    const ok = await app.confirm(t('Drucker entfernen?'), t('{name} wird aus dem Materialmanager entfernt. Druckverlauf und Spulen bleiben erhalten.', { name: p.name }), t('Entfernen'), true)
     if (!ok) return
-    await app.run('printers.delete', { id: p.id }, 'Drucker entfernt')
+    await app.run('printers.delete', { id: p.id }, t('Drucker entfernt'))
     app.printerTab = null
     onclose()
   }
 </script>
 
-<Modal title={isNew ? 'Drucker verbinden' : `${p.name} bearbeiten`} width={760} {onclose}>
+<Modal title={isNew ? t('Drucker verbinden') : t('{name} bearbeiten', { name: p.name })} width={760} {onclose}>
   <div class="cols">
     <form id="printer-form" class="form" onsubmit={(e) => { e.preventDefault(); save() }}>
       <div class="grid2">
-        <label class="field"><span>Name</span><input class="input" bind:value={p.name} /></label>
+        <label class="field"><span>{t('Name')}</span><input class="input" bind:value={p.name} /></label>
         <label class="field">
-          <span>Modell</span>
-          <select class="input" bind:value={p.model}>{#each models as m}<option value={m}>{m}</option>{/each}</select>
+          <span>{t('Modell')}</span>
+          <select class="input" bind:value={p.model}>{#each models as m}<option value={m}>{t(m)}</option>{/each}</select>
         </label>
         <label class="field span2">
-          <span>IP-Adresse</span>
-          <input class="input num" bind:value={p.host} placeholder="z. B. 192.168.1.50" />
+          <span>{t('IP-Adresse')}</span>
+          <input class="input num" bind:value={p.host} placeholder={t('z. B. 192.168.1.50')} />
         </label>
         <label class="field span2">
-          <span>Seriennummer</span>
-          <input class="input num" bind:value={p.serial} placeholder="z. B. 0948BB540200427" style="text-transform:uppercase" />
+          <span>{t('Seriennummer')}</span>
+          <input class="input num" bind:value={p.serial} placeholder={t('z. B. 0948BB540200427')} style="text-transform:uppercase" />
         </label>
         <label class="field span2">
-          <span>Zugangscode (LAN)</span>
+          <span>{t('Zugangscode (LAN)')}</span>
           <div class="input-group">
             <input class="input num" type={showCode ? 'text' : 'password'} bind:value={p.accessCode} autocomplete="off" />
-            <button type="button" class="eye" onclick={() => (showCode = !showCode)} aria-label="Anzeigen"><Icon name="eye" size={16} /></button>
+            <button type="button" class="eye" onclick={() => (showCode = !showCode)} aria-label={t('Anzeigen')}><Icon name="eye" size={16} /></button>
           </div>
         </label>
         <label class="field">
-          <span>Kamera</span>
+          <span>{t('Kamera')}</span>
           <select class="input" bind:value={p.camera}>
-            <option value="auto">Automatisch</option>
+            <option value="auto">{t('Automatisch')}</option>
             <option value="rtsp">RTSPS (X1, H2, H3, P2S)</option>
             <option value="jpeg">JPEG (P1, A1)</option>
-            <option value="off">Aus</option>
+            <option value="off">{t('Aus')}</option>
           </select>
         </label>
-        <label class="check end"><input type="checkbox" bind:checked={p.enabled} /><span>Verbindung aktiv</span></label>
+        <label class="check end"><input type="checkbox" bind:checked={p.enabled} /><span>{t('Verbindung aktiv')}</span></label>
       </div>
 
       <div class="test">
         <button type="button" class="btn" disabled={!valid || testing} onclick={runTest}>
-          <Icon name="bolt" size={16} /> {testing ? 'Teste … (bis 15 s)' : 'Verbindung testen'}
+          <Icon name="bolt" size={16} /> {testing ? t('Teste … (bis 15 s)') : t('Verbindung testen')}
         </button>
         {#if test}
           <ul class="results">
-            <li class:ok={test.mqtt === 'ok'}><Icon name={test.mqtt === 'ok' ? 'check' : 'alert'} size={15} /> Status (MQTT): {test.mqtt === 'ok' ? 'verbunden' : test.mqtt}</li>
-            <li class:ok={test.ftp.startsWith('ok')}><Icon name={test.ftp.startsWith('ok') ? 'check' : 'alert'} size={15} /> Speicher (FTPS): {test.ftp.startsWith('ok') ? test.ftp.slice(4) : test.ftp}</li>
-            {#if test.firmware}<li class="ok"><Icon name="info" size={15} /> Firmware {test.firmware}</li>{/if}
+            <li class:ok={test.mqtt === 'ok'}><Icon name={test.mqtt === 'ok' ? 'check' : 'alert'} size={15} /> {t('Status (MQTT): {v}', { v: test.mqtt === 'ok' ? t('verbunden') : test.mqtt })}</li>
+            <li class:ok={test.ftp.startsWith('ok')}><Icon name={test.ftp.startsWith('ok') ? 'check' : 'alert'} size={15} /> {t('Speicher (FTPS): {v}', { v: test.ftp.startsWith('ok') ? test.ftp.slice(4) : test.ftp })}</li>
+            {#if test.firmware}<li class="ok"><Icon name="info" size={15} /> {t('Firmware {v}', { v: test.firmware })}</li>{/if}
           </ul>
         {/if}
       </div>
     </form>
 
     <div class="help">
-      <h3>So geht es ohne Cloud</h3>
+      <h3>{t('So geht es ohne Cloud')}</h3>
       <ol>
-        <li>Am Drucker <strong>Einstellungen → Netzwerk</strong> öffnen und <strong>Nur-LAN-Modus</strong> einschalten.</li>
-        <li>Darunter den <strong>Entwicklermodus</strong> einschalten. Erst dann lässt der Drucker andere Programme als Bambu Studio zu.</li>
-        <li>IP-Adresse und <strong>Zugangscode</strong> stehen auf derselben Seite, die Seriennummer unter <strong>Einstellungen → Gerät</strong>.</li>
-        <li>Für das Kamerabild bei H2/H3-Modellen „LAN-Liveansicht“ einschalten.</li>
+        <!-- eigene, feste Texte aus dem Wörterbuch -->
+        <li>{@html t('Am Drucker <strong>Einstellungen → Netzwerk</strong> öffnen und <strong>Nur-LAN-Modus</strong> einschalten.')}</li>
+        <li>{@html t('Darunter den <strong>Entwicklermodus</strong> einschalten. Erst dann lässt der Drucker andere Programme als Bambu Studio zu.')}</li>
+        <li>{@html t('IP-Adresse und <strong>Zugangscode</strong> stehen auf derselben Seite, die Seriennummer unter <strong>Einstellungen → Gerät</strong>.')}</li>
+        <li>{t('Für das Kamerabild bei H2/H3-Modellen „LAN-Liveansicht“ einschalten.')}</li>
       </ol>
-      <p class="muted small">Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App funktioniert dann nur im selben Netz. Bambu Lab unterstützt den Entwicklermodus offiziell nicht; für die H3C ist er noch nicht bestätigt.</p>
-      <p class="muted small">Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem. Drucke buchst du dann mit „Gedruckt“ von Hand.</p>
+      <p class="muted small">{t('Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App funktioniert dann nur im selben Netz. Bambu Lab unterstützt den Entwicklermodus offiziell nicht; für die H3C ist er noch nicht bestätigt.')}</p>
+      <p class="muted small">{t('Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem. Drucke buchst du dann mit „Gedruckt“ von Hand.')}</p>
     </div>
   </div>
 
   {#snippet footer()}
-    {#if !isNew}<button class="btn danger" onclick={del}><Icon name="trash" size={16} /> Entfernen</button>{/if}
+    {#if !isNew}<button class="btn danger" onclick={del}><Icon name="trash" size={16} /> {t('Entfernen')}</button>{/if}
     <span class="grow"></span>
-    <button class="btn ghost" onclick={onclose}>Abbrechen</button>
-    <button class="btn primary" type="submit" form="printer-form" disabled={!valid}>{isNew ? 'Verbinden' : 'Speichern'}</button>
+    <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
+    <button class="btn primary" type="submit" form="printer-form" disabled={!valid}>{isNew ? t('Verbinden') : t('Speichern')}</button>
   {/snippet}
 </Modal>
 

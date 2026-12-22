@@ -1,6 +1,7 @@
 <script lang="ts">
   // Reiter unter einem Eintrag der Seitenleiste: „Druckdateien“ (Archiv, Warteschlange, Downloads) und „Drucker“ (Drucker, Düsen)
   import { app, type Page } from '../state.svelte'
+  import { t } from '../i18n.svelte'
 
   interface Props {
     group: 'prints' | 'printer'
@@ -13,23 +14,23 @@
   const tabs = $derived<{ id: Page; label: string; count?: number | null; fresh?: boolean }[]>(
     group === 'prints'
       ? [
-          { id: 'files', label: 'Archiv' },
-          { id: 'queue', label: 'Warteschlange', count: queueCount || null },
-          { id: 'downloads', label: 'Downloads', count: app.newDownloads || null, fresh: app.newDownloads > 0 },
+          { id: 'files', label: t('Archiv') },
+          { id: 'queue', label: t('Warteschlange'), count: queueCount || null },
+          { id: 'downloads', label: t('Downloads'), count: app.newDownloads || null, fresh: app.newDownloads > 0 },
         ]
       : [
-          { id: 'printers', label: app.data.printers.length > 1 ? 'Drucker' : 'Status' },
-          { id: 'nozzles', label: 'Düsen', count: spares || null },
+          { id: 'printers', label: app.data.printers.length > 1 ? t('Drucker') : t('Status') },
+          { id: 'nozzles', label: t('Düsen'), count: spares || null },
         ],
   )
 </script>
 
-<h1 class="tt">{group === 'prints' ? 'Druckdateien' : 'Drucker'}</h1>
-<nav class="tabs" aria-label={group === 'prints' ? 'Druckdateien' : 'Drucker'}>
-  {#each tabs as t (t.id)}
-    <button class:on={app.page === t.id} onclick={() => app.go(t.id)} aria-current={app.page === t.id ? 'page' : undefined}>
-      {t.label}
-      {#if t.count}<span class="n num" class:fresh={t.fresh}>{t.count}</span>{/if}
+<h1 class="tt">{group === 'prints' ? t('Druckdateien') : t('Drucker')}</h1>
+<nav class="tabs" aria-label={group === 'prints' ? t('Druckdateien') : t('Drucker')}>
+  {#each tabs as tab (tab.id)}
+    <button class:on={app.page === tab.id} onclick={() => app.go(tab.id)} aria-current={app.page === tab.id ? 'page' : undefined}>
+      {tab.label}
+      {#if tab.count}<span class="n num" class:fresh={tab.fresh}>{tab.count}</span>{/if}
     </button>
   {/each}
 </nav>

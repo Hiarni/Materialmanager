@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Materialmanager.Data;
 using Materialmanager.Files;
+using Materialmanager.Util;
 
 namespace Materialmanager.Printer;
 
@@ -253,7 +254,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (changes.Count > 0)
             _store.Write(d => { foreach (var c in changes) c(d); });
         if (created.Count > 0)
-            Notify?.Invoke("toast", new { kind = "info", text = $"Neue Bambu-Spule erkannt und angelegt: {string.Join(", ", created)}" });
+            Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Neue Bambu-Spule erkannt und angelegt: ", "New Bambu spool detected and added: ") + string.Join(", ", created) });
         return st;
     }
 
@@ -333,7 +334,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (!_coolWatch.TryRemove(st.Id, out _)) return;
         var name = Library.StripExt(w.Name);
         Notify?.Invoke("printer.cooled", new { id = st.Id, printer = st.Name, name, temp = Math.Round(bed) });
-        PushRequest?.Invoke("cooled", "Teil kann runter", $"{name} auf {st.Name}: Druckbett hat {Math.Round(bed)} °C", "ok", null);
+        PushRequest?.Invoke("cooled", Tr.T("Teil kann runter", "Part can come off"), Tr.T($"{name} auf {st.Name}: Druckbett hat {Math.Round(bed)} °C", $"{name} on {st.Name}: bed is at {Math.Round(bed)} °C"), "ok", null);
         if (s.CoolLightOff && st.Light == true) _ = p.SetLight(false).ContinueWith(t => Log.Error("Licht", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
     }
 
@@ -364,7 +365,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (d.Jobs.Count > 3000) d.Jobs.RemoveRange(0, d.Jobs.Count - 3000);
         });
         Notify?.Invoke("job.started", new { id = job.Id, name = job.Name, printer = st.Name });
-        PushRequest?.Invoke("started", "Druck gestartet", $"{Library.StripExt(job.Name)} auf {st.Name}", "info", null);
+        PushRequest?.Invoke("started", Tr.T("Druck gestartet", "Print started"), Tr.T($"{Library.StripExt(job.Name)} auf {st.Name}", $"{Library.StripExt(job.Name)} on {st.Name}"), "info", null);
 
         // Druck wurde z. B. aus Bambu Studio gestartet: 3MF vom Drucker holen, um den Verbrauch zu kennen
         if (local == null) _ = FetchJobFileFromPrinter(p.Config, job.Id, st);
@@ -373,7 +374,7 @@ public sealed class PrinterManager : IAsyncDisposable
             Task.Run(() =>
             {
                 try { StartRecording(st.Id, job.Id, false); }
-                catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = "Videoaufnahme: " + ex.Message }); }
+                catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + ex.Message }); }
             });
         return job.Id;
     }
@@ -388,7 +389,7 @@ public sealed class PrinterManager : IAsyncDisposable
             && _almostSent.TryAdd(jobId, 0))
         {
             Notify?.Invoke("job.almost", new { id = jobId, name, printer = st.Name, minutes = st.RemainingMin });
-            PushRequest?.Invoke("almost", "Druck fast fertig", $"{name} auf {st.Name}: noch {st.RemainingMin} min", "info", null);
+            PushRequest?.Invoke("almost", Tr.T("Druck fast fertig", "Print almost done"), Tr.T($"{name} auf {st.Name}: noch {st.RemainingMin} min", $"{name} on {st.Name}: {st.RemainingMin} min left"), "info", null);
         }
         if (st.Layer >= 2 && (s.FirstLayerPhoto || Util.Push.Wants(s, "firstlayer", DateTime.Now)) && _firstLayerSent.TryAdd(jobId, 0))
             _ = FirstLayer(st.Id, st.Name, jobId, name, s.FirstLayerPhoto);
@@ -405,7 +406,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j) j.FirstLayerPhoto = true; });
                 Notify?.Invoke("job.updated", new { id = jobId });
             }
-            PushRequest?.Invoke("firstlayer", "Erste Schicht fertig", $"{name} auf {printer}" + (photo == null ? " (kein Kamerabild)" : ""), "info",
+            PushRequest?.Invoke("firstlayer", Tr.T("Erste Schicht fertig", "First layer done"), Tr.T($"{name} auf {printer}", $"{name} on {printer}") + (photo == null ? Tr.T(" (kein Kamerabild)", " (no camera image)") : ""), "info",
                 WantsPhotoFor("firstlayer") ? photo : null);
         }
         catch (Exception ex) { Log.Error("Foto", ex); }
@@ -561,7 +562,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (mode == "auto" && hasUsage && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
         {
             Book(job.Id, job.Filaments);
-            Notify?.Invoke("toast", new { kind = "ok", text = $"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g" });
+            Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
         }
         else if (mode != "off" && hasUsage)
         {
@@ -616,8 +617,8 @@ public sealed class PrinterManager : IAsyncDisposable
         catch (Exception ex) { Log.Error("Foto", ex); }
 
         var name = Library.StripExt(job.Name);
-        var title = result switch { "finished" => "Druck fertig", "failed" => "Druck fehlgeschlagen", _ => "Druck abgebrochen" };
-        var text = $"{name} auf {printer}";
+        var title = result switch { "finished" => Tr.T("Druck fertig", "Print finished"), "failed" => Tr.T("Druck fehlgeschlagen", "Print failed"), _ => Tr.T("Druck abgebrochen", "Print cancelled") };
+        var text = Tr.T($"{name} auf {printer}", $"{name} on {printer}");
         if (job.DurationSec is int sec && sec > 0) text += $" · {sec / 3600}:{sec / 60 % 60:00} h";
         if (job.ErrorText != null) text += "\n" + job.ErrorText;
         PushRequest?.Invoke(ev, title, text, result == "finished" ? "ok" : "error", WantsPhotoFor(ev) ? photo : null);
@@ -678,7 +679,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == job.Id) is { } j) j.Timelapse = target; });
                 Notify?.Invoke("job.updated", new { id = job.Id });
-                Notify?.Invoke("toast", new { kind = "ok", text = $"Zeitraffer von „{Library.StripExt(job.Name)}“ gespeichert" });
+                Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Zeitraffer von „{Library.StripExt(job.Name)}“ gespeichert", $"Timelapse of “{Library.StripExt(job.Name)}” saved") });
                 if (s.DeleteTimelapseOnPrinter)
                 {
                     try { await PrinterStorage.Delete(cfg, fresh.Path); }
@@ -747,8 +748,8 @@ public sealed class PrinterManager : IAsyncDisposable
                     _lastScheduledStart[sp.PrinterId] = DateTime.Now;
                     await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { });
                     _store.Write(d => d.Scheduled.RemoveAll(x => x.Id == sp.Id));
-                    Notify?.Invoke("toast", new { kind = "ok", text = $"Geplanter Druck „{name}“ auf {p.Config.Name} gestartet" });
-                    PushRequest?.Invoke("scheduled", "Geplanter Druck gestartet", $"{name} auf {p.Config.Name}", "info", null);
+                    Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Geplanter Druck „{name}“ auf {p.Config.Name} gestartet", $"Scheduled print “{name}” started on {p.Config.Name}") });
+                    PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck gestartet", "Scheduled print started"), Tr.T($"{name} auf {p.Config.Name}", $"{name} on {p.Config.Name}"), "info", null);
                 }
                 catch (Exception ex) { FailScheduled(sp, name, ex.Message); }
                 Notify?.Invoke("schedule.changed", new { });
@@ -765,8 +766,8 @@ public sealed class PrinterManager : IAsyncDisposable
             if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "failed"; x.Error = error; }
         });
         Notify?.Invoke("schedule.changed", new { });
-        Notify?.Invoke("toast", new { kind = "error", text = $"Geplanter Druck „{name}“ nicht gestartet: {error}" });
-        PushRequest?.Invoke("scheduled", "Geplanter Druck nicht gestartet", $"{name}: {error}", "error", null);
+        Notify?.Invoke("toast", new { kind = "error", text = Tr.T($"Geplanter Druck „{name}“ nicht gestartet: {error}", $"Scheduled print “{name}” not started: {error}") });
+        PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck nicht gestartet", "Scheduled print not started"), $"{name}: {error}", "error", null);
     }
 
     /// <summary>Bucht alle Filamente eines Drucks in einem Schritt: entweder alles oder nichts.</summary>
@@ -917,18 +918,18 @@ public sealed class PrinterManager : IAsyncDisposable
                 try
                 {
                     StartRecording(printerId, session.JobId, session.Manual, session.Part + 1);
-                    Notify?.Invoke("toast", new { kind = "info", text = "Kamera kurz unterbrochen, Aufnahme läuft in einem neuen Teil weiter" });
+                    Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Kamera kurz unterbrochen, Aufnahme läuft in einem neuen Teil weiter", "Camera briefly interrupted, recording continues in a new part") });
                 }
                 catch (Exception ex)
                 {
-                    Notify?.Invoke("toast", new { kind = "error", text = "Videoaufnahme beendet: " + ex.Message });
+                    Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: ", "Video recording stopped: ") + ex.Message });
                     if (_liveViaRec.TryRemove(printerId, out _)) CameraFailed?.Invoke(printerId, ex.Message);
                 }
             });
         }
         else
         {
-            Notify?.Invoke("toast", new { kind = "error", text = "Videoaufnahme beendet: " + error });
+            Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: ", "Video recording stopped: ") + error });
             if (_liveViaRec.TryRemove(printerId, out _)) CameraFailed?.Invoke(printerId, error);
         }
         Notify?.Invoke("recording.changed", new { id = printerId, recording = false });

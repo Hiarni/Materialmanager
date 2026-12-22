@@ -6,6 +6,7 @@
   import type { FileEntry } from '../types'
   import { grams, pct, spoolTitle, debounce } from '../util'
   import { startPrint, canPrint } from '../fileActions.svelte'
+  import { t } from '../i18n.svelte'
 
   let { onclose }: { onclose: () => void } = $props()
 
@@ -61,25 +62,25 @@
 
   const base = $derived.by<Cmd[]>(() => {
     const c: Cmd[] = []
-    for (const [p, label, icon, keys] of pages) c.push({ id: 'p:' + p, group: 'Gehe zu', label, icon, keys, run: () => app.go(p) })
+    for (const [p, label, icon, keys] of pages) c.push({ id: 'p:' + p, group: 'Gehe zu', label: t(label), icon, keys: keys ? t(keys) : undefined, run: () => app.go(p) })
     c.push(
-      { id: 'a:spool', group: 'Aktion', label: 'Neue Spule anlegen', icon: 'plus', run: () => app.newSpool() },
-      { id: 'a:nozzle', group: 'Aktion', label: 'Neue Düse eintragen', icon: 'nozzle', run: () => app.newNozzle() },
-      { id: 'a:theme', group: 'Aktion', label: app.data.settings.theme === 'light' ? 'Dunkles Farbschema' : 'Helles Farbschema', icon: 'sun', run: () => app.saveSettings({ theme: app.data.settings.theme === 'light' ? 'dark' : 'light' }) },
-      { id: 'a:side', group: 'Aktion', label: 'Seitenleiste ein- oder ausklappen', icon: 'sidebar', keys: 'Strg+B', run: () => app.saveSettings({ sidebarCollapsed: !app.data.settings.sidebarCollapsed }) },
-      { id: 'a:backup', group: 'Aktion', label: 'Jetzt sichern', icon: 'save', run: () => app.run('backup.now', {}, 'Gesichert') },
-      { id: 'a:update', group: 'Aktion', label: 'Nach Updates suchen', icon: 'refresh', run: () => { app.run('update.check'); settings('update') } },
-      { id: 'a:gh', group: 'Aktion', label: 'Materialmanager auf GitHub öffnen', icon: 'github', run: () => call('app.openUrl', { url: 'https://github.com/Hiarni/Materialmanager' }) },
-      { id: 'a:bug', group: 'Aktion', label: 'Fehler melden', hint: 'Issue auf GitHub', icon: 'bug', run: () => call('app.openUrl', { url: 'https://github.com/Hiarni/Materialmanager/issues/new' }) },
-      { id: 'a:quit', group: 'Aktion', label: 'Programm beenden', icon: 'power', run: () => call('app.quit') },
+      { id: 'a:spool', group: 'Aktion', label: t('Neue Spule anlegen'), icon: 'plus', run: () => app.newSpool() },
+      { id: 'a:nozzle', group: 'Aktion', label: t('Neue Düse eintragen'), icon: 'nozzle', run: () => app.newNozzle() },
+      { id: 'a:theme', group: 'Aktion', label: app.data.settings.theme === 'light' ? t('Dunkles Farbschema') : t('Helles Farbschema'), icon: 'sun', run: () => app.saveSettings({ theme: app.data.settings.theme === 'light' ? 'dark' : 'light' }) },
+      { id: 'a:side', group: 'Aktion', label: t('Seitenleiste ein- oder ausklappen'), icon: 'sidebar', keys: t('Strg+B'), run: () => app.saveSettings({ sidebarCollapsed: !app.data.settings.sidebarCollapsed }) },
+      { id: 'a:backup', group: 'Aktion', label: t('Jetzt sichern'), icon: 'save', run: () => app.run('backup.now', {}, t('Gesichert')) },
+      { id: 'a:update', group: 'Aktion', label: t('Nach Updates suchen'), icon: 'refresh', run: () => { app.run('update.check'); settings('update') } },
+      { id: 'a:gh', group: 'Aktion', label: t('Materialmanager auf GitHub öffnen'), icon: 'github', run: () => call('app.openUrl', { url: 'https://github.com/Hiarni/Materialmanager' }) },
+      { id: 'a:bug', group: 'Aktion', label: t('Fehler melden'), hint: t('Issue auf GitHub'), icon: 'bug', run: () => call('app.openUrl', { url: 'https://github.com/Hiarni/Materialmanager/issues/new' }) },
+      { id: 'a:quit', group: 'Aktion', label: t('Programm beenden'), icon: 'power', run: () => call('app.quit') },
     )
     for (const p of app.printerList) {
       if (p.link !== 'online') continue
-      if (p.stage === 'RUNNING') c.push({ id: 'pp:' + p.id, group: 'Drucker', label: `${p.name}: Pause`, icon: 'pause', run: () => app.run('printer.cmd', { id: p.id, cmd: 'pause' }) })
-      if (p.stage === 'PAUSE') c.push({ id: 'pr:' + p.id, group: 'Drucker', label: `${p.name}: Fortsetzen`, icon: 'play', run: () => app.run('printer.cmd', { id: p.id, cmd: 'resume' }) })
-      c.push({ id: 'pl:' + p.id, group: 'Drucker', label: `${p.name}: Licht ${p.light ? 'aus' : 'an'}`, icon: 'sun', run: () => app.run('printer.cmd', { id: p.id, cmd: 'light', on: !p.light }) })
+      if (p.stage === 'RUNNING') c.push({ id: 'pp:' + p.id, group: 'Drucker', label: t('{name}: Pause', { name: p.name }), icon: 'pause', run: () => app.run('printer.cmd', { id: p.id, cmd: 'pause' }) })
+      if (p.stage === 'PAUSE') c.push({ id: 'pr:' + p.id, group: 'Drucker', label: t('{name}: Fortsetzen', { name: p.name }), icon: 'play', run: () => app.run('printer.cmd', { id: p.id, cmd: 'resume' }) })
+      c.push({ id: 'pl:' + p.id, group: 'Drucker', label: p.light ? t('{name}: Licht aus', { name: p.name }) : t('{name}: Licht an', { name: p.name }), icon: 'sun', run: () => app.run('printer.cmd', { id: p.id, cmd: 'light', on: !p.light }) })
     }
-    for (const [id, label, hint] of sections) c.push({ id: 's:' + id, group: 'Einstellungen', label, hint, icon: 'settings', run: () => settings(id) })
+    for (const [id, label, hint] of sections) c.push({ id: 's:' + id, group: 'Einstellungen', label: t(label), hint: t(hint), icon: 'settings', run: () => settings(id) })
     return c
   })
 
@@ -87,12 +88,12 @@
 
   /** Alle Wörter müssen vorkommen; Treffer am Wortanfang zählen mehr. */
   function score(text: string, words: string[]): number {
-    const t = norm(text)
+    const tx = norm(text)
     let s = 0
     for (const w of words) {
-      const i = t.indexOf(w)
+      const i = tx.indexOf(w)
       if (i < 0) return -1
-      s += i === 0 ? 3 : /\s|#/.test(t[i - 1]) ? 2 : 1
+      s += i === 0 ? 3 : /\s|#/.test(tx[i - 1]) ? 2 : 1
     }
     return s
   }
@@ -106,14 +107,14 @@
       if (s >= 0) out.push({ c, s: s + (c.group === 'Gehe zu' ? 1 : 0) })
     }
     for (const sp of app.data.spools) {
-      const text = `#${sp.number} ${sp.brand} ${spoolTitle(sp)} ${sp.colorName} ${sp.location} ${sp.tags.join(' ')}`
+      const text = `#${sp.number} ${sp.brand} ${spoolTitle(sp)} ${sp.colorName} ${t(sp.colorName)} ${sp.location} ${sp.tags.join(' ')}`
       const s = score(text, words)
       if (s < 0) continue
       out.push({
         s: s - (sp.status === 'active' ? 0 : 2),
         c: {
-          id: 'sp:' + sp.id, group: 'Spulen', label: `#${sp.number} ${sp.colorName}`,
-          hint: `${[sp.brand, spoolTitle(sp)].filter(Boolean).join(' ')}, ${grams(sp.remaining)}${sp.status !== 'active' ? ' (archiviert)' : ''}`,
+          id: 'sp:' + sp.id, group: 'Spulen', label: `#${sp.number} ${t(sp.colorName)}`,
+          hint: `${[sp.brand, spoolTitle(sp)].filter(Boolean).join(' ')}, ${grams(sp.remaining)}${sp.status !== 'active' ? t(' (archiviert)') : ''}`,
           spool: { colors: sp.colors, pct: pct(sp), variant: sp.variant }, run: () => app.openSpool(sp.id),
         },
       })
@@ -123,12 +124,12 @@
         s: 1,
         c: {
           id: 'f:' + f.path, group: 'Dateien', label: f.name.replace(/\.gcode\.3mf$|\.3mf$/i, ''), icon: f.location === 'queue' ? 'queue' : 'file',
-          hint: f.location === 'queue' ? 'in der Warteschlange' : f.path.split(/[\\/]/).slice(-2, -1)[0],
+          hint: f.location === 'queue' ? t('in der Warteschlange') : f.path.split(/[\\/]/).slice(-2, -1)[0],
           run: () => { app.go(f.location === 'queue' ? 'queue' : 'files'); app.fileDrawer = f.path },
         },
       })
       if (canPrint(f) && score(f.name, words) >= 0)
-        out.push({ s: 0, c: { id: 'fp:' + f.path, group: 'Dateien', label: `${f.name.replace(/\.gcode\.3mf$|\.3mf$/i, '')} drucken …`, icon: 'print', run: () => startPrint(f.path) } })
+        out.push({ s: 0, c: { id: 'fp:' + f.path, group: 'Dateien', label: t('{name} drucken …', { name: f.name.replace(/\.gcode\.3mf$|\.3mf$/i, '') }), icon: 'print', run: () => startPrint(f.path) } })
     }
     const order = ['Gehe zu', 'Aktion', 'Drucker', 'Spulen', 'Dateien', 'Einstellungen']
     return out.sort((a, b) => order.indexOf(a.c.group) - order.indexOf(b.c.group) || b.s - a.s).map((x) => x.c).slice(0, 60)
@@ -175,15 +176,15 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="cp-back" onmousedown={(e) => e.target === e.currentTarget && onclose()} onkeydown={key}>
-  <div class="cp" role="dialog" aria-label="Befehle und Suche">
+  <div class="cp" role="dialog" aria-label={t('Befehle und Suche')}>
     <div class="cp-in">
       <Icon name="search" size={18} />
-      <input bind:this={input} bind:value={q} placeholder="Seite, Spule, Datei oder Einstellung …" aria-label="Suchen" spellcheck="false" />
+      <input bind:this={input} bind:value={q} placeholder={t('Seite, Spule, Datei oder Einstellung …')} aria-label={t('Suchen')} spellcheck="false" />
       <span class="kbd">Esc</span>
     </div>
     <ul class="cp-list" bind:this={list} role="listbox">
       {#each results as c, i (c.id)}
-        {#if i === 0 || results[i - 1].group !== c.group}<li class="cp-g" role="presentation">{c.group}</li>{/if}
+        {#if i === 0 || results[i - 1].group !== c.group}<li class="cp-g" role="presentation">{t(c.group)}</li>{/if}
         <li role="option" aria-selected={i === idx}>
           <button class:on={i === idx} onmouseenter={() => (idx = i)} onclick={() => runAt(i)}>
             {#if c.spool}<SpoolGraphic colors={c.spool.colors} pct={c.spool.pct} size={24} variant={c.spool.variant} />
@@ -194,10 +195,10 @@
           </button>
         </li>
       {:else}
-        <li class="cp-empty">Nichts gefunden für „{q}“.</li>
+        <li class="cp-empty">{t('Nichts gefunden für „{q}“.', { q })}</li>
       {/each}
     </ul>
-    <div class="cp-foot"><span class="kbd">↑</span><span class="kbd">↓</span> wählen <span class="kbd">Enter</span> ausführen <span class="grow"></span> <span class="kbd">Strg</span>+<span class="kbd">K</span> öffnet die Suche überall</div>
+    <div class="cp-foot"><span class="kbd">↑</span><span class="kbd">↓</span> {t('wählen')} <span class="kbd">Enter</span> {t('ausführen')} <span class="grow"></span> <span class="kbd">{t('Strg')}</span>+<span class="kbd">K</span> {t('öffnet die Suche überall')}</div>
   </div>
 </div>
 

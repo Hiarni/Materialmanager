@@ -14,6 +14,7 @@
   import { renderThumb } from '../lib/render3d'
   import { shortDuration, grams, bytes, date, debounce, money } from '../lib/util'
   import { averagePrices, fileCost } from '../lib/insights'
+  import { t, tn } from '../lib/i18n.svelte'
 
   const firstLib = $derived(app.roots.find((r) => r.kind === 'library')?.path ?? app.roots[0]?.path ?? '')
   let path = $state(app.filesPath ?? '')
@@ -50,9 +51,9 @@
   }
   async function renameColl() {
     if (!coll) return
-    const n = await app.prompt(coll.kind === 'project' ? 'Projekt umbenennen' : 'Schlagwort umbenennen', 'Leer lassen entfernt es von allen Dateien', coll.name)
+    const n = await app.prompt(coll.kind === 'project' ? t('Projekt umbenennen') : t('Schlagwort umbenennen'), t('Leer lassen entfernt es von allen Dateien'), coll.name)
     if (n == null) return
-    await app.run('files.renameCollection', { kind: coll.kind, from: coll.name, to: n.trim() }, n.trim() ? 'Umbenannt' : 'Entfernt')
+    await app.run('files.renameCollection', { kind: coll.kind, from: coll.name, to: n.trim() }, n.trim() ? t('Umbenannt') : t('Entfernt'))
     await loadColls()
     if (n.trim()) openColl(coll.kind, n.trim())
     else { coll = null; results = null }
@@ -205,19 +206,19 @@
       x: ev.clientX,
       y: ev.clientY,
       items: [
-        { label: 'Neuer Ordner', icon: 'folderPlus', run: () => newFolder(path) },
-        { label: 'Dateien hinzufügen …', icon: 'upload', run: importDialog },
-        { label: 'Im Explorer öffnen', icon: 'external', run: () => app.run('files.reveal', { path }) },
+        { label: t('Neuer Ordner'), icon: 'folderPlus', run: () => newFolder(path) },
+        { label: t('Dateien hinzufügen …'), icon: 'upload', run: importDialog },
+        { label: t('Im Explorer öffnen'), icon: 'external', run: () => app.run('files.reveal', { path }) },
         { sep: true },
-        { label: 'Aktualisieren', icon: 'refresh', run: () => load() },
+        { label: t('Aktualisieren'), icon: 'refresh', run: () => load() },
       ],
     }
   }
 
   async function importDialog() {
-    const files = await app.run<string[] | null>('dialog.file', { title: 'Dateien hinzufügen', multi: true, filter: '3D-Dateien|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|Alle Dateien|*.*' })
+    const files = await app.run<string[] | null>('dialog.file', { title: t('Dateien hinzufügen'), multi: true, filter: t('3D-Dateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|' + t('Alle Dateien') + '|*.*' })
     if (files?.length) {
-      const r = await app.run<string[]>('files.import', { target: path, paths: files }, `${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'} hinzugefügt`)
+      const r = await app.run<string[]>('files.import', { target: path, paths: files }, tn(files.length, '{n} Datei hinzugefügt', '{n} Dateien hinzugefügt'))
       load()
       if (r) reportDuplicates(r)
     }
@@ -232,8 +233,8 @@
   }
 
   function dragOverTarget(ev: DragEvent, target: string) {
-    const t = ev.dataTransfer?.types ?? []
-    if (!t.includes('application/x-mm-paths') && !t.includes('Files')) return
+    const types = ev.dataTransfer?.types ?? []
+    if (!types.includes('application/x-mm-paths') && !types.includes('Files')) return
     ev.preventDefault()
     ev.stopPropagation()
     ev.dataTransfer!.dropEffect = ev.ctrlKey ? 'copy' : 'move'
@@ -249,7 +250,7 @@
       const paths: string[] = JSON.parse(internal).filter((p: string) => p !== target)
       if (!paths.length) return
       if (target === 'queue') return enqueue(paths)
-      await app.run(ev.ctrlKey ? 'files.copy' : 'files.move', { paths, target }, ev.ctrlKey ? 'Kopiert' : 'Verschoben')
+      await app.run(ev.ctrlKey ? 'files.copy' : 'files.move', { paths, target }, ev.ctrlKey ? t('Kopiert') : t('Verschoben'))
       load()
       return
     }
@@ -259,7 +260,7 @@
       const r = target === 'queue'
         ? await callWithFiles<string[]>('files.import', { queue: true }, files)
         : await callWithFiles<string[]>('files.import', { target }, files)
-      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} übernommen`, 'ok')
+      app.toast(tn(r.length, '{n} Datei übernommen', '{n} Dateien übernommen'), 'ok')
       load()
       reportDuplicates(r)
     } catch (e) {
@@ -281,7 +282,7 @@
   }
 
   async function addLibrary() {
-    const p = await app.run<string | null>('dialog.folder', { title: 'Ordner zur Bibliothek hinzufügen' })
+    const p = await app.run<string | null>('dialog.folder', { title: t('Ordner zur Bibliothek hinzufügen') })
     if (!p) return
     const name = p.split('\\').filter(Boolean).pop() ?? p
     const libs = [...app.data.settings.libraries, { id: Math.random().toString(16).slice(2, 14), name, path: p }]
@@ -295,20 +296,20 @@
   const dirsFirst = (f: (a: FileEntry, b: FileEntry) => number) => (a: FileEntry, b: FileEntry) => Number(b.isDir) - Number(a.isDir) || f(a, b)
   const fileCols: Column<FileEntry>[] = [
     { id: 'thumb', label: '', width: 54, fixed: true },
-    { id: 'name', label: 'Name', fixed: true, sort: dirsFirst((a, b) => a.name.localeCompare(b.name)) },
-    { id: 'filament', label: 'Filament', width: 120 },
-    { id: 'types', label: 'Material', width: 120, hidden: true },
-    { id: 'time', label: 'Druckzeit', width: 100, align: 'right', sort: dirsFirst((a, b) => (a.info?.printSec ?? 0) - (b.info?.printSec ?? 0)) },
-    { id: 'grams', label: 'Gewicht', width: 90, align: 'right', sort: dirsFirst((a, b) => (a.info?.grams ?? 0) - (b.info?.grams ?? 0)) },
-    { id: 'plates', label: 'Platten', width: 80, align: 'right', hidden: true },
-    { id: 'printer', label: 'Drucker', width: 100, hidden: true },
-    { id: 'cost', label: 'Kosten', width: 90, align: 'right', sort: dirsFirst((a, b) => (costOf(a)?.total ?? 0) - (costOf(b)?.total ?? 0)) },
-    { id: 'project', label: 'Projekt', width: 140, sort: dirsFirst((a, b) => (a.note?.project ?? '').localeCompare(b.note?.project ?? '')) },
-    { id: 'printed', label: 'Gedruckt', width: 90, align: 'right', hidden: true, sort: dirsFirst((a, b) => (a.note?.printed ?? 0) - (b.note?.printed ?? 0)) },
-    { id: 'note', label: 'Notiz und Schlagworte', width: 200, hidden: true },
-    { id: 'ext', label: 'Typ', width: 80, hidden: true },
-    { id: 'modified', label: 'Geändert', width: 150, sort: dirsFirst((a, b) => a.modified.localeCompare(b.modified)) },
-    { id: 'size', label: 'Größe', width: 100, align: 'right', sort: dirsFirst((a, b) => a.size - b.size) },
+    { id: 'name', label: t('Name'), fixed: true, sort: dirsFirst((a, b) => a.name.localeCompare(b.name)) },
+    { id: 'filament', label: t('Filament'), width: 120 },
+    { id: 'types', label: t('Material'), width: 120, hidden: true },
+    { id: 'time', label: t('Druckzeit'), width: 100, align: 'right', sort: dirsFirst((a, b) => (a.info?.printSec ?? 0) - (b.info?.printSec ?? 0)) },
+    { id: 'grams', label: t('Gewicht'), width: 90, align: 'right', sort: dirsFirst((a, b) => (a.info?.grams ?? 0) - (b.info?.grams ?? 0)) },
+    { id: 'plates', label: t('Platten'), width: 80, align: 'right', hidden: true },
+    { id: 'printer', label: t('Drucker||einer'), width: 100, hidden: true },
+    { id: 'cost', label: t('Kosten'), width: 90, align: 'right', sort: dirsFirst((a, b) => (costOf(a)?.total ?? 0) - (costOf(b)?.total ?? 0)) },
+    { id: 'project', label: t('Projekt'), width: 140, sort: dirsFirst((a, b) => (a.note?.project ?? '').localeCompare(b.note?.project ?? '')) },
+    { id: 'printed', label: t('Gedruckt'), width: 90, align: 'right', hidden: true, sort: dirsFirst((a, b) => (a.note?.printed ?? 0) - (b.note?.printed ?? 0)) },
+    { id: 'note', label: t('Notiz und Schlagworte'), width: 200, hidden: true },
+    { id: 'ext', label: t('Typ'), width: 80, hidden: true },
+    { id: 'modified', label: t('Geändert'), width: 150, sort: dirsFirst((a, b) => a.modified.localeCompare(b.modified)) },
+    { id: 'size', label: t('Größe'), width: 100, align: 'right', sort: dirsFirst((a, b) => a.size - b.size) },
   ]
 
   const currentRoot = $derived(app.roots.filter((r) => path.toLowerCase().startsWith(r.path.toLowerCase())).sort((a, b) => b.path.length - a.path.length)[0])
@@ -321,31 +322,31 @@
     <PageTabs group="prints" />
     <span class="grow"></span>
     <div class="seg">
-      <button class:on={view === 'grid'} onclick={() => app.saveSettings({ fileView: 'grid' })} title="Kacheln"><Icon name="grid" size={16} /></button>
-      <button class:on={view === 'list'} onclick={() => app.saveSettings({ fileView: 'list' })} title="Liste"><Icon name="list" size={16} /></button>
+      <button class:on={view === 'grid'} onclick={() => app.saveSettings({ fileView: 'grid' })} title={t('Kacheln')}><Icon name="grid" size={16} /></button>
+      <button class:on={view === 'list'} onclick={() => app.saveSettings({ fileView: 'list' })} title={t('Liste')}><Icon name="list" size={16} /></button>
     </div>
     {#if view === 'grid'}
-      <input class="zoom" type="range" min="120" max="320" step="10" value={tsize} onchange={(e) => app.saveSettings({ thumbSize: Number((e.target as HTMLInputElement).value) })} aria-label="Größe der Vorschaubilder" title="Größe der Vorschaubilder" />
+      <input class="zoom" type="range" min="120" max="320" step="10" value={tsize} onchange={(e) => app.saveSettings({ thumbSize: Number((e.target as HTMLInputElement).value) })} aria-label={t('Größe der Vorschaubilder')} title={t('Größe der Vorschaubilder')} />
     {/if}
   </header>
   <div class="page-tools">
     <div class="search">
       <Icon name="search" size={16} />
-      <input class="input" placeholder="In allen Ordnern suchen" bind:value={query} />
+      <input class="input" placeholder={t('In allen Ordnern suchen')} bind:value={query} />
     </div>
-    <select class="input narrow" bind:value={kind} aria-label="Dateityp">
-      <option value="">Alle Typen</option>
+    <select class="input narrow" bind:value={kind} aria-label={t('Dateityp')}>
+      <option value="">{t('Alle Typen')}</option>
       <option value="3mf">3MF</option>
       <option value="stl">STL</option>
       <option value="obj">OBJ</option>
       <option value="step">STEP</option>
       <option value="gcode">G-Code</option>
     </select>
-    <select class="input narrow" bind:value={sort} aria-label="Sortierung">
-      <option value="date">Neueste zuerst</option>
-      <option value="name">Name</option>
-      <option value="time">Längste Druckzeit</option>
-      <option value="size">Größe</option>
+    <select class="input narrow" bind:value={sort} aria-label={t('Sortierung')}>
+      <option value="date">{t('Neueste zuerst')}</option>
+      <option value="name">{t('Name')}</option>
+      <option value="time">{t('Längste Druckzeit')}</option>
+      <option value="size">{t('Größe')}</option>
     </select>
   </div>
 
@@ -368,9 +369,9 @@
           {#if !r.exists}<Icon name="alert" size={14} class="warn" />{:else}<span class="faint small num">{r.count}</span>{/if}
         </button>
       {/each}
-      <button class="place add" onclick={addLibrary}><Icon name="plus" size={16} /><span>Ordner hinzufügen</span></button>
+      <button class="place add" onclick={addLibrary}><Icon name="plus" size={16} /><span>{t('Ordner hinzufügen')}</span></button>
       {#if colls.projects.length}
-        <h4 class="phead">Projekte</h4>
+        <h4 class="phead">{t('Projekte')}</h4>
         {#each colls.projects as p (p.name)}
           <button class="place" class:on={coll?.kind === 'project' && coll.name === p.name} onclick={() => openColl('project', p.name)}>
             <Icon name="folder2" size={16} /><span class="grow ellipsis">{p.name}</span><span class="faint small num">{p.count}</span>
@@ -378,10 +379,10 @@
         {/each}
       {/if}
       {#if colls.tags.length}
-        <h4 class="phead">Schlagwörter</h4>
+        <h4 class="phead">{t('Schlagwörter')}</h4>
         <div class="tagcloud">
-          {#each colls.tags as t (t.name)}
-            <button class="tagc" class:on={coll?.kind === 'tag' && coll.name === t.name} onclick={() => openColl('tag', t.name)}>#{t.name}<span class="faint">{t.count}</span></button>
+          {#each colls.tags as tg (tg.name)}
+            <button class="tagc" class:on={coll?.kind === 'tag' && coll.name === tg.name} onclick={() => openColl('tag', tg.name)}>#{tg.name}<span class="faint">{tg.count}</span></button>
           {/each}
         </div>
       {/if}
@@ -399,16 +400,16 @@
       onkeydown={() => {}}
     >
       <div class="crumbs">
-        <button class="btn ghost icon sm" onclick={back} disabled={history.length === 0} title="Zurück (Rücktaste)"><Icon name="left" size={16} /></button>
+        <button class="btn ghost icon sm" onclick={back} disabled={history.length === 0} title={t('Zurück (Rücktaste)')}><Icon name="left" size={16} /></button>
         {#if coll && results}
           <Icon name={coll.kind === 'project' ? 'folder2' : 'tag'} size={16} />
           <strong>{coll.kind === 'tag' ? '#' : ''}{coll.name}</strong>
-          <span class="muted">{results.length} {results.length === 1 ? 'Datei' : 'Dateien'}{(() => { const sum = results.reduce((a, x) => a + (costOf(x)?.total ?? 0), 0); return sum > 0 ? `, zusammen etwa ${money(sum, app.data.settings.currency)}` : '' })()}</span>
-          <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> Umbenennen</button>
-          <button class="btn sm ghost" onclick={() => { coll = null; results = null }}>Schließen</button>
+          <span class="muted">{tn(results.length, '{n} Datei', '{n} Dateien')}{(() => { const sum = results.reduce((a, x) => a + (costOf(x)?.total ?? 0), 0); return sum > 0 ? t(', zusammen etwa {x}', { x: money(sum, app.data.settings.currency) }) : '' })()}</span>
+          <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> {t('Umbenennen')}</button>
+          <button class="btn sm ghost" onclick={() => { coll = null; results = null }}>{t('Schließen')}</button>
         {:else if results}
-          <span class="muted">{results.length} Treffer{query ? ` für „${query}“` : ''}</span>
-          <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>Suche beenden</button>
+          <span class="muted">{query ? t('{n} Treffer für „{q}“', { n: results.length, q: query }) : t('{n} Treffer', { n: results.length })}</span>
+          <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>{t('Suche beenden')}</button>
         {:else if listing}
           {#each listing.crumbs as c, i}
             {#if i > 0}<Icon name="right" size={13} class="faint" />{/if}
@@ -417,18 +418,18 @@
           {/each}
         {/if}
         <span class="grow"></span>
-        <button class="btn sm ghost" onclick={() => newFolder(path)}><Icon name="folderPlus" size={15} /> Neuer Ordner</button>
-        <button class="btn sm ghost" onclick={importDialog}><Icon name="upload" size={15} /> Hinzufügen</button>
+        <button class="btn sm ghost" onclick={() => newFolder(path)}><Icon name="folderPlus" size={15} /> {t('Neuer Ordner')}</button>
+        <button class="btn sm ghost" onclick={importDialog}><Icon name="upload" size={15} /> {t('Hinzufügen')}</button>
       </div>
 
       <div class="scroll">
         {#if error}
-          <div class="empty"><Icon name="alert" size={28} /><h3>Ordner nicht erreichbar</h3><p>{error}</p></div>
+          <div class="empty"><Icon name="alert" size={28} /><h3>{t('Ordner nicht erreichbar')}</h3><p>{error}</p></div>
         {:else if all.length === 0 && !loading}
           <div class="empty">
             <Icon name={results ? 'search' : 'inbox'} size={30} />
-            <h3>{results ? 'Nichts gefunden' : 'Dieser Ordner ist leer'}</h3>
-            {#if !results}<p>Ziehe 3MF-, STL- oder STEP-Dateien aus dem Explorer hierher. Sie werden in diesen Ordner kopiert.</p>{/if}
+            <h3>{results ? t('Nichts gefunden') : t('Dieser Ordner ist leer')}</h3>
+            {#if !results}<p>{t('Ziehe 3MF-, STL- oder STEP-Dateien aus dem Explorer hierher. Sie werden in diesen Ordner kopiert.')}</p>{/if}
           </div>
         {:else if view === 'grid'}
           {#if folders.length}
@@ -495,7 +496,7 @@
                     {#if e.info?.printSec}<span><Icon name="clock" size={12} /> {shortDuration(e.info.printSec)}</span>{/if}
                     {#if e.info?.grams}<span><Icon name="weight" size={12} /> {grams(e.info.grams)}</span>{/if}
                     {#if !e.info?.printSec && !e.info?.grams}<span>{e.ext.toUpperCase()}, {bytes(e.size)}</span>{/if}
-                    {#if e.note?.printed}<span title="{e.note.printed}× gedruckt"><Icon name="check" size={12} /> {e.note.printed}</span>{/if}
+                    {#if e.note?.printed}<span title={t('{n}× gedruckt', { n: e.note.printed })}><Icon name="check" size={12} /> {e.note.printed}</span>{/if}
                   </div>
                 {/if}
               </div>
@@ -523,12 +524,12 @@
               {:else if c === 'plates'}<span class="num muted">{e.info?.plates?.length || ''}</span>
               {:else if c === 'printer'}<span class="muted">{e.info?.printerModel ?? ''}</span>
               {:else if c === 'printed'}<span class="num muted">{e.note?.printed ? `${e.note.printed}×` : ''}</span>
-              {:else if c === 'cost'}{@const k = costOf(e)}<span class="num" class:muted={k?.estimated} title={k ? `Material ${money(k.material, app.data.settings.currency)}${k.energy ? `, Strom ${money(k.energy, app.data.settings.currency)}` : ''}${k.estimated ? ' (teils Durchschnittspreis)' : ''}` : ''}>{k && k.total > 0 ? (k.estimated || k.unknown ? '≈ ' : '') + money(k.total, app.data.settings.currency) : ''}</span>
+              {:else if c === 'cost'}{@const k = costOf(e)}<span class="num" class:muted={k?.estimated} title={k ? t('Material {x}', { x: money(k.material, app.data.settings.currency) }) + (k.energy ? t(', Strom {x}', { x: money(k.energy, app.data.settings.currency) }) : '') + (k.estimated ? ` (${t('teils Durchschnittspreis')})` : '') : ''}>{k && k.total > 0 ? (k.estimated || k.unknown ? '≈ ' : '') + money(k.total, app.data.settings.currency) : ''}</span>
               {:else if c === 'project'}{#if e.note?.project}<button class="lnk proj" onclick={(ev) => { ev.stopPropagation(); openColl('project', e.note!.project!) }}>{e.note.project}</button>{/if}
               {:else if c === 'note'}<span class="muted">{[...(e.note?.tags ?? []), e.note?.note].filter(Boolean).join(' · ')}</span>
               {:else if c === 'modified'}<span class="muted">{date(e.modified, true)}</span>
-              {:else if c === 'ext'}<span class="muted">{e.isDir ? 'Ordner' : e.ext.toUpperCase()}</span>
-              {:else if c === 'size'}<span class="num muted">{e.isDir ? `${e.count ?? 0} Einträge` : bytes(e.size)}</span>{/if}
+              {:else if c === 'ext'}<span class="muted">{e.isDir ? t('Ordner') : e.ext.toUpperCase()}</span>
+              {:else if c === 'size'}<span class="num muted">{e.isDir ? t('{n} Einträge', { n: e.count ?? 0 }) : bytes(e.size)}</span>{/if}
             {/snippet}
           </DataTable>
         {/if}

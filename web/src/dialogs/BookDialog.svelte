@@ -7,6 +7,7 @@
   import type { FileEntry, JobFilament, ModelInfo, PrintJob } from '../lib/types'
   import { matchStock } from '../lib/match'
   import { grams, duration, fileStem, pct, spoolTitle } from '../lib/util'
+  import { t } from '../lib/i18n.svelte'
 
   const req = app.bookDialog!
   let job = $state<PrintJob | null>(req.jobId ? ($state.snapshot(app.data.jobs.find((j) => j.id === req.jobId)) as PrintJob) ?? null : null)
@@ -79,7 +80,7 @@
         })
         if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
       }
-      app.toast(`${grams(total)} gebucht`, 'ok')
+      app.toast(t('{g} gebucht', { g: grams(total) }), 'ok')
       app.bookDialog = null
     } catch (e) {
       app.error(e)
@@ -93,46 +94,46 @@
     app.bookDialog = null
   }
 
-  const title = $derived(job ? `Verbrauch buchen: ${job.name}` : entry ? `Gedruckt: ${fileStem(entry.name)}` : 'Verbrauch buchen')
+  const title = $derived(job ? t('Verbrauch buchen: {name}', { name: job.name }) : entry ? t('Gedruckt: {name}', { name: fileStem(entry.name) }) : t('Verbrauch buchen'))
 </script>
 
-<Modal {title} subtitle={job ? `${job.result === 'finished' ? 'Fertig' : job.result === 'failed' ? 'Fehlgeschlagen' : 'Abgebrochen'} nach ${duration(job.durationSec)}. Prüfe Mengen und Spulen, dann buchen.` : 'Der Verbrauch wird von den gewählten Spulen abgezogen.'} width={680} onclose={() => (app.bookDialog = null)}>
+<Modal {title} subtitle={job ? t('{result} nach {d}. Prüfe Mengen und Spulen, dann buchen.', { result: job.result === 'finished' ? t('Fertig') : job.result === 'failed' ? t('Fehlgeschlagen') : t('Abgebrochen'), d: duration(job.durationSec) }) : t('Der Verbrauch wird von den gewählten Spulen abgezogen.')} width={680} onclose={() => (app.bookDialog = null)}>
   {#if req.path && info}
     <div class="opts">
       {#if info.plates.filter((p) => p.sliced).length > 1}
         <label class="field">
-          <span>Platte</span>
+          <span>{t('Platte')}</span>
           <select class="input" bind:value={plate} onchange={fill}>
-            {#each info.plates.filter((p) => p.sliced) as p}<option value={p.index}>Platte {p.index}{p.name ? `: ${p.name}` : ''} ({grams(p.grams)})</option>{/each}
+            {#each info.plates.filter((p) => p.sliced) as p}<option value={p.index}>{t('Platte {n}', { n: p.index })}{p.name ? `: ${p.name}` : ''} ({grams(p.grams)})</option>{/each}
           </select>
         </label>
       {/if}
       <label class="field">
-        <span>Wie oft gedruckt</span>
+        <span>{t('Wie oft gedruckt')}</span>
         <input class="input num" type="number" min="1" max="99" bind:value={copies} />
       </label>
       <label class="field">
-        <span>Ergebnis</span>
+        <span>{t('Ergebnis')}</span>
         <select class="input" bind:value={result}>
-          <option value="finished">Fertig</option>
-          <option value="failed">Abgebrochen oder misslungen</option>
+          <option value="finished">{t('Fertig')}</option>
+          <option value="failed">{t('Abgebrochen oder misslungen')}</option>
         </select>
       </label>
       {#if result === 'failed'}
         <label class="field">
-          <span>Gedruckt bis</span>
+          <span>{t('Gedruckt bis')}</span>
           <div class="input-group"><input class="input num" type="number" min="0" max="100" bind:value={printedPct} /><span class="unit">%</span></div>
         </label>
       {/if}
     </div>
   {:else if req.path}
-    <p class="muted">Datei wird gelesen …</p>
+    <p class="muted">{t('Datei wird gelesen …')}</p>
   {/if}
 
   {#if rows.length === 0 && (job || info)}
     <div class="empty small-empty">
-      <p>Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.</p>
-      <button class="btn" onclick={addRow}><Icon name="plus" size={16} /> Spule hinzufügen</button>
+      <p>{t('Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.')}</p>
+      <button class="btn" onclick={addRow}><Icon name="plus" size={16} /> {t('Spule hinzufügen')}</button>
     </div>
   {:else}
     <ul class="rows">
@@ -141,36 +142,36 @@
         <li>
           {#if sp}<SpoolGraphic colors={sp.colors} pct={pct(sp)} size={40} variant={sp.variant} />{:else}<span class="need" style:background={r.color}></span>{/if}
           <div class="grow col">
-            <span class="small muted">{r.type || 'Filament'} {rows.length > 1 ? `(Nr. ${r.index})` : ''}</span>
+            <span class="small muted">{r.type || t('Filament')} {rows.length > 1 ? `(${t('Nr. {n}', { n: r.index })})` : ''}</span>
             <select class="input" bind:value={r.spoolId}>
-              <option value={null}>Nicht buchen</option>
+              <option value={null}>{t('Nicht buchen')}</option>
               {#each spools as s}
-                <option value={s.id}>#{s.number} {s.colorName} – {[s.brand, spoolTitle(s)].filter(Boolean).join(' ')} ({grams(s.remaining)})</option>
+                <option value={s.id}>#{s.number} {t(s.colorName)} – {[s.brand, spoolTitle(s)].filter(Boolean).join(' ')} ({grams(s.remaining)})</option>
               {/each}
             </select>
           </div>
           <div class="input-group gw">
-            <input class="input num" type="number" min="0" step="0.1" bind:value={r.grams} aria-label="Gramm" />
+            <input class="input num" type="number" min="0" step="0.1" bind:value={r.grams} aria-label={t('Gramm')} />
             <span class="unit">g</span>
           </div>
           {#if factor !== 1}<span class="muted small num x">= {grams(r.grams * factor, 1)}</span>{/if}
-          <button class="btn ghost icon sm" title="Zeile entfernen" onclick={() => rows.splice(i, 1)}><Icon name="close" size={14} /></button>
+          <button class="btn ghost icon sm" title={t('Zeile entfernen')} onclick={() => rows.splice(i, 1)}><Icon name="close" size={14} /></button>
         </li>
       {/each}
     </ul>
-    <button class="btn sm ghost add" onclick={addRow}><Icon name="plus" size={15} /> Weitere Spule</button>
+    <button class="btn sm ghost add" onclick={addRow}><Icon name="plus" size={15} /> {t('Weitere Spule')}</button>
   {/if}
 
   {#if req.path && entry?.location !== 'archive'}
-    <label class="check arch"><input type="checkbox" bind:checked={archiveAfter} /> <span>Datei danach ins Archiv legen</span></label>
+    <label class="check arch"><input type="checkbox" bind:checked={archiveAfter} /> <span>{t('Datei danach ins Archiv legen')}</span></label>
   {/if}
 
   {#snippet footer()}
-    {#if unassigned}<span class="muted small hint"><Icon name="info" size={14} /> {unassigned} ohne Spule werden nicht gebucht</span>{/if}
+    {#if unassigned}<span class="muted small hint"><Icon name="info" size={14} /> {t('{n} ohne Spule werden nicht gebucht', { n: unassigned })}</span>{/if}
     <span class="grow"></span>
-    {#if job}<button class="btn ghost" onclick={skip}>Nicht buchen</button>{/if}
-    <button class="btn ghost" onclick={() => (app.bookDialog = null)}>Später</button>
-    <button class="btn primary" disabled={busy || total <= 0} onclick={book}>{grams(total, 1)} buchen</button>
+    {#if job}<button class="btn ghost" onclick={skip}>{t('Nicht buchen')}</button>{/if}
+    <button class="btn ghost" onclick={() => (app.bookDialog = null)}>{t('Später')}</button>
+    <button class="btn primary" disabled={busy || total <= 0} onclick={book}>{t('{g} buchen', { g: grams(total, 1) })}</button>
   {/snippet}
 </Modal>
 

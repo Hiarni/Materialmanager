@@ -8,6 +8,7 @@
   import { sameType } from '../lib/match'
   import { nozzleOf, savedK } from '../lib/insights'
   import { date } from '../lib/util'
+  import { t } from '../lib/i18n.svelte'
 
   let { printerId, tray, onclose }: { printerId: string; tray: TrayState; onclose: () => void } = $props()
 
@@ -34,23 +35,23 @@
   const isDefault = $derived(tray.caliIdx == null || tray.caliIdx < 0)
   const linked = $derived(!!chosen && chosen === tray.spoolId)
   const kModeText = $derived(
-    app.data.settings.kMode === 'off' ? 'Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).'
-    : !stored ? 'Ohne gespeicherten Wert bleibt der K-Wert im Fach, wie er ist.'
-    : app.data.settings.kMode === 'select' && stored.caliIdx != null ? `Beim Übernehmen wählt die App das Kalibrierprofil ${stored.caliIdx} im Drucker.`
-    : 'Beim Übernehmen schreibt die App den gespeicherten Wert direkt ins Fach.',
+    app.data.settings.kMode === 'off' ? t('Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).')
+    : !stored ? t('Ohne gespeicherten Wert bleibt der K-Wert im Fach, wie er ist.')
+    : app.data.settings.kMode === 'select' && stored.caliIdx != null ? t('Beim Übernehmen wählt die App das Kalibrierprofil {n} im Drucker.', { n: stored.caliIdx })
+    : t('Beim Übernehmen schreibt die App den gespeicherten Wert direkt ins Fach.'),
   )
 
   async function learnK() {
     const k = await app.run<number>('printer.learnK', { id: printerId, slot: tray.slot })
-    if (k != null) app.toast(`K ${k.toFixed(3)} an der Spule gespeichert`, 'ok')
+    if (k != null) app.toast(t('K {k} an der Spule gespeichert', { k: k.toFixed(3) }), 'ok')
   }
 
   async function applyK() {
-    await app.run('printer.applyK', { id: printerId, slot: tray.slot }, 'K-Wert ans Fach gesendet')
+    await app.run('printer.applyK', { id: printerId, slot: tray.slot }, t('K-Wert ans Fach gesendet'))
   }
 
   async function save() {
-    await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? 'Spule zugeordnet' : 'Zuordnung entfernt')
+    await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? t('Spule zugeordnet') : t('Zuordnung entfernt'))
     onclose()
   }
 
@@ -73,21 +74,21 @@
   }
 </script>
 
-<Modal title="Spule für {slotName(tray.slot)}" subtitle={tray.empty ? 'Das Fach ist leer.' : `Im Fach: ${tray.type}${tray.subBrand ? ', ' + tray.subBrand : ''}${tray.rfid ? ' (Bambu-RFID)' : ''}`} width={560} {onclose}>
+<Modal title={t('Spule für {slot}', { slot: slotName(tray.slot) })} subtitle={tray.empty ? t('Das Fach ist leer.') : t('Im Fach: {type}', { type: `${tray.type}${tray.subBrand ? ', ' + tray.subBrand : ''}${tray.rfid ? ` (${t('Bambu-RFID')})` : ''}` })} width={560} {onclose}>
   <div class="search" style="margin-bottom:10px">
     <Icon name="search" size={16} />
-    <input class="input" placeholder="Spule suchen" bind:value={query} style="width:100%" />
+    <input class="input" placeholder={t('Spule suchen')} bind:value={query} style="width:100%" />
   </div>
   <div class="list">
     <button class="opt" class:on={chosen === null} onclick={() => (chosen = null)}>
       <span class="none"><Icon name="unlink" size={18} /></span>
-      <span class="grow">Keine Spule zuordnen</span>
+      <span class="grow">{t('Keine Spule zuordnen')}</span>
     </button>
     {#each list as s (s.id)}
       <button class="opt" class:on={chosen === s.id} onclick={() => (chosen = s.id)} ondblclick={save}>
         <SpoolGraphic colors={s.colors} pct={pct(s)} size={38} variant={s.variant} />
         <span class="grow">
-          <strong>#{s.number} {s.colorName}</strong><br />
+          <strong>#{s.number} {t(s.colorName)}</strong><br />
           <span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}, {grams(s.remaining)}</span>
         </span>
         {#if app.slotOf(s.id)}<span class="badge">{app.slotOf(s.id)?.slot}</span>{/if}
@@ -97,32 +98,32 @@
   {#if !tray.empty && (trayK != null || stored)}
     <div class="kbox">
       <div class="kcol">
-        <span class="muted small">Im Fach (Drucker)</span>
+        <span class="muted small">{t('Im Fach (Drucker)')}</span>
         <strong class="num">{trayK != null ? trayK.toFixed(3) : '–'}</strong>
-        <span class="faint small">{trayK == null ? 'nicht gemeldet' : isDefault ? 'Standardwert' : `Profil ${tray.caliIdx}`}</span>
+        <span class="faint small">{trayK == null ? t('nicht gemeldet') : isDefault ? t('Standardwert') : t('Profil {n}', { n: tray.caliIdx })}</span>
       </div>
       <div class="kcol">
-        <span class="muted small">An der Spule, Düse {nozzle} mm</span>
+        <span class="muted small">{t('An der Spule, Düse {d} mm', { d: nozzle })}</span>
         <strong class="num">{stored ? stored.k.toFixed(3) : '–'}</strong>
-        <span class="faint small">{stored ? `${stored.source === 'manual' ? 'von Hand' : 'vom Drucker gelernt'}, ${date(stored.at)}` : chosenSpool ? 'noch keiner gespeichert' : 'keine Spule gewählt'}</span>
+        <span class="faint small">{stored ? `${stored.source === 'manual' ? t('von Hand') : t('vom Drucker gelernt')}, ${date(stored.at)}` : chosenSpool ? t('noch keiner gespeichert') : t('keine Spule gewählt')}</span>
       </div>
       <div class="kact">
-        {#if linked && trayK != null}<button class="btn sm" onclick={learnK} title="Den Wert aus dem Fach an der Spule speichern">An Spule merken</button>{/if}
-        {#if linked && stored}<button class="btn sm" onclick={applyK} title="Den gespeicherten Wert jetzt ins Fach senden">Ins Fach senden</button>{/if}
+        {#if linked && trayK != null}<button class="btn sm" onclick={learnK} title={t('Den Wert aus dem Fach an der Spule speichern')}>{t('An Spule merken')}</button>{/if}
+        {#if linked && stored}<button class="btn sm" onclick={applyK} title={t('Den gespeicherten Wert jetzt ins Fach senden')}>{t('Ins Fach senden')}</button>{/if}
       </div>
       <p class="faint small kfoot">{kModeText}</p>
     </div>
   {/if}
   {#if !tray.rfid && !tray.empty}
-    <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>Material, Farbe und Temperatur ans AMS senden, damit der Drucker das Fach richtig kennt</span></label>
+    <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Material, Farbe und Temperatur ans AMS senden, damit der Drucker das Fach richtig kennt')}</span></label>
   {:else if !tray.rfid && tray.empty}
-    <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>Angaben ans AMS senden</span></label>
+    <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Angaben ans AMS senden')}</span></label>
   {/if}
   {#snippet footer()}
-    {#if !tray.empty}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> Als neue Spule anlegen</button>{/if}
+    {#if !tray.empty}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
     <span class="grow"></span>
-    <button class="btn ghost" onclick={onclose}>Abbrechen</button>
-    <button class="btn primary" onclick={save}>Übernehmen</button>
+    <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
+    <button class="btn primary" onclick={save}>{t('Übernehmen')}</button>
   {/snippet}
 </Modal>
 

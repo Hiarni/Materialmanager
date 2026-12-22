@@ -1,0 +1,50 @@
+// Sprache der Oberfläche. Deutsch ist die Quelle: jeder Text steht im Code auf Deutsch und
+// wird über t() nachgeschlagen. Die englischen Wörterbücher liegen in lib/i18n/en/*.ts
+// (je Bereich eine Datei, Schlüssel = deutscher Text, Wert = englischer Text).
+
+export type Lang = 'de' | 'en'
+
+const stored = (() => {
+  try { return localStorage.getItem('mm-lang') } catch { return null }
+})()
+
+export const i18n = $state<{ lang: Lang }>({ lang: stored === 'en' ? 'en' : 'de' })
+
+const EN = new Map<string, string>()
+const mods = import.meta.glob<Record<string, string>>('./i18n/en/*.ts', { eager: true, import: 'default' })
+for (const dict of Object.values(mods)) for (const [k, v] of Object.entries(dict)) EN.set(k, v)
+
+/**
+ * Übersetzt einen deutschen Text. Platzhalter in geschweiften Klammern werden ersetzt:
+ * Beispiel: Schlüssel „Spule #{n} ist leer“ mit { n: 12 }. Fehlt die Übersetzung, bleibt der deutsche Text.
+ */
+export function t(de: string, vars?: Record<string, string | number | null | undefined>): string {
+  // „Text||Kontext“: gleiches deutsches Wort, je nach Stelle anders übersetzt; angezeigt wird nur „Text“
+  const cut = de.indexOf('||')
+  let s = i18n.lang === 'en' ? (EN.get(de) ?? (cut >= 0 ? de.slice(0, cut) : de)) : cut >= 0 ? de.slice(0, cut) : de
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k] ?? '') : m))
+  return s
+}
+
+/** Einzahl oder Mehrzahl: tn(n, '{n} Spule', '{n} Spulen'). */
+export function tn(n: number, one: string, many: string, vars?: Record<string, string | number | null | undefined>): string {
+  return t(n === 1 ? one : many, { n, ...vars })
+}
+
+/** Gebietsschema für Datum, Zeit und Zahlen. */
+export function locale(): string {
+  return i18n.lang === 'en' ? 'en-GB' : 'de-AT'
+}
+
+export function setLang(lang: string | null | undefined) {
+  const l: Lang = lang === 'en' ? 'en' : 'de'
+  if (l === i18n.lang) return
+  i18n.lang = l
+  try { localStorage.setItem('mm-lang', l) } catch { /* egal */ }
+  document.documentElement.lang = l
+}
+
+/** Für Tests und die Prüfung auf fehlende Übersetzungen. */
+export function hasEnglish(de: string): boolean {
+  return EN.has(de)
+}

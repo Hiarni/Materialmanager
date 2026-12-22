@@ -10,10 +10,12 @@ namespace Materialmanager.Util;
 /// </summary>
 public static class HmsText
 {
-    public const string Source = "https://e.bambulab.com/query.php?lang=de";
-    private static readonly string CacheFile = Path.Combine(AppPaths.Local, "hms-de.json");
+    /// <summary>Liste in der Sprache der Oberfläche (Deutsch oder Englisch).</summary>
+    private static string Lang => Tr.En ? "en" : "de";
+    public static string Source => $"https://e.bambulab.com/query.php?lang={Lang}";
+    private static string CacheFile(string lang) => Path.Combine(AppPaths.Local, $"hms-{lang}.json");
     private static readonly object Gate = new();
-    private static Table? _table;
+    private static readonly Dictionary<string, Table> Tables = [];
 
     public sealed class Table
     {
@@ -26,7 +28,12 @@ public static class HmsText
     {
         get
         {
-            lock (Gate) return _table ??= Load();
+            var lang = Lang;
+            lock (Gate)
+            {
+                if (!Tables.TryGetValue(lang, out var t)) Tables[lang] = t = Load(lang);
+                return t;
+            }
         }
     }
 
@@ -51,25 +58,25 @@ public static class HmsText
         _ => "unknown",
     };
 
-    private static Table Load()
+    private static Table Load(string lang)
     {
         try
         {
-            if (File.Exists(CacheFile))
+            if (File.Exists(CacheFile(lang)))
             {
-                var cached = Parse(File.ReadAllText(CacheFile));
+                var cached = Parse(File.ReadAllText(CacheFile(lang)), lang);
                 if (cached.Hms.Count > 100) return cached;
             }
         }
         catch (Exception ex) { Log.Error("HMS", ex); }
         try
         {
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("hms-de.json.gz");
+            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"hms-{lang}.json.gz");
             if (s != null)
             {
                 using var gz = new GZipStream(s, CompressionMode.Decompress);
                 using var r = new StreamReader(gz);
-                return Parse(r.ReadToEnd());
+                return Parse(r.ReadToEnd(), lang);
             }
         }
         catch (Exception ex) { Log.Error("HMS", ex); }
@@ -77,7 +84,7 @@ public static class HmsText
     }
 
     /// <summary>Eingebautes Format {ver, hms:{}, err:{}} oder Bambus Antwort {data:{device_hms:{de:[]}, device_error:{de:[]}}}.</summary>
-    public static Table Parse(string json)
+    public static Table Parse(string json, string lang = "de")
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -85,8 +92,8 @@ public static class HmsText
         if (root.TryGetProperty("data", out var data))
         {
             if (root.TryGetProperty("ver", out var v) && v.TryGetInt64(out var ver)) t.Ver = ver;
-            Fill(t.Hms, data, "device_hms");
-            Fill(t.Err, data, "device_error");
+            Fill(t.Hms, data, "device_hms", lang);
+            Fill(t.Err, data, "device_error", lang);
             return t;
         }
         if (root.TryGetProperty("ver", out var v2) && v2.TryGetInt64(out var ver2)) t.Ver = ver2;
@@ -97,9 +104,9 @@ public static class HmsText
         return t;
     }
 
-    private static void Fill(Dictionary<string, string> target, JsonElement data, string group)
+    private static void Fill(Dictionary<string, string> target, JsonElement data, string group, string lang)
     {
-        if (!data.TryGetProperty(group, out var g) || !g.TryGetProperty("de", out var list) || list.ValueKind != JsonValueKind.Array) return;
+        if (!data.TryGetProperty(group, out var g) || !g.TryGetProperty(lang, out var list) || list.ValueKind != JsonValueKind.Array) return;
         foreach (var e in list.EnumerateArray())
         {
             var code = e.TryGetProperty("ecode", out var c) ? c.GetString() : null;
@@ -111,14 +118,15 @@ public static class HmsText
     /// <summary>Lädt Bambus aktuelle Liste. Nur übernommen, wenn sie vollständig aussieht.</summary>
     public static async Task<int> RefreshAsync(HttpClient http, CancellationToken ct = default)
     {
-        var json = await http.GetStringAsync(Source, ct);
-        var t = Parse(json);
-        if (t.Hms.Count < 100) throw new InvalidDataException("Bambu Lab hat keine vollständige Fehlerliste geliefert.");
+        var lang = Lang;
+        var json = await http.GetStringAsync($"https://e.bambulab.com/query.php?lang={lang}", ct);
+        var t = Parse(json, lang);
+        if (t.Hms.Count < 100) throw new InvalidDataException(Tr.T("Bambu Lab hat keine vollständige Fehlerliste geliefert.", "Bambu Lab did not return a complete error list."));
         var compact = JsonSerializer.Serialize(new { ver = t.Ver, hms = t.Hms, err = t.Err });
-        var tmp = CacheFile + ".tmp";
+        var tmp = CacheFile(lang) + ".tmp";
         await File.WriteAllTextAsync(tmp, compact, ct);
-        File.Move(tmp, CacheFile, true);
-        lock (Gate) _table = t;
+        File.Move(tmp, CacheFile(lang), true);
+        lock (Gate) Tables[lang] = t;
         return t.Hms.Count + t.Err.Count;
     }
 }

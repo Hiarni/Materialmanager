@@ -1,8 +1,24 @@
 import type { Spool } from './types'
+import { t, locale, i18n } from './i18n.svelte'
 
-const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 })
-const nf1 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 })
-const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// Zahlenformate je Sprache (Deutsch: 1.234,5 · Englisch: 1,234.5)
+const fmts = new Map<string, Intl.NumberFormat[]>()
+function nfs(): Intl.NumberFormat[] {
+  const l = i18n.lang === 'en' ? 'en-GB' : 'de-DE'
+  let f = fmts.get(l)
+  if (!f) {
+    f = [
+      new Intl.NumberFormat(l, { maximumFractionDigits: 0 }),
+      new Intl.NumberFormat(l, { maximumFractionDigits: 1 }),
+      new Intl.NumberFormat(l, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ]
+    fmts.set(l, f)
+  }
+  return f
+}
+const nf0 = { format: (n: number) => nfs()[0].format(n) }
+const nf1 = { format: (n: number) => nfs()[1].format(n) }
+const nf2 = { format: (n: number) => nfs()[2].format(n) }
 
 export function grams(g: number | null | undefined, digits = 0): string {
   if (g == null || isNaN(g)) return '–'
@@ -22,7 +38,7 @@ export function num(n: number | null | undefined, digits = 0): string {
 export function money(v: number | null | undefined, currency = 'EUR'): string {
   if (v == null || isNaN(v)) return '–'
   try {
-    return new Intl.NumberFormat('de-DE', { style: 'currency', currency }).format(v)
+    return new Intl.NumberFormat(i18n.lang === 'en' ? 'en-GB' : 'de-DE', { style: 'currency', currency }).format(v)
   } catch {
     return nf2.format(v) + ' ' + currency
   }
@@ -33,9 +49,9 @@ export function duration(sec: number | null | undefined): string {
   const d = Math.floor(sec / 86400)
   const h = Math.floor((sec % 86400) / 3600)
   const m = Math.round((sec % 3600) / 60)
-  if (d > 0) return `${d} T ${h} Std`
-  if (h > 0) return m > 0 ? `${h} Std ${m} Min` : `${h} Std`
-  return `${Math.max(1, m)} Min`
+  if (d > 0) return t('{d} T {h} Std', { d, h })
+  if (h > 0) return m > 0 ? t('{h} Std {m} Min', { h, m }) : t('{h} Std', { h })
+  return t('{m} Min', { m: Math.max(1, m) })
 }
 
 export function shortDuration(sec: number | null | undefined): string {
@@ -56,20 +72,20 @@ export function date(iso: string | null | undefined, withTime = false): string {
   if (!iso) return '–'
   const d = new Date(iso)
   if (isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) +
-    (withTime ? ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '')
+  return d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' }) +
+    (withTime ? ', ' + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '')
 }
 
 export function relative(iso: string | null | undefined): string {
   if (!iso) return '–'
   const d = new Date(iso).getTime()
   const diff = (Date.now() - d) / 1000
-  if (diff < 60) return 'gerade eben'
-  if (diff < 3600) return `vor ${Math.round(diff / 60)} Min`
-  if (diff < 86400) return `vor ${Math.round(diff / 3600)} Std`
+  if (diff < 60) return t('gerade eben')
+  if (diff < 3600) return t('vor {n} Min', { n: Math.round(diff / 60) })
+  if (diff < 86400) return t('vor {n} Std', { n: Math.round(diff / 3600) })
   const days = Math.round(diff / 86400)
-  if (days === 1) return 'gestern'
-  if (days < 30) return `vor ${days} Tagen`
+  if (days === 1) return t('gestern')
+  if (days < 30) return t('vor {n} Tagen', { n: days })
   return date(iso)
 }
 
@@ -82,7 +98,7 @@ export function eta(min: number): string {
   if (!min) return '–'
   const d = new Date(Date.now() + min * 60000)
   const sameDay = d.toDateString() === new Date().toDateString()
-  return (sameDay ? '' : d.toLocaleDateString('de-DE', { weekday: 'short' }) + ' ') + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  return (sameDay ? '' : d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ') + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 }
 
 // ------------------------------------------------------------ Farben
@@ -234,14 +250,14 @@ export function debounce<T extends (...a: any[]) => void>(f: T, ms: number): T {
 
 export function stageLabel(stage: string): string {
   switch (stage) {
-    case 'RUNNING': return 'Druckt'
-    case 'PREPARE': return 'Bereitet vor'
-    case 'PAUSE': return 'Pausiert'
-    case 'FINISH': return 'Fertig'
-    case 'FAILED': return 'Abgebrochen'
-    case 'IDLE': return 'Bereit'
-    case 'SLICING': return 'Slict'
-    default: return 'Unbekannt'
+    case 'RUNNING': return t('Druckt')
+    case 'PREPARE': return t('Bereitet vor')
+    case 'PAUSE': return t('Pausiert')
+    case 'FINISH': return t('Fertig')
+    case 'FAILED': return t('Abgebrochen')
+    case 'IDLE': return t('Bereit')
+    case 'SLICING': return t('Slict')
+    default: return t('Unbekannt')
   }
 }
 

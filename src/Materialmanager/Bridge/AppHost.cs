@@ -34,6 +34,7 @@ public sealed class AppHost : IAsyncDisposable
     {
         _form = form;
         Store = new Store();
+        Tr.Set(Store.Read(d => d.Settings.Language));
         Inventory = new Inventory(Store);
         Nozzles = new Nozzles(Store);
         // Marken aus älteren Ständen übernehmen
@@ -136,7 +137,7 @@ public sealed class AppHost : IAsyncDisposable
             if (errors.Count > 0 && DateTime.Now - _pushErrorShown > TimeSpan.FromHours(1))
             {
                 _pushErrorShown = DateTime.Now;
-                Emit("toast", new { kind = "error", text = "Handy-Hinweis nicht zugestellt: " + string.Join("; ", errors) });
+                Emit("toast", new { kind = "error", text = Tr.T("Handy-Hinweis nicht zugestellt: ", "Phone notification not delivered: ") + string.Join("; ", errors) });
             }
         });
     }
@@ -149,16 +150,18 @@ public sealed class AppHost : IAsyncDisposable
         var all = Printers.All();
         var bar = Taskbar.State.None;
         var pct = 0;
-        if (all.Count == 0) text = "Kein Drucker eingerichtet";
+        if (all.Count == 0) text = Tr.T("Kein Drucker eingerichtet", "No printer set up");
         else
         {
             var p = all.FirstOrDefault(x => x.Link == "online" && x.Stage is "RUNNING" or "PAUSE")
                     ?? all.FirstOrDefault(x => x.Link == "online") ?? all[0];
-            text = p.Link != "online" ? $"{p.Name}: nicht verbunden"
-                : p.Stage == "RUNNING" ? $"{p.Name}: druckt, {p.Percent} %, noch {p.RemainingMin / 60}:{p.RemainingMin % 60:00} h, fertig {DateTime.Now.AddMinutes(p.RemainingMin):HH:mm}"
-                : p.Stage == "PAUSE" ? $"{p.Name}: pausiert bei {p.Percent} %"
-                : p.Stage == "FAILED" ? $"{p.Name}: Druck fehlgeschlagen"
-                : $"{p.Name}: bereit";
+            var rest = $"{p.RemainingMin / 60}:{p.RemainingMin % 60:00} h";
+            var end = $"{DateTime.Now.AddMinutes(p.RemainingMin):HH:mm}";
+            text = p.Link != "online" ? p.Name + Tr.T(": nicht verbunden", ": not connected")
+                : p.Stage == "RUNNING" ? p.Name + Tr.T($": druckt, {p.Percent} %, noch {rest}, fertig {end}", $": printing, {p.Percent} %, {rest} left, done at {end}")
+                : p.Stage == "PAUSE" ? p.Name + Tr.T($": pausiert bei {p.Percent} %", $": paused at {p.Percent} %")
+                : p.Stage == "FAILED" ? p.Name + Tr.T(": Druck fehlgeschlagen", ": print failed")
+                : p.Name + Tr.T(": bereit", ": ready");
             if (p.Link == "online")
             {
                 pct = p.Percent;
@@ -185,9 +188,9 @@ public sealed class AppHost : IAsyncDisposable
             if (ver != null && _updateNotified != ver + Updater.State)
             {
                 _updateNotified = ver + Updater.State;
-                NotifyUser(Updater.State == "ready" ? $"Update {ver} ist bereit" : $"Materialmanager {ver} ist da",
-                    Updater.State == "ready" ? "Wird beim Beenden installiert." : "In den Einstellungen unter „Programm-Update“ installieren.", "update", "settings");
-                PushEvent("update", $"Materialmanager {ver} ist da", "Update in den Einstellungen installieren.", "info", null);
+                NotifyUser(Updater.State == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
+                    Updater.State == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
+                PushEvent("update", Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"), Tr.T("Update in den Einstellungen installieren.", "Install the update in Settings."), "info", null);
             }
         }
     }
@@ -197,8 +200,8 @@ public sealed class AppHost : IAsyncDisposable
         var name = Path.GetFileName(path);
         Emit("downloads.added", new { path, name });
         if (Store.Read(d => d.Settings.NotifyDownloads))
-            NotifyUser("Neue Druckdatei geladen", name, "info", "downloads");
-        PushEvent("download", "Neue Druckdatei geladen", name, "info", null);
+            NotifyUser(Tr.T("Neue Druckdatei geladen", "New print file downloaded"), name, "info", "downloads");
+        PushEvent("download", Tr.T("Neue Druckdatei geladen", "New print file downloaded"), name, "info", null);
     }
 
     /// <summary>Hinweis von Windows, außer in der Ruhezeit.</summary>
@@ -231,7 +234,7 @@ public sealed class AppHost : IAsyncDisposable
             return list;
         });
         if (due.Count == 0) return;
-        var title = due.Count == 1 ? "Wartung fällig" : $"{due.Count} Wartungen fällig";
+        var title = due.Count == 1 ? Tr.T("Wartung fällig", "Maintenance due") : Tr.T($"{due.Count} Wartungen fällig", $"{due.Count} maintenance tasks due");
         if (Store.Read(d => d.Settings.NotifyMaintenance))
             NotifyUser(title, string.Join("\n", due.Take(3)), "maint", "printers");
         PushEvent("maint", title, string.Join("\n", due.Take(5)), "maint", null);
@@ -258,14 +261,14 @@ public sealed class AppHost : IAsyncDisposable
         if (ev == "printer.cooled")
         {
             var c = JsonSerializer.SerializeToElement(data, Store.Json);
-            NotifyUser("Teil kann runter", $"{S(c, "name")} auf {S(c, "printer")}: Druckbett hat {c.GetProperty("temp").GetDouble():0} °C", "ok", "printers");
+            NotifyUser(Tr.T("Teil kann runter", "Part can come off"), Tr.T($"{S(c, "name")} auf {S(c, "printer")}: Druckbett hat {c.GetProperty("temp").GetDouble():0} °C", $"{S(c, "name")} on {S(c, "printer")}: bed is at {c.GetProperty("temp").GetDouble():0} °C"), "ok", "printers");
             return;
         }
         if (ev == "job.almost")
         {
             var a = JsonSerializer.SerializeToElement(data, Store.Json);
             if (Store.Read(d => d.Settings.NotifyAlmostDone))
-                NotifyUser("Druck fast fertig", $"{S(a, "name")} auf {S(a, "printer")}: noch {S(a, "minutes")} min", "info", "printers");
+                NotifyUser(Tr.T("Druck fast fertig", "Print almost done"), Tr.T($"{S(a, "name")} auf {S(a, "printer")}: noch {S(a, "minutes")} min", $"{S(a, "name")} on {S(a, "printer")}: {S(a, "minutes")} min left"), "info", "printers");
             return;
         }
         if (ev != "job.ended") return;
@@ -275,8 +278,9 @@ public sealed class AppHost : IAsyncDisposable
         var printer = S(el, "printer");
         var result = S(el, "result");
         var (done, err) = Store.Read(d => (d.Settings.NotifyPrintDone, d.Settings.NotifyPrintError));
-        if (result == "finished" && done) NotifyUser("Druck fertig", $"{name} auf {printer}", "ok", "printers");
-        else if (result != "finished" && err) NotifyUser(result == "failed" ? "Druck fehlgeschlagen" : "Druck abgebrochen", $"{name} auf {printer}", "error", "printers");
+        var where = Tr.T($"{name} auf {printer}", $"{name} on {printer}");
+        if (result == "finished" && done) NotifyUser(Tr.T("Druck fertig", "Print finished"), where, "ok", "printers");
+        else if (result != "finished" && err) NotifyUser(result == "failed" ? Tr.T("Druck fehlgeschlagen", "Print failed") : Tr.T("Druck abgebrochen", "Print cancelled"), where, "error", "printers");
     }
 
     private List<string> LowSpools() => Store.Read(d =>
@@ -291,7 +295,7 @@ public sealed class AppHost : IAsyncDisposable
         if (fresh.Count == 0) return;
         foreach (var id in fresh) _lowNotified.Add(id);
         var names = Store.Read(d => d.Spools.Where(s => fresh.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
-        var title = fresh.Count == 1 ? "Spule wird knapp" : $"{fresh.Count} Spulen werden knapp";
+        var title = fresh.Count == 1 ? Tr.T("Spule wird knapp", "Spool running low") : Tr.T($"{fresh.Count} Spulen werden knapp", $"{fresh.Count} spools running low");
         PushEvent("low", title, string.Join("\n", names.Take(5)), "low", null);
         if (!Store.Read(d => d.Settings.NotifyLowStock)) return;
         NotifyUser(title, string.Join("\n", names.Take(3)), "low", "spools");
@@ -328,7 +332,7 @@ public sealed class AppHost : IAsyncDisposable
         catch (Exception ex)
         {
             if (ex is not InvalidOperationException and not IOException and not UnauthorizedAccessException) Log.Error("RPC " + method, ex);
-            if (id != null) Post(new { id, ok = false, error = Friendly(ex) });
+            if (id != null) Post(new { id, ok = false, error = Tr.Message(Friendly(ex)) });
         }
     }
 
@@ -427,6 +431,12 @@ public sealed class AppHost : IAsyncDisposable
                 d.Settings = s;
             });
             if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
+            if (Tr.En != (s.Language == "en"))
+            {
+                Tr.Set(s.Language);
+                _trayText = "";   // Text im Infobereich in der neuen Sprache neu setzen
+                UpdateTray();
+            }
             Web.Apply();
             _form.ApplyShellSettings();
             var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)), s.DownloadsFolder);
@@ -555,10 +565,11 @@ public sealed class AppHost : IAsyncDisposable
                 var hours = Data.Maintenance.PrinterHours(d, printerId);
                 (string name, double? h, int? days)[] defaults =
                 [
-                    ("Druckplatte reinigen", 50, null),
-                    ("Düse prüfen und reinigen", 200, null),
-                    ("Führungen reinigen und schmieren", 300, null),
-                    ("Trockenmittel im AMS prüfen", null, 30),
+                    // Neue Aufgaben in der Sprache der Oberfläche anlegen
+                    (Tr.T("Druckplatte reinigen", "Clean the build plate"), 50, null),
+                    (Tr.T("Düse prüfen und reinigen", "Check and clean the nozzle"), 200, null),
+                    (Tr.T("Führungen reinigen und schmieren", "Clean and lubricate the rails"), 300, null),
+                    (Tr.T("Trockenmittel im AMS prüfen", "Check the desiccant in the AMS"), null, 30),
                 ];
                 foreach (var (name, h, days) in defaults)
                     if (!d.Maintenance.Any(x => x.PrinterId == printerId && x.Name == name))
@@ -794,8 +805,8 @@ public sealed class AppHost : IAsyncDisposable
         On("push.test", async _ =>
         {
             var s = Store.Read(d => d.Settings);
-            if (!Push.AnyTarget(s)) throw new InvalidOperationException("Es ist noch kein Dienst eingetragen.");
-            var errors = await Push.SendAsync(s, "Materialmanager", "Test: Hinweise kommen an.", "ok", null);
+            if (!Push.AnyTarget(s)) throw new InvalidOperationException(Tr.T("Es ist noch kein Dienst eingetragen.", "No service has been entered yet."));
+            var errors = await Push.SendAsync(s, "Materialmanager", Tr.T("Test: Hinweise kommen an.", "Test: notifications arrive."), "ok", null);
             return new { errors };
         });
         On("hms.refresh", async _ => await RefreshHms(true));

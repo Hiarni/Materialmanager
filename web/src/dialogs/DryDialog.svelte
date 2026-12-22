@@ -3,6 +3,7 @@
   import Modal from '../lib/components/Modal.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import { spoolLabel, date } from '../lib/util'
+  import { t } from '../lib/i18n.svelte'
 
   let { id }: { id: string } = $props()
   const s = app.spoolsById.get(id)!
@@ -14,36 +15,36 @@
   let note = $state('')
 
   async function save() {
-    const r = await app.run('spools.dry', { id, temp, hours, note }, 'Trocknen eingetragen')
+    const r = await app.run('spools.dry', { id, temp, hours, note }, t('Trocknen eingetragen'))
     if (r) app.dryDialog = null
   }
 </script>
 
-<Modal title="Getrocknet" subtitle={spoolLabel(s)} width={480} onclose={() => (app.dryDialog = null)}>
+<Modal title={t('Getrocknet')} subtitle={spoolLabel(s)} width={480} onclose={() => (app.dryDialog = null)}>
   <form id="dry" class="w" onsubmit={(e) => { e.preventDefault(); save() }}>
     <SpoolGraphic colors={s.colors} pct={s.remaining / s.netWeight} size={110} variant={s.variant} />
     <div class="f">
       <div class="two">
         <label class="field">
-          <span>Temperatur</span>
+          <span>{t('Temperatur')}</span>
           <div class="input-group"><input class="input num" type="number" min="30" max="120" step="1" bind:value={temp} /><span class="unit">°C</span></div>
         </label>
         <label class="field">
-          <span>Dauer</span>
+          <span>{t('Dauer')}</span>
           <div class="input-group"><input class="input num" type="number" min="0.5" max="72" step="0.5" bind:value={hours} /><span class="unit">h</span></div>
         </label>
       </div>
       <label class="field">
-        <span>Notiz</span>
-        <input class="input" bind:value={note} placeholder="z. B. Trockenbox, Ofen, AMS-Trocknung" />
+        <span>{t('Notiz')}</span>
+        <input class="input" bind:value={note} placeholder={t('z. B. Trockenbox, Ofen, AMS-Trocknung')} />
       </label>
-      {#if mat}<small class="muted">Richtwert für {mat.name}: {mat.dryTemp} °C, {mat.dryHours} h.</small>{/if}
-      {#if last}<small class="muted">Zuletzt getrocknet am {date(last.at)}.</small>{/if}
+      {#if mat}<small class="muted">{t('Richtwert für {mat}: {temp} °C, {h} h.', { mat: mat.name, temp: mat.dryTemp, h: mat.dryHours })}</small>{/if}
+      {#if last}<small class="muted">{t('Zuletzt getrocknet am {date}.', { date: date(last.at) })}</small>{/if}
     </div>
   </form>
   {#snippet footer()}
-    <button class="btn ghost" onclick={() => (app.dryDialog = null)}>Abbrechen</button>
-    <button class="btn primary" type="submit" form="dry">Eintragen</button>
+    <button class="btn ghost" onclick={() => (app.dryDialog = null)}>{t('Abbrechen')}</button>
+    <button class="btn primary" type="submit" form="dry">{t('Eintragen')}</button>
   {/snippet}
 </Modal>
 

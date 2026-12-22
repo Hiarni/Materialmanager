@@ -6,6 +6,7 @@
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
   import { groupJobs, groupProjects, yearReview, type GroupStat } from '../lib/insights'
+  import { t, tn, locale } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
   let viewer = $state<{ title: string; subtitle: string; items: MediaItem[]; start: number } | null>(null)
@@ -21,15 +22,15 @@
   const vlen = (v: VideoFile) => (v.endedAt ? Math.max(0, (new Date(v.endedAt).getTime() - new Date(v.startedAt).getTime()) / 1000) : 0)
 
   async function deleteVideo(v: VideoFile) {
-    const ok = await app.confirm('Aufnahme löschen?', `Die Videodatei (${bytes(v.size)}) landet im Papierkorb von Windows.`, 'In den Papierkorb', true)
+    const ok = await app.confirm(t('Aufnahme löschen?'), t('Die Videodatei ({size}) landet im Papierkorb von Windows.', { size: bytes(v.size) }), t('In den Papierkorb'), true)
     if (!ok) return false
-    return (await app.run('record.delete', { id: v.id }, 'Aufnahme im Papierkorb')) !== undefined
+    return (await app.run('record.delete', { id: v.id }, t('Aufnahme im Papierkorb'))) !== undefined
   }
 
   function videoItem(v: VideoFile, label: string): MediaItem {
     return {
       kind: 'video', label, src: mediaUrl(`video?v=${v.id}`),
-      note: `${date(v.startedAt, true)}${vlen(v) ? `, ${duration(vlen(v))}` : ''}, ${bytes(v.size)}${v.endedAt ? '' : ' (läuft noch)'}`,
+      note: `${date(v.startedAt, true)}${vlen(v) ? `, ${duration(vlen(v))}` : ''}, ${bytes(v.size)}${v.endedAt ? '' : t(' (läuft noch)')}`,
       open: () => app.run('record.open', { id: v.id }), reveal: () => app.run('record.reveal', { id: v.id }), remove: () => deleteVideo(v),
     }
   }
@@ -37,12 +38,12 @@
   function mediaOf(j: PrintJob): MediaItem[] {
     const out: MediaItem[] = []
     const stamp = j.endedAt ? `?${new Date(j.endedAt).getTime()}` : ''
-    if (j.photo) out.push({ kind: 'photo', label: 'Am Ende', src: mediaUrl(`photo/${j.id}${stamp}`), note: j.result === 'finished' ? 'Kurz nach dem Ende des Drucks.' : 'Im Moment, als der Druck endete.' })
-    if (j.firstLayerPhoto) out.push({ kind: 'photo', label: 'Erste Schicht', src: mediaUrl(`photo/${j.id}-first`), note: 'Nach der ersten Schicht, um die Haftung zu prüfen.' })
+    if (j.photo) out.push({ kind: 'photo', label: t('Am Ende'), src: mediaUrl(`photo/${j.id}${stamp}`), note: j.result === 'finished' ? t('Kurz nach dem Ende des Drucks.') : t('Im Moment, als der Druck endete.') })
+    if (j.firstLayerPhoto) out.push({ kind: 'photo', label: t('Erste Schicht'), src: mediaUrl(`photo/${j.id}-first`), note: t('Nach der ersten Schicht, um die Haftung zu prüfen.') })
     const vs = videosByJob.get(j.id) ?? []
-    vs.forEach((v, i) => out.push(videoItem(v, vs.length > 1 ? `Aufnahme ${i + 1}` : 'Aufnahme')))
+    vs.forEach((v, i) => out.push(videoItem(v, vs.length > 1 ? t('Aufnahme {n}', { n: i + 1 }) : t('Aufnahme'))))
     if (j.timelapse) out.push({
-      kind: 'video', label: 'Zeitraffer', src: mediaUrl(`video?t=${j.id}`), note: 'Vom Drucker gerendert.',
+      kind: 'video', label: t('Zeitraffer'), src: mediaUrl(`video?t=${j.id}`), note: t('Vom Drucker gerendert.'),
       open: () => app.run('job.openMedia', { id: j.id }), reveal: () => app.run('job.openMedia', { id: j.id, reveal: true }),
     })
     return out
@@ -147,47 +148,47 @@
   }
 
   async function del(j: PrintJob) {
-    const ok = await app.confirm('Eintrag löschen?', 'Der Druck verschwindet aus dem Verlauf. Bereits gebuchter Verbrauch bleibt auf den Spulen abgezogen.', 'Löschen', true)
+    const ok = await app.confirm(t('Eintrag löschen?'), t('Der Druck verschwindet aus dem Verlauf. Bereits gebuchter Verbrauch bleibt auf den Spulen abgezogen.'), t('Löschen'), true)
     if (ok) await app.run('jobs.delete', { id: j.id })
   }
 
   async function exportCsv() {
     const rows = [
-      ['Start', 'Ende', 'Name', 'Ergebnis', 'Bewertung', 'Dauer (min)', 'Filament (g)', 'Kosten', 'Gebucht', 'Spulen'],
-      ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, resultLabel[j.result], j.rating === 'good' ? 'gut' : j.rating === 'bad' ? 'Ausschuss' : '',
-        j.durationSec ? Math.round(j.durationSec / 60) : '', jobGrams(j).toFixed(1), jobCost(j).toFixed(2), j.booked ? 'ja' : 'nein',
+      [t('Start'), t('Ende'), t('Name'), t('Ergebnis'), t('Bewertung'), t('Dauer (min)'), t('Filament (g)'), t('Kosten'), t('Gebucht'), t('Spulen')],
+      ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, t(resultLabel[j.result]), j.rating === 'good' ? t('gut') : j.rating === 'bad' ? t('Ausschuss') : '',
+        j.durationSec ? Math.round(j.durationSec / 60) : '', jobGrams(j).toFixed(1), jobCost(j).toFixed(2), j.booked ? t('ja') : t('nein'),
         j.filaments.map((f) => (f.spoolId ? `#${app.spoolsById.get(f.spoolId)?.number ?? '?'}` : '-') + ` ${f.grams}g`).join(', ')]),
     ]
-    await app.run('data.saveText', { title: 'Druckverlauf speichern', filter: 'CSV|*.csv', name: `Druckverlauf-${today()}.csv`, content: toCsv(rows) })
+    await app.run('data.saveText', { title: t('Druckverlauf speichern'), filter: 'CSV|*.csv', name: t('Druckverlauf-{d}.csv', { d: today() }), content: toCsv(rows) })
   }
 
-  const monthName = (k: string) => new Date(k + '-01').toLocaleDateString('de-DE', { month: 'short' })
+  const monthName = (k: string) => new Date(k + '-01').toLocaleDateString(locale(), { month: 'short' })
 </script>
 
 <section class="page">
   <header class="page-head">
-    <h1>Verlauf</h1>
+    <h1>{t('Verlauf')}</h1>
     <div class="seg">
-      <button class:on={tab === 'jobs'} onclick={() => (tab = 'jobs')}>Drucke</button>
-      <button class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>Statistik</button>
-      <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>Buchungen</button>
-      <button class:on={tab === 'media'} onclick={() => (tab = 'media')}>Aufnahmen{#if allVideos.length}<span class="count">{allVideos.length}</span>{/if}</button>
+      <button class:on={tab === 'jobs'} onclick={() => (tab = 'jobs')}>{t('Drucke')}</button>
+      <button class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>{t('Statistik')}</button>
+      <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>{t('Buchungen')}</button>
+      <button class:on={tab === 'media'} onclick={() => (tab = 'media')}>{t('Aufnahmen')}{#if allVideos.length}<span class="count">{allVideos.length}</span>{/if}</button>
     </div>
     <select class="input narrow" bind:value={range}>
-      <option value={30}>30 Tage</option>
-      <option value={90}>90 Tage</option>
-      <option value={365}>12 Monate</option>
-      <option value={0}>Gesamt</option>
+      <option value={30}>{t('30 Tage')}</option>
+      <option value={90}>{t('90 Tage')}</option>
+      <option value={365}>{t('12 Monate')}</option>
+      <option value={0}>{t('Gesamt')}</option>
     </select>
-    <button class="btn icon" title="Als CSV exportieren" onclick={exportCsv}><Icon name="download" size={17} /></button>
+    <button class="btn icon" title={t('Als CSV exportieren')} onclick={exportCsv}><Icon name="download" size={17} /></button>
   </header>
 
   {#if tab === 'jobs'}
     <div class="page-tools">
-      <button class="chip" class:on={filter === 'all'} onclick={() => (filter = 'all')}>Alle</button>
-      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>Nicht gebucht <span class="count">{app.pendingReviews.length}</span></button>
-      <button class="chip" class:on={filter === 'finished'} onclick={() => (filter = 'finished')}>Fertig</button>
-      <button class="chip" class:on={filter === 'failed'} onclick={() => (filter = 'failed')}>Fehlgeschlagen</button>
+      <button class="chip" class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('Alle')}</button>
+      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>{t('Nicht gebucht')} <span class="count">{app.pendingReviews.length}</span></button>
+      <button class="chip" class:on={filter === 'finished'} onclick={() => (filter = 'finished')}>{t('Fertig')}</button>
+      <button class="chip" class:on={filter === 'failed'} onclick={() => (filter = 'failed')}>{t('Fehlgeschlagen')}</button>
     </div>
   {/if}
 
@@ -196,8 +197,8 @@
       {#if jobs.length === 0}
         <div class="empty">
           <Icon name="history" size={30} />
-          <h3>Noch keine Drucke in diesem Zeitraum</h3>
-          <p>Mit verbundenem Drucker erscheinen Drucke hier von selbst. Sonst in der Warteschlange auf „Gedruckt“ klicken.</p>
+          <h3>{t('Noch keine Drucke in diesem Zeitraum')}</h3>
+          <p>{t('Mit verbundenem Drucker erscheinen Drucke hier von selbst. Sonst in der Warteschlange auf „Gedruckt“ klicken.')}</p>
         </div>
       {:else}
         <ul class="jobs">
@@ -214,7 +215,7 @@
                   {#each j.filaments as f}
                     {@const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null}
                     <button class="fchip" onclick={() => s && app.openSpool(s.id)} disabled={!s}>
-                      <span class="swatch" style:background={s?.colors[0] ?? f.color}></span>{s ? `#${s.number} ${s.colorName}` : f.type || 'Filament'} <span class="num muted">{grams(f.grams, 1)}</span>
+                      <span class="swatch" style:background={s?.colors[0] ?? f.color}></span>{s ? `#${s.number} ${t(s.colorName)}` : f.type || t('Filament')} <span class="num muted">{grams(f.grams, 1)}</span>
                     </button>
                   {/each}
                 </div>
@@ -224,7 +225,7 @@
                   {@const media = mediaOf(j)}
                   {#each media.slice(0, 3) as m, i}
                     <button class="mthumb" class:vid={m.kind === 'video'} title={m.label} onclick={() => showMedia(j, i)}>
-                      {#if m.kind === 'photo'}<img src={m.src} alt="" loading="lazy" />{:else}<Icon name={m.label === 'Zeitraffer' ? 'clock' : 'play'} size={16} />{/if}
+                      {#if m.kind === 'photo'}<img src={m.src} alt="" loading="lazy" />{:else}<Icon name={m.label === t('Zeitraffer') ? 'clock' : 'play'} size={16} />{/if}
                       <span class="ml">{m.label}</span>
                     </button>
                   {/each}
@@ -232,43 +233,43 @@
                 {/if}
               </div>
               {#if j.result === 'finished'}
-                <div class="rate" role="group" aria-label="Ergebnis bewerten">
-                  <button class:on={j.rating === 'good'} class="good" title="Gut geworden" onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
-                  <button class:on={j.rating === 'bad'} class="bad" title="Ausschuss (zählt in der Statistik als Fehldruck)" onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
+                <div class="rate" role="group" aria-label={t('Ergebnis bewerten')}>
+                  <button class:on={j.rating === 'good'} class="good" title={t('Gut geworden')} onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
+                  <button class:on={j.rating === 'bad'} class="bad" title={t('Ausschuss (zählt in der Statistik als Fehldruck)')} onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
                 </div>
               {:else}
                 <span class="rate"></span>
               {/if}
-              <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? 'Ausschuss' : resultLabel[j.result]}</span>
+              <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? t('Ausschuss') : t(resultLabel[j.result])}</span>
               <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
               {#if !j.booked && j.result !== 'running' && jobGrams(j) > 0}
-                <button class="btn sm primary" onclick={() => (app.bookDialog = { jobId: j.id })}>Buchen</button>
+                <button class="btn sm primary" onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
               {:else if j.booked}
-                <span class="faint small booked"><Icon name="check" size={14} /> gebucht</span>
+                <span class="faint small booked"><Icon name="check" size={14} /> {t('gebucht')}</span>
               {:else}
                 <span class="booked"></span>
               {/if}
-              <button class="btn ghost icon sm" title="Löschen" onclick={() => del(j)}><Icon name="trash" size={15} /></button>
+              <button class="btn ghost icon sm" title={t('Löschen')} onclick={() => del(j)}><Icon name="trash" size={15} /></button>
             </li>
           {/each}
         </ul>
       {/if}
     {:else if tab === 'stats'}
       <div class="kpis">
-        <div class="panel kpi"><span class="muted small">Verdruckt</span><strong class="display-num">{kg(stats.g)} <small>kg</small></strong></div>
-        <div class="panel kpi"><span class="muted small">Materialkosten</span><strong class="display-num">{money(stats.cost, app.data.settings.currency)}</strong></div>
-        <div class="panel kpi"><span class="muted small">Drucke</span><strong class="display-num">{stats.count}</strong></div>
-        <div class="panel kpi"><span class="muted small">Erfolgsquote</span><strong class="display-num">{stats.rate ?? '–'}{#if stats.rate != null}<small> %</small>{/if}</strong></div>
-        <div class="panel kpi"><span class="muted small">Druckstunden</span><strong class="display-num">{Math.round(stats.hours)}</strong></div>
-        <div class="panel kpi"><span class="muted small">Fehldrucke</span><strong class="display-num">{grams(stats.failedG)}</strong>{#if stats.rejected}<span class="faint small">dazu {stats.rejected} als Ausschuss bewertet</span>{/if}</div>
+        <div class="panel kpi"><span class="muted small">{t('Verdruckt')}</span><strong class="display-num">{kg(stats.g)} <small>kg</small></strong></div>
+        <div class="panel kpi"><span class="muted small">{t('Materialkosten')}</span><strong class="display-num">{money(stats.cost, app.data.settings.currency)}</strong></div>
+        <div class="panel kpi"><span class="muted small">{t('Drucke')}</span><strong class="display-num">{stats.count}</strong></div>
+        <div class="panel kpi"><span class="muted small">{t('Erfolgsquote')}</span><strong class="display-num">{stats.rate ?? '–'}{#if stats.rate != null}<small> %</small>{/if}</strong></div>
+        <div class="panel kpi"><span class="muted small">{t('Druckstunden')}</span><strong class="display-num">{Math.round(stats.hours)}</strong></div>
+        <div class="panel kpi"><span class="muted small">{t('Fehldrucke')}</span><strong class="display-num">{grams(stats.failedG)}</strong>{#if stats.rejected}<span class="faint small">{t('dazu {n} als Ausschuss bewertet', { n: stats.rejected })}</span>{/if}</div>
         {#if app.data.settings.energyPrice > 0}
-          <div class="panel kpi"><span class="muted small">Stromkosten</span><strong class="display-num">{money(stats.energy, app.data.settings.currency)}</strong><span class="faint small">{app.data.settings.printWatts} W geschätzt</span></div>
+          <div class="panel kpi"><span class="muted small">{t('Stromkosten')}</span><strong class="display-num">{money(stats.energy, app.data.settings.currency)}</strong><span class="faint small">{t('{w} W geschätzt', { w: app.data.settings.printWatts })}</span></div>
         {/if}
       </div>
       <div class="charts">
         <div class="panel card">
-          <h2>Verbrauch je Monat</h2>
-          {#if stats.months.length === 0}<p class="muted">Noch keine Buchungen.</p>{:else}
+          <h2>{t('Verbrauch je Monat')}</h2>
+          {#if stats.months.length === 0}<p class="muted">{t('Noch keine Buchungen.')}</p>{:else}
             <div class="mchart">
               {#each stats.months as [m, g]}
                 <div class="mc" title="{m}: {grams(g)}">
@@ -281,36 +282,36 @@
           {/if}
         </div>
         <div class="panel card">
-          <h2>Nach Material</h2>
+          <h2>{t('Nach Material')}</h2>
           <ul class="hb">
             {#each stats.byMat as [m, g]}
               <li><span class="mn">{m}</span><span class="grow bar"><i style:width="{(g / maxMat) * 100}%"></i></span><span class="num muted">{grams(g)}</span></li>
-            {:else}<li class="muted">Noch keine Daten.</li>{/each}
+            {:else}<li class="muted">{t('Noch keine Daten.')}</li>{/each}
           </ul>
         </div>
         <div class="panel card">
-          <h2>Nach Farbe</h2>
+          <h2>{t('Nach Farbe')}</h2>
           {#if stats.byFam.length}
             <div class="famstrip">
-              {#each stats.byFam as [f, g]}<span style:flex-grow={g} style:background={FAMILY_SWATCH[f]} title="{f}: {grams(g)}"></span>{/each}
+              {#each stats.byFam as [f, g]}<span style:flex-grow={g} style:background={FAMILY_SWATCH[f]} title={`${t(f)}: ${grams(g)}`}></span>{/each}
             </div>
             <ul class="famlist">
-              {#each stats.byFam as [f, g]}<li><span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}<span class="grow"></span><span class="num muted">{grams(g)}</span></li>{/each}
+              {#each stats.byFam as [f, g]}<li><span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{t(f)}<span class="grow"></span><span class="num muted">{grams(g)}</span></li>{/each}
             </ul>
-          {:else}<p class="muted">Noch keine Daten.</p>{/if}
+          {:else}<p class="muted">{t('Noch keine Daten.')}</p>{/if}
         </div>
         <div class="panel card wide">
           <div class="ghead">
-            <h2>{groupBy === 'project' ? 'Nach Projekt' : groupBy === 'brand' ? 'Nach Marke' : 'Nach Material'}</h2>
+            <h2>{groupBy === 'project' ? t('Nach Projekt') : groupBy === 'brand' ? t('Nach Marke') : t('Nach Material')}</h2>
             <div class="seg sm">
-              <button class:on={groupBy === 'brand'} onclick={() => (groupBy = 'brand')}>Marke</button>
-              <button class:on={groupBy === 'material'} onclick={() => (groupBy = 'material')}>Material</button>
-              <button class:on={groupBy === 'project'} onclick={() => (groupBy = 'project')}>Projekt</button>
+              <button class:on={groupBy === 'brand'} onclick={() => (groupBy = 'brand')}>{t('Marke')}</button>
+              <button class:on={groupBy === 'material'} onclick={() => (groupBy = 'material')}>{t('Material')}</button>
+              <button class:on={groupBy === 'project'} onclick={() => (groupBy = 'project')}>{t('Projekt')}</button>
             </div>
           </div>
           {#if groups.length}
             <table class="gt">
-              <thead><tr><th>{groupBy === 'project' ? 'Projekt' : groupBy === 'brand' ? 'Marke' : 'Material'}</th><th class="r">Drucke</th><th>Fehldrucke</th><th class="r">Filament</th><th class="r">Stunden</th><th class="r">Kosten</th></tr></thead>
+              <thead><tr><th>{groupBy === 'project' ? t('Projekt') : groupBy === 'brand' ? t('Marke') : t('Material')}</th><th class="r">{t('Drucke')}</th><th>{t('Fehldrucke')}</th><th class="r">{t('Filament')}</th><th class="r">{t('Stunden')}</th><th class="r">{t('Kosten')}</th></tr></thead>
               <tbody>
                 {#each groups as g (g.name)}
                   <tr>
@@ -324,43 +325,43 @@
                 {/each}
               </tbody>
             </table>
-            <p class="faint small">Fehldruck = vom Drucker abgebrochen oder von dir als Ausschuss bewertet. Ein Druck mit zwei Marken zählt bei beiden.{groupBy === 'project' ? ' Kosten mit Strom.' : ''}</p>
+            <p class="faint small">{t('Fehldruck = vom Drucker abgebrochen oder von dir als Ausschuss bewertet. Ein Druck mit zwei Marken zählt bei beiden.')}{groupBy === 'project' ? t(' Kosten mit Strom.') : ''}</p>
           {:else}
-            <p class="muted">{groupBy === 'project' ? 'Noch keine Datei einem Projekt zugeordnet. Rechtsklick auf eine Datei im Archiv → „Zu Projekt hinzufügen“.' : 'Noch keine Drucke mit zugeordneten Spulen.'}</p>
+            <p class="muted">{groupBy === 'project' ? t('Noch keine Datei einem Projekt zugeordnet. Rechtsklick auf eine Datei im Archiv → „Zu Projekt hinzufügen“.') : t('Noch keine Drucke mit zugeordneten Spulen.')}</p>
           {/if}
         </div>
         <div class="panel card wide review">
           <div class="ghead">
-            <h2>Jahresrückblick</h2>
+            <h2>{t('Jahresrückblick')}</h2>
             {#if years.length > 1}
               <div class="seg sm">{#each years.slice(0, 5) as y}<button class:on={year === y} onclick={() => (year = y)}>{y}</button>{/each}</div>
             {/if}
           </div>
           {#if review.jobs}
             <div class="rv">
-              <div><strong class="display-num">{review.jobs}</strong><span class="muted small">Drucke, {review.ok} gelungen</span></div>
-              <div><strong class="display-num">{kg(review.grams)}<small> kg</small></strong><span class="muted small">Filament verdruckt</span></div>
-              <div><strong class="display-num">{Math.round(review.hours)}<small> h</small></strong><span class="muted small">gedruckt, {(review.hours / 24).toFixed(1)} Tage am Stück</span></div>
-              {#if review.cost > 0}<div><strong class="display-num">{money(review.cost, app.data.settings.currency)}</strong><span class="muted small">Material{app.data.settings.energyPrice > 0 ? ' und Strom' : ''}</span></div>{/if}
+              <div><strong class="display-num">{review.jobs}</strong><span class="muted small">{t('Drucke, {n} gelungen', { n: review.ok })}</span></div>
+              <div><strong class="display-num">{kg(review.grams)}<small> kg</small></strong><span class="muted small">{t('Filament verdruckt')}</span></div>
+              <div><strong class="display-num">{Math.round(review.hours)}<small> h</small></strong><span class="muted small">{t('gedruckt, {d} Tage am Stück', { d: (review.hours / 24).toFixed(1) })}</span></div>
+              {#if review.cost > 0}<div><strong class="display-num">{money(review.cost, app.data.settings.currency)}</strong><span class="muted small">{app.data.settings.energyPrice > 0 ? t('Material und Strom') : t('Material')}</span></div>{/if}
             </div>
             <ul class="facts">
-              {#if review.longest}<li><span class="muted">Längster Druck</span><strong>{review.longest.name}</strong><span class="num">{duration(review.longest.durationSec)}</span></li>{/if}
-              {#if review.busiestMonth}<li><span class="muted">Fleißigster Monat</span><strong>{new Date(review.busiestMonth[0] + '-01').toLocaleDateString('de-AT', { month: 'long' })}</strong><span class="num">{review.busiestMonth[1]} Drucke</span></li>{/if}
-              {#if review.topMaterial}<li><span class="muted">Liebstes Material</span><strong>{review.topMaterial}</strong><span></span></li>{/if}
-              {#if review.topColor}<li><span class="muted">Liebste Farbe</span><strong>{review.topColor}</strong><span></span></li>{/if}
-              {#if review.spoolsEmptied}<li><span class="muted">Spulen leer gedruckt</span><strong>{review.spoolsEmptied}</strong><span></span></li>{/if}
-              {#if review.firstPrint}<li><span class="muted">Erster Druck</span><strong>{date(review.firstPrint)}</strong><span></span></li>{/if}
+              {#if review.longest}<li><span class="muted">{t('Längster Druck')}</span><strong>{review.longest.name}</strong><span class="num">{duration(review.longest.durationSec)}</span></li>{/if}
+              {#if review.busiestMonth}<li><span class="muted">{t('Fleißigster Monat')}</span><strong>{new Date(review.busiestMonth[0] + '-01').toLocaleDateString(locale(), { month: 'long' })}</strong><span class="num">{tn(review.busiestMonth[1], '{n} Druck', '{n} Drucke')}</span></li>{/if}
+              {#if review.topMaterial}<li><span class="muted">{t('Liebstes Material')}</span><strong>{review.topMaterial}</strong><span></span></li>{/if}
+              {#if review.topColor}<li><span class="muted">{t('Liebste Farbe')}</span><strong>{t(review.topColor)}</strong><span></span></li>{/if}
+              {#if review.spoolsEmptied}<li><span class="muted">{t('Spulen leer gedruckt')}</span><strong>{review.spoolsEmptied}</strong><span></span></li>{/if}
+              {#if review.firstPrint}<li><span class="muted">{t('Erster Druck')}</span><strong>{date(review.firstPrint)}</strong><span></span></li>{/if}
             </ul>
           {:else}
-            <p class="muted">Für {year} gibt es noch keine Drucke.</p>
+            <p class="muted">{t('Für {year} gibt es noch keine Drucke.', { year })}</p>
           {/if}
         </div>
         <div class="panel card">
-          <h2>Am häufigsten gedruckt</h2>
+          <h2>{t('Am häufigsten gedruckt')}</h2>
           <ul class="hb">
             {#each stats.top as [n, c]}
               <li><span class="grow ellipsis">{n}</span><span class="num muted">{c}×</span></li>
-            {:else}<li class="muted">Noch keine Drucke.</li>{/each}
+            {:else}<li class="muted">{t('Noch keine Drucke.')}</li>{/each}
           </ul>
         </div>
       </div>
@@ -368,47 +369,47 @@
       {#if allVideos.length === 0}
         <div class="empty">
           <Icon name="video" size={30} />
-          <h3>Noch keine Aufnahmen</h3>
-          <p>{app.data.settings.recordVideo ? 'Ab dem nächsten Druck nimmt die App jeden Druck auf.' : 'Unter „Einstellungen → Kamera und Aufnahmen“ lässt sich jeder Druck automatisch aufnehmen. Von Hand geht es auf der Druckerseite mit „Aufnehmen“.'}</p>
-          {#if !app.data.settings.recordVideo}<button class="btn primary" onclick={() => app.saveSettings({ recordVideo: true })}><Icon name="video" size={16} /> Jeden Druck aufnehmen</button>{/if}
+          <h3>{t('Noch keine Aufnahmen')}</h3>
+          <p>{app.data.settings.recordVideo ? t('Ab dem nächsten Druck nimmt die App jeden Druck auf.') : t('Unter „Einstellungen → Kamera und Aufnahmen“ lässt sich jeder Druck automatisch aufnehmen. Von Hand geht es auf der Druckerseite mit „Aufnehmen“.')}</p>
+          {#if !app.data.settings.recordVideo}<button class="btn primary" onclick={() => app.saveSettings({ recordVideo: true })}><Icon name="video" size={16} /> {t('Jeden Druck aufnehmen')}</button>{/if}
         </div>
       {:else}
-        <p class="muted small vsum">{allVideos.length} Aufnahmen, zusammen {bytes(allVideos.reduce((a, v) => a + v.size, 0))}. {app.data.settings.recordKeepDays > 0 ? `Ältere als ${app.data.settings.recordKeepDays} Tage löscht die App selbst.` : 'Sie bleiben, bis du sie löschst.'}</p>
+        <p class="muted small vsum">{tn(allVideos.length, '{n} Aufnahme, zusammen {size}.', '{n} Aufnahmen, zusammen {size}.', { size: bytes(allVideos.reduce((a, v) => a + v.size, 0)) })} {app.data.settings.recordKeepDays > 0 ? t('Ältere als {n} Tage löscht die App selbst.', { n: app.data.settings.recordKeepDays }) : t('Sie bleiben, bis du sie löschst.')}</p>
         <ul class="vids">
           {#each allVideos as v (v.id)}
             {@const j = v.jobId ? app.data.jobs.find((x) => x.id === v.jobId) : null}
             <li class="panel vrow">
-              <button class="vplay" onclick={() => (viewer = { title: j?.name ?? 'Aufnahme von Hand', subtitle: printerName(v.printerId), items: [videoItem(v, v.part > 1 ? `Teil ${v.part}` : 'Aufnahme')], start: 0 })} aria-label="Abspielen">
+              <button class="vplay" onclick={() => (viewer = { title: j?.name ?? t('Aufnahme von Hand'), subtitle: printerName(v.printerId), items: [videoItem(v, v.part > 1 ? t('Teil {n}', { n: v.part }) : t('Aufnahme'))], start: 0 })} aria-label={t('Abspielen')}>
                 {#if j?.thumb}<img src={j.thumb} alt="" />{/if}<span class="pl"><Icon name="play" size={18} /></span>
               </button>
               <div class="grow main">
-                <strong class="ellipsis">{j?.name ?? 'Von Hand aufgenommen'}{v.part > 1 ? `, Teil ${v.part}` : ''}</strong>
+                <strong class="ellipsis">{j?.name ?? t('Von Hand aufgenommen')}{v.part > 1 ? `, ${t('Teil {n}', { n: v.part })}` : ''}</strong>
                 <span class="muted small">{date(v.startedAt, true)}{vlen(v) ? `, ${duration(vlen(v))}` : ''}{printerName(v.printerId) ? `, ${printerName(v.printerId)}` : ''}</span>
               </div>
-              {#if !v.endedAt}<span class="badge bad"><span class="rdot"></span> läuft</span>{/if}
+              {#if !v.endedAt}<span class="badge bad"><span class="rdot"></span> {t('läuft||Aufnahme')}</span>{/if}
               <span class="num muted small">{bytes(v.size)}</span>
-              <button class="btn ghost icon sm" title="Im Ordner zeigen" onclick={() => app.run('record.reveal', { id: v.id })}><Icon name="folder" size={15} /></button>
-              <button class="btn ghost icon sm" title="Löschen" disabled={!v.endedAt} onclick={() => deleteVideo(v)}><Icon name="trash" size={15} /></button>
+              <button class="btn ghost icon sm" title={t('Im Ordner zeigen')} onclick={() => app.run('record.reveal', { id: v.id })}><Icon name="folder" size={15} /></button>
+              <button class="btn ghost icon sm" title={t('Löschen')} disabled={!v.endedAt} onclick={() => deleteVideo(v)}><Icon name="trash" size={15} /></button>
             </li>
           {/each}
         </ul>
       {/if}
     {:else}
       <table class="table">
-        <thead><tr><th>Zeit</th><th>Spule</th><th>Art</th><th>Notiz</th><th style="text-align:right">Menge</th><th></th></tr></thead>
+        <thead><tr><th>{t('Zeit')}</th><th>{t('Spule')}</th><th>{t('Art')}</th><th>{t('Notiz')}</th><th style="text-align:right">{t('Menge')}</th><th></th></tr></thead>
         <tbody>
           {#each usage.slice(0, 600) as u (u.id)}
             {@const s = app.spoolsById.get(u.spoolId)}
             <tr>
               <td class="muted num">{date(u.at, true)}</td>
-              <td>{#if s}<button class="lnk" onclick={() => app.openSpool(s.id)}><span class="swatch" style:background={s.colors[0]}></span> #{s.number} {s.colorName}</button>{:else}<span class="faint">gelöscht</span>{/if}</td>
-              <td>{kindLabel[u.kind] ?? u.kind}</td>
+              <td>{#if s}<button class="lnk" onclick={() => app.openSpool(s.id)}><span class="swatch" style:background={s.colors[0]}></span> #{s.number} {t(s.colorName)}</button>{:else}<span class="faint">{t('gelöscht')}</span>{/if}</td>
+              <td>{kindLabel[u.kind] ? t(kindLabel[u.kind]) : u.kind}</td>
               <td class="muted ellipsis" style="max-width:320px">{u.note}</td>
               <td class="num" style="text-align:right" class:plus={u.grams < 0}>{u.grams > 0 ? '−' : '+'}{grams(Math.abs(u.grams), 1)}</td>
-              <td style="width:40px"><button class="btn ghost icon sm" title="Zurücknehmen" onclick={async () => { if (await app.confirm('Buchung zurücknehmen?', 'Die Menge wird der Spule wieder gutgeschrieben.', 'Zurücknehmen')) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
+              <td style="width:40px"><button class="btn ghost icon sm" title={t('Zurücknehmen')} onclick={async () => { if (await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben.'), t('Zurücknehmen'))) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
             </tr>
           {:else}
-            <tr><td colspan="6" class="muted">Keine Buchungen in diesem Zeitraum.</td></tr>
+            <tr><td colspan="6" class="muted">{t('Keine Buchungen in diesem Zeitraum.')}</td></tr>
           {/each}
         </tbody>
       </table>

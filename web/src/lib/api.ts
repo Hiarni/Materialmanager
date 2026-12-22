@@ -1,5 +1,7 @@
 // Verbindung zur Windows-App (WebView2). Ohne WebView2 (Entwicklung im Browser) greift eine Attrappe.
 
+import { t } from './i18n.svelte'
+
 type Handler = (data: any) => void
 
 // ?mock=1 nimmt auch in der App die Beispieldaten (nur für Screenshots der Vorschau)
@@ -27,7 +29,7 @@ if (webview) {
       const p = pending.get(m.id)!
       pending.delete(m.id)
       if (m.ok) p.resolve(m.result)
-      else p.reject(new Error(m.error || 'Unbekannter Fehler'))
+      else p.reject(new Error(m.error || t('Unbekannter Fehler')))
     } else if (m && m.event) {
       dispatch(m.event, m.data)
     }

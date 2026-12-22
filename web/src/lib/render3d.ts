@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { t } from './i18n.svelte'
 
 export function modelUrl(path: string) {
   return `https://app.local/model?p=${encodeURIComponent(path)}`
@@ -10,7 +11,7 @@ export function modelUrl(path: string) {
 
 export async function loadGeometry(path: string): Promise<THREE.BufferGeometry> {
   const res = await fetch(modelUrl(path))
-  if (!res.ok) throw new Error('Das Modell konnte nicht geladen werden.')
+  if (!res.ok) throw new Error(t('Das Modell konnte nicht geladen werden.'))
   const buf = await res.arrayBuffer()
   let geo: THREE.BufferGeometry
   if (/\.obj$/i.test(path)) {
@@ -28,7 +29,7 @@ export async function loadGeometry(path: string): Promise<THREE.BufferGeometry> 
   } else {
     geo = new STLLoader().parse(buf)
   }
-  if (!geo.attributes.position || geo.attributes.position.count === 0) throw new Error('Das Modell enthält keine Dreiecke.')
+  if (!geo.attributes.position || geo.attributes.position.count === 0) throw new Error(t('Das Modell enthält keine Dreiecke.'))
   // 3D-Druck: Z zeigt nach oben
   geo.rotateX(-Math.PI / 2)
   if (geo.attributes.position.count < 3_000_000) {

@@ -12,6 +12,7 @@
   import MaintPanel from '../lib/components/MaintPanel.svelte'
   import type { PrinterConfig, RemoteFile, TrayState } from '../lib/types'
   import { stageLabel, duration, eta, num, bytes, date, grams, pct } from '../lib/util'
+  import { t } from '../lib/i18n.svelte'
 
   let setup = $state<{ config: PrinterConfig | null } | null>(null)
   let assign = $state<TrayState | null>(null)
@@ -81,7 +82,7 @@
   }
 
   async function stop() {
-    const ok = await app.confirm('Druck abbrechen?', 'Der laufende Druck wird beendet und lässt sich nicht fortsetzen.', 'Druck abbrechen', true)
+    const ok = await app.confirm(t('Druck abbrechen?'), t('Der laufende Druck wird beendet und lässt sich nicht fortsetzen.'), t('Druck abbrechen'), true)
     if (ok) cmd('stop')
   }
 
@@ -99,18 +100,18 @@
   }
 
   async function downloadRemote(f: RemoteFile) {
-    const p = await app.run<string>('printer.fileDownload', { id, path: f.path }, 'In die Warteschlange geladen')
+    const p = await app.run<string>('printer.fileDownload', { id, path: f.path }, t('In die Warteschlange geladen'))
     if (p) app.filesVersion++
   }
 
   async function deleteRemote(f: RemoteFile) {
-    const ok = await app.confirm('Vom Drucker löschen?', `„${f.name}“ wird vom Speicher des Druckers gelöscht.`, 'Löschen', true)
-    if (ok && (await app.run('printer.fileDelete', { id, path: f.path }, 'Gelöscht')) !== undefined) loadStorage()
+    const ok = await app.confirm(t('Vom Drucker löschen?'), t('„{name}“ wird vom Speicher des Druckers gelöscht.', { name: f.name }), t('Löschen'), true)
+    if (ok && (await app.run('printer.fileDelete', { id, path: f.path }, t('Gelöscht'))) !== undefined) loadStorage()
   }
 
   function humidityText(a: { humidity: number | null; humidityLevel: number | null }) {
     if (a.humidity != null) return `${a.humidity} %`
-    if (a.humidityLevel != null) return ['', 'sehr trocken', 'trocken', 'mittel', 'feucht', 'nass'][a.humidityLevel] ?? `Stufe ${a.humidityLevel}`
+    if (a.humidityLevel != null) return ['', t('sehr trocken'), t('trocken'), t('mittel'), t('feucht'), t('nass')][a.humidityLevel] ?? t('Stufe {n}', { n: a.humidityLevel })
     return '–'
   }
 
@@ -132,7 +133,7 @@
     if (!id || !st) return
     recBusy = true
     try {
-      if (st.recording) await app.run('record.stop', { id }, 'Aufnahme gespeichert')
+      if (st.recording) await app.run('record.stop', { id }, t('Aufnahme gespeichert'))
       else await app.run('record.start', { id })
     } finally {
       recBusy = false
@@ -144,7 +145,7 @@
     photoBusy = true
     try {
       const file = await app.run<string>('camera.photo', { id })
-      if (file) app.toast('Foto gespeichert', 'ok', { label: 'Anzeigen', run: () => app.run('files.reveal', { path: file }) })
+      if (file) app.toast(t('Foto gespeichert'), 'ok', { label: t('Anzeigen'), run: () => app.run('files.reveal', { path: file }) })
     } finally {
       photoBusy = false
     }
@@ -152,7 +153,7 @@
 
   // Fehlermeldungen: Schwere aus dem Code (1 schwer … 4 Hinweis)
   const SEV: Record<string, number> = { fatal: 1, serious: 2, common: 3, info: 4 }
-  const sevName = ['', 'Schwerer Fehler', 'Fehler', 'Warnung', 'Hinweis']
+  const sevName = ['', t('Schwerer Fehler'), t('Fehler'), t('Warnung'), t('Hinweis')]
   const rank = (s?: string) => SEV[s ?? ''] ?? 3
   const hmsSorted = $derived((st?.hms ?? []).slice().sort((a, b) => rank(a.severity) - rank(b.severity)))
   const hmsWorst = $derived(rank(hmsSorted[0]?.severity))
@@ -165,7 +166,7 @@
 
   const R = 92
   const C = 2 * Math.PI * R
-  const speedNames = ['', 'Leise', 'Standard', 'Sport', 'Turbo']
+  const speedNames = ['', t('Leise'), t('Standard||Tempo'), t('Sport'), t('Turbo')]
 </script>
 
 <section class="page">
@@ -182,19 +183,19 @@
       </div>
     {/if}
     {#if cfg}
-      <button class="btn" onclick={() => (setup = { config: cfg })}><Icon name="settings" size={16} /> Verbindung</button>
+      <button class="btn" onclick={() => (setup = { config: cfg })}><Icon name="settings" size={16} /> {t('Verbindung')}</button>
     {/if}
-    <button class="btn" class:primary={!cfg} onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> Drucker verbinden</button>
+    <button class="btn" class:primary={!cfg} onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> {t('Drucker verbinden')}</button>
   </header>
 
   <div class="page-body">
     {#if !cfg}
       <div class="intro panel">
         <div class="txt">
-          <h2>Dein Drucker, ohne Cloud</h2>
-          <p>Verbunden zeigt der Materialmanager live, was der Drucker macht, welche Spulen im AMS stecken, wie feucht es dort ist, und bucht den Verbrauch nach jedem Druck automatisch ab. Alles läuft direkt im Heimnetz, ohne Bambu-Konto.</p>
-          <p class="muted">Dafür braucht der Drucker den LAN-Modus mit eingeschaltetem Entwicklermodus. Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem.</p>
-          <button class="btn primary" onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> Drucker verbinden</button>
+          <h2>{t('Dein Drucker, ohne Cloud')}</h2>
+          <p>{t('Verbunden zeigt der Materialmanager live, was der Drucker macht, welche Spulen im AMS stecken, wie feucht es dort ist, und bucht den Verbrauch nach jedem Druck automatisch ab. Alles läuft direkt im Heimnetz, ohne Bambu-Konto.')}</p>
+          <p class="muted">{t('Dafür braucht der Drucker den LAN-Modus mit eingeschaltetem Entwicklermodus. Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem.')}</p>
+          <button class="btn primary" onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> {t('Drucker verbinden')}</button>
         </div>
         <div class="art">
           {#each ['#E8E8E8', '#1C1C1C', '#C8352A', '#2C5BD6', '#F2D03B', '#2FA35A', '#7650C8', '#F07A1A', '#14A8AE'] as c, i}
@@ -207,10 +208,10 @@
         <div class="conn panel" class:err={st.link === 'error'}>
           <Icon name={st.link === 'connecting' ? 'refresh' : 'alert'} size={20} />
           <div class="grow">
-            <strong>{st.link === 'connecting' ? `Verbinde mit ${cfg.name} …` : st.link === 'error' ? `Keine Verbindung zu ${cfg.name}` : `${cfg.name} ist nicht verbunden`}</strong>
-            <div class="muted small">{st.linkError ?? (st.link === 'off' ? 'Die Verbindung ist ausgeschaltet oder es fehlen Zugangsdaten.' : `${cfg.host}, wird automatisch erneut versucht.`)}</div>
+            <strong>{st.link === 'connecting' ? t('Verbinde mit {name} …', { name: cfg.name }) : st.link === 'error' ? t('Keine Verbindung zu {name}', { name: cfg.name }) : t('{name} ist nicht verbunden', { name: cfg.name })}</strong>
+            <div class="muted small">{st.linkError ?? (st.link === 'off' ? t('Die Verbindung ist ausgeschaltet oder es fehlen Zugangsdaten.') : t('{host}, wird automatisch erneut versucht.', { host: cfg.host }))}</div>
           </div>
-          <button class="btn" onclick={() => (setup = { config: cfg })}>Einstellungen prüfen</button>
+          <button class="btn" onclick={() => (setup = { config: cfg })}>{t('Einstellungen prüfen')}</button>
         </div>
       {/if}
 
@@ -230,30 +231,30 @@
             </div>
           </div>
           <div class="info">
-            <span class="stage" class:run={st.stage === 'RUNNING'} class:pause={st.stage === 'PAUSE'} class:fail={st.stage === 'FAILED'}>{online ? stageLabel(st.stage) : 'Offline'}</span>
-            <h2 class="file">{st.file || (online ? 'Kein Druck' : cfg.name)}</h2>
+            <span class="stage" class:run={st.stage === 'RUNNING'} class:pause={st.stage === 'PAUSE'} class:fail={st.stage === 'FAILED'}>{online ? stageLabel(st.stage) : t('Offline')}</span>
+            <h2 class="file">{st.file || (online ? t('Kein Druck') : cfg.name)}</h2>
             {#if busy}
               <div class="pct display-num">{st.percent}<small>%</small></div>
               <dl class="kv">
-                <dt>Restzeit</dt><dd class="num">{duration(st.remainingMin * 60)}, fertig um {eta(st.remainingMin)}</dd>
-                <dt>Schicht</dt><dd class="num">{st.layer} von {st.totalLayers}</dd>
-                {#if job}<dt>Filament</dt><dd class="num">{grams(job.filaments.reduce((a, f) => a + f.grams, 0), 1)}</dd>{/if}
+                <dt>{t('Restzeit')}</dt><dd class="num">{t('{d}, fertig um {eta}', { d: duration(st.remainingMin * 60), eta: eta(st.remainingMin) })}</dd>
+                <dt>{t('Schicht')}</dt><dd class="num">{t('{a} von {b}', { a: st.layer, b: st.totalLayers })}</dd>
+                {#if job}<dt>{t('Filament')}</dt><dd class="num">{grams(job.filaments.reduce((a, f) => a + f.grams, 0), 1)}</dd>{/if}
               </dl>
               <div class="ctrl">
                 {#if st.stage === 'PAUSE'}
-                  <button class="btn primary" onclick={() => cmd('resume')}><Icon name="play" size={16} /> Fortsetzen</button>
+                  <button class="btn primary" onclick={() => cmd('resume')}><Icon name="play" size={16} /> {t('Fortsetzen')}</button>
                 {:else}
-                  <button class="btn" onclick={() => cmd('pause')}><Icon name="pause" size={16} /> Pause</button>
+                  <button class="btn" onclick={() => cmd('pause')}><Icon name="pause" size={16} /> {t('Pause')}</button>
                 {/if}
-                <button class="btn danger" onclick={stop}><Icon name="stop" size={16} /> Abbrechen</button>
-                <button class="btn" title="Ein misslungenes Teil auslassen, der Rest druckt weiter" onclick={() => (skipOpen = true)}><Icon name="skip" size={16} /> Objekte{#if st.skippedObjects?.length}<span class="count">{st.skippedObjects.length}</span>{/if}</button>
-                <div class="seg speed" title="Geschwindigkeit">
+                <button class="btn danger" onclick={stop}><Icon name="stop" size={16} /> {t('Abbrechen')}</button>
+                <button class="btn" title={t('Ein misslungenes Teil auslassen, der Rest druckt weiter')} onclick={() => (skipOpen = true)}><Icon name="skip" size={16} /> {t('Objekte')}{#if st.skippedObjects?.length}<span class="count">{st.skippedObjects.length}</span>{/if}</button>
+                <div class="seg speed" title={t('Geschwindigkeit')}>
                   {#each [1, 2, 3, 4] as l}<button class:on={st.speedLevel === l} onclick={() => cmd('speed', { level: l })}>{speedNames[l]}</button>{/each}
                 </div>
               </div>
             {:else if online}
-              <p class="muted">Bereit für den nächsten Druck. Starte ihn aus der Warteschlange oder unter „Dateien“.</p>
-              <div class="ctrl"><button class="btn" onclick={() => app.go('queue')}><Icon name="queue" size={16} /> Zur Warteschlange</button></div>
+              <p class="muted">{t('Bereit für den nächsten Druck. Starte ihn aus der Warteschlange oder unter „Dateien“.')}</p>
+              <div class="ctrl"><button class="btn" onclick={() => app.go('queue')}><Icon name="queue" size={16} /> {t('Zur Warteschlange')}</button></div>
             {/if}
           </div>
         </div>
@@ -262,15 +263,15 @@
         <div class="temps">
           {#if st.nozzles.length > 1}
             {#each st.nozzles as n}
-              <div class="t panel"><Icon name="nozzle" size={18} /><span class="muted small">Düse {n.id + 1}</span><strong class="num">{num(n.temp)}°</strong><span class="faint small num">{n.target ? `→ ${num(n.target)}°` : ''}</span></div>
+              <div class="t panel"><Icon name="nozzle" size={18} /><span class="muted small">{t('Düse {n}', { n: n.id + 1 })}</span><strong class="num">{num(n.temp)}°</strong><span class="faint small num">{n.target ? `→ ${num(n.target)}°` : ''}</span></div>
             {/each}
           {:else}
-            <div class="t panel"><Icon name="nozzle" size={18} /><span class="muted small">Düse</span><strong class="num">{num(st.nozzle)}°</strong><span class="faint small num">{st.nozzleTarget ? `→ ${num(st.nozzleTarget)}°` : ''}</span></div>
+            <div class="t panel"><Icon name="nozzle" size={18} /><span class="muted small">{t('Düse')}</span><strong class="num">{num(st.nozzle)}°</strong><span class="faint small num">{st.nozzleTarget ? `→ ${num(st.nozzleTarget)}°` : ''}</span></div>
           {/if}
-          <div class="t panel"><Icon name="bed" size={18} /><span class="muted small">Druckbett</span><strong class="num">{num(st.bed)}°</strong><span class="faint small num">{st.bedTarget ? `→ ${num(st.bedTarget)}°` : ''}</span></div>
-          {#if st.chamber != null}<div class="t panel"><Icon name="temp" size={18} /><span class="muted small">Bauraum</span><strong class="num">{num(st.chamber)}°</strong><span></span></div>{/if}
+          <div class="t panel"><Icon name="bed" size={18} /><span class="muted small">{t('Druckbett')}</span><strong class="num">{num(st.bed)}°</strong><span class="faint small num">{st.bedTarget ? `→ ${num(st.bedTarget)}°` : ''}</span></div>
+          {#if st.chamber != null}<div class="t panel"><Icon name="temp" size={18} /><span class="muted small">{t('Bauraum')}</span><strong class="num">{num(st.chamber)}°</strong><span></span></div>{/if}
           <button class="t panel light" class:on={st.light} disabled={!online} onclick={() => cmd('light', { on: !st.light })}>
-            <Icon name="light" size={18} /><span class="muted small">Licht</span><strong>{st.light ? 'An' : 'Aus'}</strong><span></span>
+            <Icon name="light" size={18} /><span class="muted small">{t('Licht')}</span><strong>{st.light ? t('An') : t('Aus')}</strong><span></span>
           </button>
         </div>
       </div>
@@ -279,8 +280,8 @@
         <div class="hms panel sev1">
           <Icon name="alert" size={18} />
           <div class="grow">
-            <strong>{st.printErrorText || 'Der Druck wurde mit einem Fehler beendet'}</strong>
-            <div class="muted small num">Fehlercode {st.printErrorCode}</div>
+            <strong>{st.printErrorText || t('Der Druck wurde mit einem Fehler beendet')}</strong>
+            <div class="muted small num">{t('Fehlercode {code}', { code: st.printErrorCode })}</div>
           </div>
         </div>
       {/if}
@@ -288,13 +289,13 @@
         <div class="hms panel sev{hmsWorst}">
           <Icon name={hmsWorst >= 4 ? 'info' : 'alert'} size={18} />
           <div class="grow">
-            <strong>Der Drucker meldet {hmsSorted.length === 1 ? 'etwas' : `${hmsSorted.length} Dinge`}</strong>
+            <strong>{hmsSorted.length === 1 ? t('Der Drucker meldet etwas') : t('Der Drucker meldet {n} Dinge', { n: hmsSorted.length })}</strong>
             <ul class="hlist">
               {#each hmsSorted as h}
                 <li class="sev{rank(h.severity)}">
                   <span class="sv">{sevName[rank(h.severity)]}</span>
-                  <span class="ht">{h.text || 'Für diesen Code gibt es noch keinen Text. Die Beschreibung steht im Wiki von Bambu Lab.'}</span>
-                  <button class="code num" title="Code kopieren" onclick={() => copyCode(h.code)}>{copied === h.code ? 'kopiert' : h.code}</button>
+                  <span class="ht">{h.text || t('Für diesen Code gibt es noch keinen Text. Die Beschreibung steht im Wiki von Bambu Lab.')}</span>
+                  <button class="code num" title={t('Code kopieren')} onclick={() => copyCode(h.code)}>{copied === h.code ? t('kopiert') : h.code}</button>
                   <button class="btn ghost sm" onclick={() => app.run('app.openUrl', { url: h.url })}>Wiki <Icon name="external" size={12} /></button>
                 </li>
               {/each}
@@ -304,9 +305,9 @@
       {/if}
 
       <!-- AMS -->
-      <div class="section-title"><h2>Material im Drucker</h2><span class="muted small">Fach anklicken, um eine Spule aus dem Bestand zuzuordnen</span></div>
+      <div class="section-title"><h2>{t('Material im Drucker')}</h2><span class="muted small">{t('Fach anklicken, um eine Spule aus dem Bestand zuzuordnen')}</span></div>
       {#if st.ams.length === 0 && st.external.length === 0}
-        <p class="muted">{online ? 'Der Drucker meldet kein AMS.' : 'Sobald der Drucker verbunden ist, erscheinen hier die Fächer.'}</p>
+        <p class="muted">{online ? t('Der Drucker meldet kein AMS.') : t('Sobald der Drucker verbunden ist, erscheinen hier die Fächer.')}</p>
       {/if}
       <div class="units">
         {#each st.ams as a (a.id)}
@@ -314,25 +315,25 @@
             <div class="uhead">
               <strong>{a.name}</strong>
               <span class="grow"></span>
-              <span class="env" class:bad={humidityBad(a)} title="Luftfeuchte"><Icon name="drop" size={14} /> {humidityText(a)}</span>
-              {#if a.temp != null}<span class="env" title="Temperatur"><Icon name="temp" size={14} /> {num(a.temp, 1)}°</span>{/if}
-              {#if a.dryRemainingMin}<span class="env dry"><Icon name="flame" size={14} /> trocknet, {duration(a.dryRemainingMin * 60)}</span>{/if}
+              <span class="env" class:bad={humidityBad(a)} title={t('Luftfeuchte')}><Icon name="drop" size={14} /> {humidityText(a)}</span>
+              {#if a.temp != null}<span class="env" title={t('Temperatur')}><Icon name="temp" size={14} /> {num(a.temp, 1)}°</span>{/if}
+              {#if a.dryRemainingMin}<span class="env dry"><Icon name="flame" size={14} /> {t('trocknet, {d}', { d: duration(a.dryRemainingMin * 60) })}</span>{/if}
             </div>
             <div class="trays" style:--n={Math.max(a.trays.length, 1)}>
-              {#each a.trays as t (t.slot)}
-                {@const sp = t.spoolId ? app.spoolsById.get(t.spoolId) : null}
-                <button class="tray" class:active={t.active} onclick={() => (assign = t)} title={slotName(t.slot)}>
-                  <span class="tn num">{t.trayId + 1}</span>
-                  <SpoolGraphic colors={t.empty ? ['#555'] : sp ? sp.colors : t.colors} pct={t.empty ? 0 : sp ? pct(sp) : t.remain >= 0 ? t.remain / 100 : 0.8} size={78} empty={t.empty} unknown={!t.empty && !t.type} active={t.active} variant={sp?.variant ?? t.subBrand} />
-                  {#if t.empty}
-                    <span class="faint small">leer</span>
+              {#each a.trays as tr (tr.slot)}
+                {@const sp = tr.spoolId ? app.spoolsById.get(tr.spoolId) : null}
+                <button class="tray" class:active={tr.active} onclick={() => (assign = tr)} title={slotName(tr.slot)}>
+                  <span class="tn num">{tr.trayId + 1}</span>
+                  <SpoolGraphic colors={tr.empty ? ['#555'] : sp ? sp.colors : tr.colors} pct={tr.empty ? 0 : sp ? pct(sp) : tr.remain >= 0 ? tr.remain / 100 : 0.8} size={78} empty={tr.empty} unknown={!tr.empty && !tr.type} active={tr.active} variant={sp?.variant ?? tr.subBrand} />
+                  {#if tr.empty}
+                    <span class="faint small">{t('leer')}</span>
                   {:else}
-                    <strong class="small">{t.type}</strong>
-                    <span class="muted small ellipsis">{sp ? `#${sp.number} ${sp.colorName}` : t.subBrand || 'nicht zugeordnet'}</span>
-                    <span class="faint small num">{sp ? grams(sp.remaining) : t.remain >= 0 ? `${t.remain} %` : ''}</span>
-                    {#if t.k && t.k > 0}
+                    <strong class="small">{tr.type}</strong>
+                    <span class="muted small ellipsis">{sp ? `#${sp.number} ${t(sp.colorName)}` : tr.subBrand || t('nicht zugeordnet')}</span>
+                    <span class="faint small num">{sp ? grams(sp.remaining) : tr.remain >= 0 ? `${tr.remain} %` : ''}</span>
+                    {#if tr.k && tr.k > 0}
                       {@const sk = savedK(sp, st.id, nozzleOf(st))}
-                      <span class="kv-k num" class:diff={sk && Math.abs(sk.k - t.k) > 0.0005} title={sk && Math.abs(sk.k - t.k) > 0.0005 ? `An der Spule gespeichert: K ${sk.k.toFixed(3)}` : t.caliIdx != null && t.caliIdx >= 0 ? `Kalibrierprofil ${t.caliIdx}` : 'Standardwert des Druckers'}>K {t.k.toFixed(3)}</span>
+                      <span class="kv-k num" class:diff={sk && Math.abs(sk.k - tr.k) > 0.0005} title={sk && Math.abs(sk.k - tr.k) > 0.0005 ? t('An der Spule gespeichert: K {k}', { k: sk.k.toFixed(3) }) : tr.caliIdx != null && tr.caliIdx >= 0 ? t('Kalibrierprofil {n}', { n: tr.caliIdx }) : t('Standardwert des Druckers')}>K {tr.k.toFixed(3)}</span>
                     {/if}
                   {/if}
                 </button>
@@ -342,13 +343,13 @@
         {/each}
         {#if st.external.length}
           <div class="unit panel ext">
-            <div class="uhead"><strong>Externe Spule</strong></div>
+            <div class="uhead"><strong>{t('Externe Spule')}</strong></div>
             <div class="trays" style:--n={st.external.length}>
-              {#each st.external as t (t.slot)}
-                {@const sp = t.spoolId ? app.spoolsById.get(t.spoolId) : null}
-                <button class="tray" class:active={t.active} onclick={() => (assign = t)}>
-                  <SpoolGraphic colors={t.empty ? ['#555'] : sp ? sp.colors : t.colors} pct={t.empty ? 0 : sp ? pct(sp) : 0.8} size={78} empty={t.empty} active={t.active} />
-                  {#if t.empty}<span class="faint small">leer</span>{:else}<strong class="small">{t.type}</strong><span class="muted small ellipsis">{sp ? `#${sp.number} ${sp.colorName}` : 'nicht zugeordnet'}</span>{/if}
+              {#each st.external as tr (tr.slot)}
+                {@const sp = tr.spoolId ? app.spoolsById.get(tr.spoolId) : null}
+                <button class="tray" class:active={tr.active} onclick={() => (assign = tr)}>
+                  <SpoolGraphic colors={tr.empty ? ['#555'] : sp ? sp.colors : tr.colors} pct={tr.empty ? 0 : sp ? pct(sp) : 0.8} size={78} empty={tr.empty} active={tr.active} />
+                  {#if tr.empty}<span class="faint small">{t('leer')}</span>{:else}<strong class="small">{tr.type}</strong><span class="muted small ellipsis">{sp ? `#${sp.number} ${sp.colorName}` : t('nicht zugeordnet')}</span>{/if}
                 </button>
               {/each}
             </div>
@@ -360,32 +361,32 @@
         <!-- Kamera -->
         <div class="panel cam">
           <div class="uhead">
-            <strong>Kamera</strong>
+            <strong>{t('Kamera')}</strong>
             {#if st.recording}
-              <span class="rec" title={st.recordingManual ? 'Von Hand gestartet' : 'Nimmt den Druck auf'}><span class="rdot"></span>Aufnahme <span class="num">{clock(recFor)}</span></span>
+              <span class="rec" title={st.recordingManual ? t('Von Hand gestartet') : t('Nimmt den Druck auf')}><span class="rdot"></span>{t('Aufnahme')} <span class="num">{clock(recFor)}</span></span>
             {/if}
             <span class="grow"></span>
-            <button class="btn icon sm ghost" title="Foto speichern (Bilder\Materialmanager)" disabled={!online || !st.cameraEnabled || photoBusy} onclick={photo}><Icon name="image" size={15} /></button>
-            <button class="btn sm" class:recon={st.recording} title={st.recording ? 'Aufnahme beenden und speichern' : 'Video aufnehmen, bis du es beendest'} disabled={!online || !st.cameraEnabled || recBusy} onclick={toggleRec}>
-              <Icon name={st.recording ? 'stop' : 'rec'} size={14} /> {st.recording ? 'Aufnahme beenden' : 'Aufnehmen'}
+            <button class="btn icon sm ghost" title={t('Foto speichern (Bilder\\Materialmanager)')} disabled={!online || !st.cameraEnabled || photoBusy} onclick={photo}><Icon name="image" size={15} /></button>
+            <button class="btn sm" class:recon={st.recording} title={st.recording ? t('Aufnahme beenden und speichern') : t('Video aufnehmen, bis du es beendest')} disabled={!online || !st.cameraEnabled || recBusy} onclick={toggleRec}>
+              <Icon name={st.recording ? 'stop' : 'rec'} size={14} /> {st.recording ? t('Aufnahme beenden') : t('Aufnehmen')}
             </button>
-            <button class="btn sm" disabled={!online || !st.cameraEnabled} onclick={toggleCam}><Icon name={camOn ? 'stop' : 'camera'} size={15} /> {camOn ? 'Stoppen' : 'Live ansehen'}</button>
+            <button class="btn sm" disabled={!online || !st.cameraEnabled} onclick={toggleCam}><Icon name={camOn ? 'stop' : 'camera'} size={15} /> {camOn ? t('Stoppen') : t('Live ansehen')}</button>
           </div>
           <div class="view" class:recording={st.recording}>
-            {#if camOn && frame}<img src={frame} alt="Kamerabild" />
-            {:else if camOn}<span class="muted small">Verbinde mit der Kamera …</span>
+            {#if camOn && frame}<img src={frame} alt={t('Kamerabild')} />
+            {:else if camOn}<span class="muted small">{t('Verbinde mit der Kamera …')}</span>
             {:else if camError}<span class="muted small err">{camError}</span>
-            {:else}<span class="faint small">{!st.cameraEnabled ? 'Kamera in den Druckereinstellungen ausgeschaltet' : st.recording ? 'Die Aufnahme läuft im Hintergrund. „Live ansehen“ zeigt das Bild dazu.' : 'Kamera ist aus'}</span>{/if}
+            {:else}<span class="faint small">{!st.cameraEnabled ? t('Kamera in den Druckereinstellungen ausgeschaltet') : st.recording ? t('Die Aufnahme läuft im Hintergrund. „Live ansehen“ zeigt das Bild dazu.') : t('Kamera ist aus')}</span>{/if}
           </div>
         </div>
 
         <!-- Speicher -->
         <div class="panel store">
           <div class="uhead">
-            <strong>Speicher des Druckers</strong>
+            <strong>{t('Speicher des Druckers')}</strong>
             <span class="grow"></span>
             {#if storage && storagePath !== '/'}<button class="btn sm ghost" onclick={() => loadStorage(storagePath.split('/').slice(0, -1).join('/') || '/')}><Icon name="left" size={14} /> {storagePath}</button>{/if}
-            <button class="btn sm" disabled={!online || storageBusy} onclick={() => loadStorage()}><Icon name="refresh" size={15} /> {storage ? 'Aktualisieren' : 'Anzeigen'}</button>
+            <button class="btn sm" disabled={!online || storageBusy} onclick={() => loadStorage()}><Icon name="refresh" size={15} /> {storage ? t('Aktualisieren') : t('Anzeigen')}</button>
           </div>
           {#if storage}
             <ul class="rfiles">
@@ -398,16 +399,16 @@
                     <span class="grow ellipsis" title={f.name}>{f.name}</span>
                     <span class="faint small num">{bytes(f.size)}</span>
                     <span class="faint small">{date(f.modified)}</span>
-                    {#if /\.3mf$/i.test(f.name)}<button class="btn icon sm ghost" title="In die Warteschlange laden" onclick={() => downloadRemote(f)}><Icon name="download" size={15} /></button>{/if}
-                    <button class="btn icon sm ghost" title="Vom Drucker löschen" onclick={() => deleteRemote(f)}><Icon name="trash" size={15} /></button>
+                    {#if /\.3mf$/i.test(f.name)}<button class="btn icon sm ghost" title={t('In die Warteschlange laden')} onclick={() => downloadRemote(f)}><Icon name="download" size={15} /></button>{/if}
+                    <button class="btn icon sm ghost" title={t('Vom Drucker löschen')} onclick={() => deleteRemote(f)}><Icon name="trash" size={15} /></button>
                   {/if}
                 </li>
               {:else}
-                <li class="muted small">Leer</li>
+                <li class="muted small">{t('Leer')}</li>
               {/each}
             </ul>
           {:else}
-            <p class="faint small pad">Dateien auf SD-Karte oder internem Speicher, per FTPS.</p>
+            <p class="faint small pad">{t('Dateien auf SD-Karte oder internem Speicher, per FTPS.')}</p>
           {/if}
         </div>
       </div>
@@ -415,8 +416,8 @@
       <MaintPanel printerId={cfg.id} />
 
       <p class="foot faint small">
-        {cfg.model}, {cfg.host}{st.firmware ? `, Firmware ${st.firmware}` : ''}{st.wifi ? `, WLAN ${st.wifi}` : ''}
-        <button class="lnk small" onclick={async () => { const raw = await app.run<string>('printer.raw', { id }); if (raw) await app.run('data.saveText', { title: 'Rohdaten speichern', filter: 'JSON|*.json', name: 'drucker-status.json', content: raw }) }}>Rohdaten speichern</button>
+        {cfg.model}, {cfg.host}{st.firmware ? ', ' + t('Firmware {v}', { v: st.firmware }) : ''}{st.wifi ? ', ' + t('WLAN {v}', { v: st.wifi }) : ''}
+        <button class="lnk small" onclick={async () => { const raw = await app.run<string>('printer.raw', { id }); if (raw) await app.run('data.saveText', { title: t('Rohdaten speichern'), filter: 'JSON|*.json', name: t('drucker-status.json'), content: raw }) }}>{t('Rohdaten speichern')}</button>
       </p>
     {/if}
   </div>

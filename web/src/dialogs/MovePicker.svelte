@@ -5,6 +5,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import { picker } from '../lib/fileActions.svelte'
   import type { Listing } from '../lib/types'
+  import { t, tn } from '../lib/i18n.svelte'
 
   let { onmoved }: { onmoved?: () => void } = $props()
   let path = $state<string | null>(null)
@@ -21,7 +22,7 @@
 
   async function confirm() {
     if (!path) return
-    const r = await app.run(picker.copy ? 'files.copy' : 'files.move', { paths: picker.paths, target: path }, picker.copy ? 'Kopiert' : 'Verschoben')
+    const r = await app.run(picker.copy ? 'files.copy' : 'files.move', { paths: picker.paths, target: path }, picker.copy ? t('Kopiert') : t('Verschoben'))
     if (r !== undefined) {
       picker.done?.()
       onmoved?.()
@@ -31,14 +32,14 @@
 
   async function mk() {
     if (!path) return
-    const name = await app.prompt('Neuer Ordner', 'Name des Ordners', 'Neuer Ordner', 'Anlegen')
+    const name = await app.prompt(t('Neuer Ordner'), t('Name des Ordners'), t('Neuer Ordner'), t('Anlegen'))
     if (!name) return
     const p = await app.run<string>('files.mkdir', { parent: path, name })
     if (p) path = p
   }
 </script>
 
-<Modal title={picker.copy ? 'Kopieren nach' : 'Verschieben nach'} subtitle="{picker.paths.length} {picker.paths.length === 1 ? 'Eintrag' : 'Einträge'}" width={520} onclose={close}>
+<Modal title={picker.copy ? t('Kopieren nach') : t('Verschieben nach')} subtitle={tn(picker.paths.length, '{n} Eintrag', '{n} Einträge')} width={520} onclose={close}>
   <div class="box">
     {#if !path}
       {#each app.roots as r}
@@ -55,15 +56,15 @@
       {#each listing.folders as f}
         <button class="item" onclick={() => (path = f.path)}><Icon name="folder" size={17} /> <span class="grow">{f.name}</span><Icon name="right" size={14} /></button>
       {:else}
-        <p class="muted small pad">Keine Unterordner.</p>
+        <p class="muted small pad">{t('Keine Unterordner.')}</p>
       {/each}
     {/if}
   </div>
   {#snippet footer()}
-    {#if path}<button class="btn ghost" onclick={mk}><Icon name="folderPlus" size={16} /> Neuer Ordner</button>{/if}
+    {#if path}<button class="btn ghost" onclick={mk}><Icon name="folderPlus" size={16} /> {t('Neuer Ordner')}</button>{/if}
     <span class="grow"></span>
-    <button class="btn ghost" onclick={close}>Abbrechen</button>
-    <button class="btn primary" disabled={!path} onclick={confirm}>{picker.copy ? 'Hierher kopieren' : 'Hierher verschieben'}</button>
+    <button class="btn ghost" onclick={close}>{t('Abbrechen')}</button>
+    <button class="btn primary" disabled={!path} onclick={confirm}>{picker.copy ? t('Hierher kopieren') : t('Hierher verschieben')}</button>
   {/snippet}
 </Modal>
 
