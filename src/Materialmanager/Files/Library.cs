@@ -388,7 +388,8 @@ public sealed class Library : IDisposable
             {
                 if (!ModelReader.IsModelFile(f.Name)) continue;
                 if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
-                var n = f.FullName.ToLowerInvariant() + " " + noteText.GetValueOrDefault(f.FullName, "");
+                // Nur der Teil unterhalb des Bibliotheksordners: „druck“ träfe sonst bei „…\3D-Druck“ jede Datei
+                var n = f.FullName[Math.Min(r.Length, f.FullName.Length)..].ToLowerInvariant() + " " + noteText.GetValueOrDefault(f.FullName, "");
                 if (words.All(w => n.Contains(w)) && seen.Add(f.FullName)) found.Add(f);
             }
         }
@@ -763,13 +764,26 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Notizen, Markierungen
 
+    /// <summary>Ist das Laufwerk einer Datei da (je Laufwerk einmal geprüft)? Bei ausgeschaltetem NAS wartete sonst jede einzelne Dateiprüfung.</summary>
+    public static Func<string, bool> DriveCheck()
+    {
+        var roots = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        return file =>
+        {
+            var r = System.IO.Path.GetPathRoot(file) ?? "";
+            if (!roots.TryGetValue(r, out var ok)) roots[r] = ok = r.Length > 0 && Directory.Exists(r);
+            return ok;
+        };
+    }
+
     /// <summary>Projekte und Schlagwörter mit der Zahl der Dateien, die es noch gibt.</summary>
     public object Collections()
     {
         // Nur Notizen mit Projekt oder Schlagwort zählen; die anderen (jeder Druck legt eine an) nicht auf dem NAS prüfen
+        var reachable = DriveCheck();
         var notes = _store.Read(d => d.FileNotes.Where(n => n.Project.Length > 0 || n.Tags.Count > 0)
                 .Select(n => (n.Path, n.Project, Tags: n.Tags.ToList())).ToList())
-            .Where(n => IsAllowed(n.Path) && File.Exists(n.Path)).ToList();
+            .Where(n => IsAllowed(n.Path) && reachable(n.Path) && File.Exists(n.Path)).ToList();
         return new
         {
             projects = notes.Where(n => n.Project.Length > 0).GroupBy(n => n.Project, StringComparer.CurrentCultureIgnoreCase)
@@ -786,7 +800,8 @@ public sealed class Library : IDisposable
             .Where(n => (project is { Length: > 0 } && n.Project.Equals(project, StringComparison.CurrentCultureIgnoreCase))
                      || (tag is { Length: > 0 } && n.Tags.Contains(tag, StringComparer.CurrentCultureIgnoreCase)))
             .Select(n => n.Path).ToList());
-        return Describe(paths.Where(p => IsAllowed(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => new FileInfo(p))
+        var reachable = DriveCheck();
+        return Describe(paths.Where(p => IsAllowed(p) && reachable(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).Select(p => new FileInfo(p))
             .OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
@@ -1094,14 +1109,8 @@ public sealed class Library : IDisposable
             if (prune) _cachePruned = DateTime.UtcNow;
             // Einträge auf gerade nicht erreichbaren Laufwerken (NAS aus) behalten, sonst wird später alles neu gelesen.
             // Nur das Laufwerk zählt: ein umbenannter oder gelöschter Ordner auf einem erreichbaren Laufwerk fliegt raus.
-            var roots = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            bool Reachable(string file)
-            {
-                var r = System.IO.Path.GetPathRoot(file) ?? "";
-                if (!roots.TryGetValue(r, out var ok)) roots[r] = ok = r.Length > 0 && Directory.Exists(r);
-                return ok;
-            }
-            var gone = prune ? _cache.Keys.Where(k => !File.Exists(k) && Reachable(k)).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+            var reachable = DriveCheck();
+            var gone = prune ? _cache.Keys.Where(k => reachable(k) && !File.Exists(k)).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
             // Aussortiertes auch aus dem Speicher nehmen, sonst schreibt es das nächste Speichern wieder zurück
             // (nur genau diese: was während der Prüfung dazukam, bleibt)
             foreach (var k in gone) _cache.TryRemove(k, out _);

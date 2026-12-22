@@ -376,7 +376,7 @@ public static class ModelReader
             var l = raw.Trim();
             if (!l.StartsWith(';')) continue;
             var t = l.TrimStart(';', ' ');
-            if (t.StartsWith("thumbnail begin")) info.HasThumb = true;
+            if (t.StartsWith("thumbnail begin") || t.StartsWith("thumbnail_JPG begin") || t.StartsWith("thumbnail_PNG begin")) info.HasThumb = true;
             else if (Match(t, @"^(?:estimated printing time \(normal mode\)|total estimated time|model printing time)\s*[:=]\s*(.+)$", out var time))
             {
                 var sec = ParseDuration(time.Split(';')[0]);

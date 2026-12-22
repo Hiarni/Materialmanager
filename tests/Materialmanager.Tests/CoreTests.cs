@@ -756,3 +756,45 @@ public sealed class AfterGapTests
     public void CancelDuringHeatUpWhileWatchedBooksNothing() =>
         Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "IDLE", 0, new PrinterManager.Sighting(Now.AddMinutes(-1), 0), gapOurs: true, Now));
 }
+
+public sealed class NewerTmpTests
+{
+    [Fact]
+    public void ANewerTmpFromAFailedSwapIsLoaded()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"mm-tmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Path.Combine(dir, "daten.json");
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new AppData(), Store.Json));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+            var newer = new AppData();
+            newer.Spools.Add(new Spool { Brand = "Neu" });
+            File.WriteAllText(file + ".tmp", System.Text.Json.JsonSerializer.Serialize(newer, Store.Json));
+            var (data, problem, readOnly, _) = Store.LoadFrom(file);
+            Assert.Single(data.Spools);
+            Assert.Null(problem);
+            Assert.False(readOnly);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AnOlderTmpIsIgnored()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"mm-tmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var file = Path.Combine(dir, "daten.json");
+            var current = new AppData();
+            current.Spools.Add(new Spool { Brand = "Aktuell" });
+            File.WriteAllText(file + ".tmp", System.Text.Json.JsonSerializer.Serialize(new AppData(), Store.Json));
+            File.SetLastWriteTimeUtc(file + ".tmp", DateTime.UtcNow.AddMinutes(-5));
+            File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(current, Store.Json));
+            Assert.Single(Store.LoadFrom(file).Data.Spools);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

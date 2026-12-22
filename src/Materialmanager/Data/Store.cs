@@ -177,6 +177,21 @@ public sealed class Store : IDisposable
                 }
             return (new AppData(), null, false, true);
         }
+        // Speichern schreibt erst die .tmp, dann den Tausch. Scheiterte der Tausch (Datei beim Beenden gesperrt),
+        // liegt der neueste Stand nur in der .tmp: dann die nehmen, sonst gingen die letzten Änderungen still verloren
+        try
+        {
+            var tmp = new FileInfo(file + ".tmp");
+            if (tmp.Exists && tmp.Length > 0 && tmp.LastWriteTimeUtc > File.GetLastWriteTimeUtc(file)
+                && LooksLikeBackup(File.ReadAllText(tmp.FullName))
+                && JsonSerializer.Deserialize<AppData>(File.ReadAllText(tmp.FullName), Json) is { } newer)
+            {
+                Log.Info("Store.Load", "Neuerer Stand aus der Zwischendatei übernommen");
+                return (newer, null, false, true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { Log.Error("Store.Load", ex); }
+
         string? text = null;
         for (var i = 0; i < tries && text == null; i++)
         {
