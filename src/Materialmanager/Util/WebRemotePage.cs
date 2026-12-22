@@ -20,6 +20,7 @@ public static class WebRemotePage
                 ["RUNNING"] = T("druckt", "printing"),
                 ["PAUSE"] = T("pausiert", "paused"),
                 ["PREPARE"] = T("bereitet vor", "preparing"),
+                ["SLICING"] = T("bereitet vor", "preparing"),
                 ["FINISH"] = T("fertig", "finished"),
                 ["FAILED"] = T("fehlgeschlagen", "failed"),
                 ["left"] = T("noch", "left"),
@@ -160,7 +161,7 @@ function render(){
   if(!data.printers.length){box.innerHTML=`<div class="card">${S.noPrinter}</div>`;return}
   box.innerHTML=data.printers.map(p=>{
     const st=p.link!=='online'?'offline':(S[p.stage]?p.stage:'idle');
-    const active=['RUNNING','PAUSE','PREPARE'].includes(p.stage)&&p.link==='online';
+    const active=['RUNNING','PAUSE','PREPARE','SLICING'].includes(p.stage)&&p.link==='online';
     const end=new Date(Date.now()+p.remainingMin*60000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
     const slots=p.trays.filter(x=>!x.empty).map(x=>`<span class="slot ${x.active?'active':''}"><i class="dot" style="background:${esc(x.color||'#888')}"></i>${esc(x.spool?('#'+x.spool.number+' '+(x.spool.colorName||x.type)):x.type)}${x.spool?` · ${Math.round(x.spool.remaining)} g`:''}</span>`).join('');
     const err=(p.error?[{text:p.error}]:[]).concat(p.hms||[]).slice(0,3).map(h=>`<div class="hms">${esc(h.text||h.code)}</div>`).join('');

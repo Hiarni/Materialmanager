@@ -157,7 +157,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public bool PrintingNow(string? printerId)
     {
         if (printerId == null || !_printers.TryGetValue(printerId, out var p) || p.Link != "online") return false;
-        return p.Status().Stage is "RUNNING" or "PAUSE" or "PREPARE";
+        return Busy(p.Status());
     }
 
     public BambuPrinter Get(string id) =>
@@ -501,6 +501,19 @@ public sealed class PrinterManager : IAsyncDisposable
         return all.Where(u => u.SpoolId != null).GroupBy(u => u.Slot).Any(g => g.Select(u => u.SpoolId).Distinct().Count() > 1)
             || all.Any(u => planned.Any(f => string.Equals(f.Slot, u.Slot, StringComparison.OrdinalIgnoreCase) && f.SpoolId != u.SpoolId));
     }
+
+    /// <summary>Fremd gestarteter Druck mit einem Filament, der nur aus einem Fach lief: das geratene Fach durch das wirkliche ersetzen.
+    /// Hat der Drucker die Zuordnung gemeldet, war nichts geraten (dann ist es ein echter Wechsel).</summary>
+    public static void UseRealSlot(List<JobFilament> filaments, IEnumerable<(string Slot, string? SpoolId)> used, List<string?> mapping)
+    {
+        var (real, seen) = (filaments.Where(f => f.Grams > 0).ToList(), used.ToList());
+        if (real.Count != 1 || seen.Count != 1 || real[0].Slot == seen[0].Slot) return;
+        if (real[0].Slot is { } slot && mapping.ElementAtOrDefault(real[0].Index - 1) == slot) return;
+        (real[0].Slot, real[0].SpoolId) = seen[0];
+    }
+
+    /// <summary>Mengen nur aus einer gleichnamigen Datei auf dem PC: sie kann älter oder anders geslict sein als die gedruckte.</summary>
+    public static bool Provisional(PrintJob j) => !j.StartedByApp && !j.FileFetched && j.Filaments.Any(f => f.Grams > 0);
 
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
     public static Sighting? StoredSighting(string? seenAt, int? remainingMin) =>
@@ -892,6 +905,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 string? slot = null;
                 // Beim eigenen Start gelten die gewählten Fächer, auch wenn die Datei erst später vom Drucker kommt
                 if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
+                // Fremd gestartet: das Fach, das der Drucker meldet (der alte Wert eines vorigen Drucks fällt am Material auf), sonst raten
+                if (slot == null && st.Mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
                 slot ??= BestTray(trays, f, used)?.Slot;
                 if (slot != null)
                 {
@@ -968,6 +983,12 @@ public sealed class PrinterManager : IAsyncDisposable
             try { await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally { _fetching.TryRemove(jobId, out _); }
+            // Druck vorbei, die Datei war nicht zu bekommen, es gibt nur vorläufige Mengen: nachfragen
+            if (_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { Booked: false, Result: not "running" } j && Provisional(j)))
+            {
+                Notify?.Invoke("job.review", new { id = jobId });
+                return;
+            }
             // Druck vorbei und die Datei war nicht zu bekommen: den Verbrauch von Hand eintragen lassen
             if (!_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j && UsageMissing(j, shareUnknown))) return;
             // Merken: ist gerade ein anderes Buchungsfenster offen, wartet der Druck auf der Startseite
@@ -979,6 +1000,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st, bool shareUnknown)
     {
         var dir = Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName;
+        // Die erste Meldung zum Druck kennt die Fächer oft noch nicht: solange er läuft, gilt die neueste
+        if (_printers.TryGetValue(cfg.Id, out var live) && live.Status() is var cur && Busy(cur) && cur.File == st.File) st.Mapping = cur.Mapping;
         foreach (var remote in await PrinterFileCandidates(cfg, file))
         {
             var local = Path.Combine(dir, jobId + "-" + Path.GetFileName(remote));
@@ -1013,6 +1036,9 @@ public sealed class PrinterManager : IAsyncDisposable
                         var share = (j.Percent ?? 0) / 100.0;
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
                     }
+                    // Beim Druckende schon auf das wirklich benutzte Fach gesetzt: nicht wieder raten
+                    if (ended && j.Filaments.Where(f => f.Grams > 0).ToList() is [{ Slot: not null } known] && job.Filaments.Where(f => f.Grams > 0).ToList() is [var only])
+                        (only.Slot, only.SpoolId) = (known.Slot, known.SpoolId);
                     j.Filaments = job.Filaments;
                     j.FileFetched = true;
                     if (j.Plate <= 0) j.Plate = 1;
@@ -1081,6 +1107,7 @@ public sealed class PrinterManager : IAsyncDisposable
             var end = JobEnd(now, seen, result);
             j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds);
+            if (!j.StartedByApp && usedSlots != null) UseRealSlot(j.Filaments, usedSlots.Keys, st.Mapping);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
             if (result != "finished")
             {
@@ -1110,9 +1137,12 @@ public sealed class PrinterManager : IAsyncDisposable
 
         var mode = _store.Read(d => d.Settings.UsageBooking);
         var hasUsage = job.Filaments.Any(f => f.Grams > 0);
+        // Nur vorläufige Mengen: erst noch einmal die gedruckte Datei holen, gefragt wird danach (mit oder ohne sie)
+        var fetchFirst = mode != "off" && printer != null && NeedsPrinterFile(job) && Provisional(job);
         try
         {
-            if (mode == "auto" && hasUsage && !unknownShare && !job.SpoolSwitched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
+            if (fetchFirst) FetchJobFile(printer!.Config, job.Id, job.Name, st, askShare || unknownShare);
+            else if (mode == "auto" && hasUsage && !Provisional(job) && !unknownShare && !job.SpoolSwitched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
             {
                 Book(job.Id, job.Filaments);
                 Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
@@ -1141,15 +1171,18 @@ public sealed class PrinterManager : IAsyncDisposable
         catch (Exception ex) { Log.Error("Warteschlange", ex); }
 
         // Fertige Drucke aus der Warteschlange ins Archiv legen
-        // Nicht, solange ein geplanter Druck dieselbe Datei braucht
+        // Nicht, solange ein geplanter Druck dieselbe Datei braucht oder sie noch andere Platten zum Drucken hat
         if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint
                 && !d.Scheduled.Any(x => x.State is "waiting" or "started" && x.Path.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)))
             && _lib.LocationOf(job.FilePath) == "queue")
         {
             try
             {
-                var moved = _lib.Archive(job.FilePath);
-                _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == job.Id); if (j != null) j.FilePath = moved; });
+                if (_lib.InfoFor(job.FilePath).Plates.Count(x => x.Sliced) <= 1)
+                {
+                    var moved = _lib.Archive(job.FilePath);
+                    _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == job.Id); if (j != null) j.FilePath = moved; });
+                }
             }
             catch (Exception ex)
             {

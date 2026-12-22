@@ -238,7 +238,7 @@ export default {
   'Neue RFID-Spulen selbst anlegen': 'Add new RFID spools automatically',
   'Steckt eine unbekannte Bambu-Spule im AMS, entsteht dafür eine Spule im Bestand.': 'When an unknown Bambu spool is in the AMS, a spool is created for it in the inventory.',
   'Nach dem Druck archivieren': 'Archive after printing',
-  'Die Datei wandert aus der Warteschlange ins Archiv, sobald der Druck fertig ist.': 'The file moves from the print queue to the archive once the print is finished.',
+  'Die Datei wandert aus der Warteschlange ins Archiv, sobald der Druck fertig ist. Dateien mit mehreren Platten bleiben liegen.': 'The file moves from the print queue to the archive once the print is finished. Files with several plates stay where they are.',
   'Vor dem Löschen fragen': 'Ask before deleting',
   'Gelöschte Dateien landen immer im Papierkorb.': 'Deleted files always go to the Recycle Bin.',
   'Strompreis': 'Electricity price',

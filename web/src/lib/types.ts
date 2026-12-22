@@ -107,6 +107,9 @@ export interface PrintJob {
   booked: boolean
   /** Während des Drucks lief eine andere Spule als eingeplant */
   spoolSwitched?: boolean
+  startedByApp?: boolean
+  /** Verbrauchsliste stammt aus der wirklich gedruckten Datei */
+  fileFetched?: boolean
   /** Druckdatei nicht zu bekommen: Verbrauch von Hand eintragen */
   usageUnknown?: boolean
   note: string

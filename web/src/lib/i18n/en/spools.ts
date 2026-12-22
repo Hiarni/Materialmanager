@@ -287,6 +287,8 @@ export default {
   'Abgebrochen oder misslungen': 'Cancelled or failed',
   'Gedruckt bis': 'Printed up to',
   'Datei wird gelesen …': 'Reading file …',
+  'Die gedruckte Datei ließ sich nicht vom Drucker laden. Die Mengen stammen aus der gleichnamigen Datei auf dem PC, bitte prüfen.':
+    'The printed file could not be loaded from the printer. The amounts come from the file with the same name on the PC, please check them.',
   'Während des Drucks wurde die Spule gewechselt. Teile die Menge auf die Spulen auf.':
     'The spool was changed during the print. Split the amount between the spools.',
   'Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.':

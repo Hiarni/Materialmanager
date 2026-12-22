@@ -735,7 +735,7 @@
             <input type="checkbox" class="toggle" checked={s.autoCreateRfidSpools} onchange={(e) => save({ autoCreateRfidSpools: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
           <label class="line check-line">
-            <div class="grow"><strong>{t('Nach dem Druck archivieren')}</strong><span class="muted small">{t('Die Datei wandert aus der Warteschlange ins Archiv, sobald der Druck fertig ist.')}</span></div>
+            <div class="grow"><strong>{t('Nach dem Druck archivieren')}</strong><span class="muted small">{t('Die Datei wandert aus der Warteschlange ins Archiv, sobald der Druck fertig ist. Dateien mit mehreren Platten bleiben liegen.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.archiveAfterPrint} onchange={(e) => save({ archiveAfterPrint: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
           <label class="line check-line">

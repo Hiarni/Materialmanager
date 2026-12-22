@@ -147,6 +147,9 @@
   {#if job?.spoolSwitched}
     <p class="muted">{t('Während des Drucks wurde die Spule gewechselt. Teile die Menge auf die Spulen auf.')}</p>
   {/if}
+  {#if job && !job.startedByApp && !job.fileFetched && job.filaments.some((f) => f.grams > 0)}
+    <p class="muted">{t('Die gedruckte Datei ließ sich nicht vom Drucker laden. Die Mengen stammen aus der gleichnamigen Datei auf dem PC, bitte prüfen.')}</p>
+  {/if}
   {#if rows.length === 0 && (job || info)}
     <div class="empty small-empty">
       <p>{t('Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.')}</p>

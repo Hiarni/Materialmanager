@@ -99,6 +99,9 @@ public sealed class PrinterStatus
     public List<AmsState> Ams { get; set; } = [];
     public List<TrayState> External { get; set; } = [];
     public string? ActiveSlot { get; set; }
+    /// <summary>Fach je Filament des Drucks (Stelle 0 = Filament 1), wie es der Drucker meldet; null = nicht benutzt oder unbekannt.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<string?> Mapping { get; set; } = [];
     public List<HmsEntry> Hms { get; set; } = [];
     public int PrintError { get; set; }
     public string? PrintErrorCode { get; set; }
@@ -261,7 +264,7 @@ public sealed class BambuPrinter : IAsyncDisposable
     }
 
     /// <summary>P1/A1 senden nur geänderte Felder: Arrays mit "id" werden je Eintrag zusammengeführt.</summary>
-    private static void Merge(JsonObject target, JsonObject src)
+    public static void Merge(JsonObject target, JsonObject src)
     {
         foreach (var kv in src.ToList())
         {
@@ -278,8 +281,8 @@ public sealed class BambuPrinter : IAsyncDisposable
                     if (old != null)
                     {
                         var copy = (JsonObject)old.DeepClone();
-                        // Leeres Fach: Drucker schickt nur {"id":"x"} -> alte Werte verwerfen
-                        if (item.Count == 1 && kv.Key == "tray") copy = new JsonObject { ["id"] = id };
+                        // Leeres Fach: Drucker schickt nur {"id":"x"}, neuere Firmware mit Zustand -> alte Werte verwerfen
+                        if (kv.Key == "tray" && SlotEmptied(item)) copy = (JsonObject)item.DeepClone();
                         else Merge(copy, item);
                         result.Add(copy);
                     }
@@ -290,6 +293,10 @@ public sealed class BambuPrinter : IAsyncDisposable
             else target[kv.Key] = val?.DeepClone();
         }
     }
+
+    /// <summary>Nur die Fachnummer, oder dazu ein Zustand ohne Spule (Bit 0)?</summary>
+    private static bool SlotEmptied(JsonObject tray) =>
+        tray.All(x => x.Key is "id" or "state") && (!tray.ContainsKey("state") || Int(tray, "state") is int state && (state & 1) == 0);
 
     public JsonObject RawSnapshot()
     {
@@ -431,7 +438,11 @@ public sealed class BambuPrinter : IAsyncDisposable
                 if (s.External.All(e => e.TrayId != id)) s.External.Add(ParseTray(v, $"ext:{id}", 255, id));
             }
 
-        if (trayNow != null && int.TryParse(trayNow, out var tn) && tn != 255)
+        var slots = s.Ams.SelectMany(a => a.Trays).Concat(s.External).Select(t => t.Slot).ToList();
+        s.Mapping = MappedSlots(p, slots);
+        var (known, activeSlot) = ActiveFromExtruder(p, slots);
+        if (known) s.ActiveSlot = activeSlot;
+        else if (trayNow != null && int.TryParse(trayNow, out var tn) && tn != 255)
         {
             if (tn is 254 or 255 || tn >= 254) s.ActiveSlot = $"ext:{tn}";
             else
@@ -466,6 +477,49 @@ public sealed class BambuPrinter : IAsyncDisposable
         s.CameraKind = CameraKindFor(Config, p);
         s.CameraEnabled = Config.Camera != "off";
         return s;
+    }
+
+    /// <summary>Aktives Fach aus device.extruder (Drucker mit mehreren Düsen, neuere Firmware): „snow“ der aktiven Düse,
+    /// Einheit &lt;&lt; 8 | Fach. Known = false: dort nicht gemeldet, dann gilt tray_now.</summary>
+    public static (bool Known, string? Slot) ActiveFromExtruder(JsonObject print, List<string> slots)
+    {
+        if (print["device"] is not JsonObject dev || dev["extruder"] is not JsonObject ex || ex["info"] is not JsonArray info) return (false, null);
+        var entries = info.OfType<JsonObject>().Where(e => Int(e, "snow") != null).ToList();
+        if (entries.Count == 0) return (false, null);
+        var active = ((Int(ex, "state") ?? 0) >> 4) & 0xF;
+        if (active == 0xF) return (true, null);   // wechselt gerade die Düse
+        if (entries.FirstOrDefault(e => Int(e, "id") == active) is not { } entry) return (false, null);
+        var snow = Int(entry, "snow")!.Value;
+        if (snow is < 0 or 0xFF or 0xFFFF) return (true, null);   // nichts geladen
+        var slot = SlotOf(snow >> 8, snow & 0xFF, slots);
+        return (slot != null, slot);
+    }
+
+    /// <summary>Zuordnung Filament → Fach des laufenden Drucks: „mapping“ (neuere Firmware, Einheit &lt;&lt; 8 | Fach), sonst
+    /// „ams_mapping“ vom Druckbeginn (fortlaufende Nummer).</summary>
+    public static List<string?> MappedSlots(JsonObject print, List<string> slots)
+    {
+        static List<int> Numbers(JsonNode? n) =>
+            n is JsonArray a ? a.Select(x => int.TryParse(x?.ToString(), out var i) ? i : -1).ToList() : [];
+        var byUnit = Numbers(print["mapping"]);
+        if (byUnit.Any(v => v is >= 0 and not 0xFFFF))
+            return byUnit.Select(v => v is < 0 or 0xFFFF ? null : SlotOf(v >> 8, v & 0xFF, slots)).ToList();
+        return Numbers(print["ams_mapping"]).Select(v => v switch
+        {
+            < 0 => null,
+            >= 254 and <= 255 => SlotOf(v, 0, slots),
+            >= 128 and < 254 => SlotOf(v, 0, slots),                       // AMS HT mit eigener Kennung
+            >= 16 and < 24 => SlotOf(v / 4, v % 4, slots) ?? SlotOf(128 + v - 16, 0, slots),
+            >= 28 and < 37 => SlotOf(v / 4, v % 4, slots) ?? SlotOf(32, v - 28, slots),   // AMS 3H am H3C
+            _ => SlotOf(v / 4, v % 4, slots),                              // auch 516 = 129 * 4 (Start am Display)
+        }).ToList();
+    }
+
+    private static string? SlotOf(int unit, int tray, List<string> slots)
+    {
+        if (unit < 254) return slots.FirstOrDefault(x => x == $"ams:{unit}:{tray}");
+        var ext = slots.Where(x => x.StartsWith("ext:", StringComparison.Ordinal)).ToList();
+        return ext.FirstOrDefault(x => x == $"ext:{unit}") ?? (ext.Count == 1 ? ext[0] : null);
     }
 
     public static string CameraKindFor(PrinterConfig cfg, JsonObject? print = null)

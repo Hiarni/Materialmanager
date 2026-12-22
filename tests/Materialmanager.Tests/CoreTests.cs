@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json.Nodes;
 using Materialmanager.Data;
 using Materialmanager.Files;
 using Materialmanager.Printer;
@@ -668,6 +669,74 @@ public sealed class TrackPlanTests
         Assert.False(PrinterManager.SwitchedSlots(["ams:0:0"], f));
         Assert.True(PrinterManager.SwitchedSlots(["ams:0:0", "ams:0:1"], f));
         Assert.False(PrinterManager.SwitchedSlots(["ams:0:1"], [new JobFilament { Grams = 10 }]));   // ohne Zuordnung nichts zu vergleichen
+    }
+
+    [Fact]
+    public void AnEmptiedSlotForgetsItsSpoolAlsoWithAState()
+    {
+        static JsonObject O(string json) => (JsonObject)JsonNode.Parse(json)!;
+        const string loaded = """{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","state":11},{"id":"1","tray_type":"PETG","state":11}]}]}""";
+        JsonObject Tray(string update)
+        {
+            var raw = O(loaded);
+            BambuPrinter.Merge(raw, O("{\"ams\":[{\"id\":\"0\",\"tray\":[" + update + ",{\"id\":\"1\"}]}]}"));
+            return (JsonObject)raw["ams"]![0]!["tray"]![0]!;
+        }
+        Assert.Null(Tray("""{"id":"0"}""")["tray_type"]);
+        Assert.Null(Tray("""{"id":"0","state":10}""")["tray_type"]);
+        Assert.Null(Tray("""{"id":"0","state":0}""")["tray_type"]);
+        Assert.Equal("PLA", (string?)Tray("""{"id":"0","state":11}""")["tray_type"]);      // Spule steckt noch
+        Assert.Equal("PLA", (string?)Tray("""{"id":"0","remain":50}""")["tray_type"]);     // Teilmeldung
+    }
+
+    [Fact]
+    public void TheActiveSlotComesFromTheActiveNozzle()
+    {
+        List<string> slots = ["ams:0:0", "ams:0:1", "ams:32:4", "ext:254", "ext:255"];
+        (bool, string?) A(int state, int right, int left) => BambuPrinter.ActiveFromExtruder((JsonObject)JsonNode.Parse(
+            $"{{\"device\":{{\"extruder\":{{\"state\":{state},\"info\":[{{\"id\":0,\"snow\":{right}}},{{\"id\":1,\"snow\":{left}}}]}}}}}}")!, slots);
+        Assert.Equal((true, "ams:0:1"), A(0x02, 1, 32 << 8 | 4));
+        Assert.Equal((true, "ams:32:4"), A(0x12, 1, 32 << 8 | 4));
+        Assert.Equal((true, "ext:254"), A(0x12, 1, 254 << 8));
+        Assert.Equal((true, null), A(0x02, 0xFFFF, 1));     // nichts geladen
+        Assert.Equal((true, null), A(0xF2, 1, 1));          // Düse wechselt gerade
+        Assert.Equal((false, null), A(0x02, 7 << 8, 1));    // unbekanntes Fach: tray_now gilt
+        Assert.Equal((false, null), BambuPrinter.ActiveFromExtruder([], slots));
+    }
+
+    [Fact]
+    public void TheReportedMappingNamesTheSlots()
+    {
+        List<string> slots = ["ams:0:0", "ams:0:1", "ams:128:0", "ams:32:4", "ext:255"];
+        List<string?> M(string json) => BambuPrinter.MappedSlots((JsonObject)JsonNode.Parse(json)!, slots);
+        Assert.Equal(["ams:0:1", null, "ams:32:4", "ext:255"], M($"{{\"mapping\":[1,65535,{32 << 8 | 4},{255 << 8}],\"ams_mapping\":[0]}}"));
+        Assert.Equal(["ams:0:1", null, "ams:128:0", "ams:128:0", "ams:128:0", "ams:32:4", "ext:255"], M("""{"mapping":[65535],"ams_mapping":[1,-1,128,16,512,32,254]}"""));
+        Assert.Empty(M("{}"));
+    }
+
+    [Fact]
+    public void AGuessedSlotGivesWayToTheOneReallyUsed()
+    {
+        List<JobFilament> F() => [new() { Index = 1, Slot = "ams:0:0", SpoolId = "alt", Grams = 40 }];
+        var f = F();
+        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")], []);
+        Assert.Equal(("ams:0:1", "neu"), (f[0].Slot, f[0].SpoolId));
+        f = F();
+        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")], ["ams:0:0"]);   // vom Drucker so gemeldet: echter Wechsel
+        Assert.Equal("ams:0:0", f[0].Slot);
+        f = F();
+        PrinterManager.UseRealSlot(f, [("ams:0:0", "alt"), ("ams:0:1", "neu")], []);
+        Assert.Equal("ams:0:0", f[0].Slot);
+    }
+
+    [Fact]
+    public void AmountsFromASameNamedFileAreProvisional()
+    {
+        List<JobFilament> f = [new() { Grams = 40 }];
+        Assert.True(PrinterManager.Provisional(new PrintJob { Filaments = f }));
+        Assert.False(PrinterManager.Provisional(new PrintJob { Filaments = f, FileFetched = true }));
+        Assert.False(PrinterManager.Provisional(new PrintJob { Filaments = f, StartedByApp = true }));
+        Assert.False(PrinterManager.Provisional(new PrintJob()));
     }
 
     [Fact]
