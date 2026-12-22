@@ -127,6 +127,8 @@ public sealed class BambuPrinter : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly object _gate = new();
     private JsonObject _raw = new();
+    // Nach dem Neuverbinden: Druckstand ist veraltet, bis der Drucker „gcode_state“ wieder meldet
+    private bool _staleStage;
     private long _seq;
     private Task? _loop;
     private DateTime _lastPushall = DateTime.MinValue;
@@ -188,8 +190,9 @@ public sealed class BambuPrinter : IAsyncDisposable
                             .WithCertificateValidationHandler(_ => true))
                         .Build();
                     await _client.ConnectAsync(opts, ct);
-                    // Alten Stand vergessen: bis der Drucker alles neu meldet, gälte sonst noch „druckt“ von vor dem Aussetzer
-                    lock (_gate) _raw = new JsonObject();
+                    // Bis der Drucker seinen Druckstand neu meldet, gilt der alte nicht: sonst sähe es nach einer Lücke
+                    // noch nach „druckt“ aus. AMS-Fächer bleiben, denn P1/A1 schicken danach nur Änderungen.
+                    lock (_gate) _staleStage = true;
                     await _client.SubscribeAsync(ReportTopic, MqttQualityOfServiceLevel.AtMostOnce, ct);
                     SetLink("online", null);
                     delay = 2;
@@ -244,6 +247,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             foreach (var kv in msg.ToList())
             {
                 if (kv.Value is not JsonObject part) continue;
+                if (kv.Key == "print" && part.ContainsKey("gcode_state")) _staleStage = false;
                 if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
                 else _raw[kv.Key] = part.DeepClone();
             }
@@ -294,7 +298,8 @@ public sealed class BambuPrinter : IAsyncDisposable
     public PrinterStatus Status()
     {
         JsonObject raw;
-        lock (_gate) raw = (JsonObject)_raw.DeepClone();
+        bool stale;
+        lock (_gate) { raw = (JsonObject)_raw.DeepClone(); stale = _staleStage; }
         var p = raw["print"] as JsonObject ?? new JsonObject();
         var s = new PrinterStatus
         {
@@ -304,7 +309,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             Link = Link,
             LinkError = LinkError,
             LastSeen = LastSeen?.ToString("s"),
-            Stage = Str(p, "gcode_state") ?? "UNKNOWN",
+            Stage = stale ? "UNKNOWN" : Str(p, "gcode_state") ?? "UNKNOWN",
             Percent = Int(p, "mc_percent") ?? 0,
             RemainingMin = Int(p, "mc_remaining_time") ?? 0,
             Layer = Int(p, "layer_num") ?? 0,

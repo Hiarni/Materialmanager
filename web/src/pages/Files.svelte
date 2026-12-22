@@ -113,8 +113,11 @@
 
   const runSearch = debounce(async () => {
     const q = query.trim()
-    // Leeres Suchfeld bei offenem Projekt: das Projekt bleibt stehen
-    if (!q && coll) return
+    // Leeres Suchfeld bei offenem Projekt: wieder dessen Dateien zeigen (eine laufende Suche verfällt)
+    if (!q && coll) {
+      openColl(coll.kind, coll.name)
+      return
+    }
     const my = ++searchSeq
     if (!q && !kind) {
       results = null

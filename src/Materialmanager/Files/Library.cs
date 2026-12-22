@@ -51,7 +51,7 @@ public sealed class Library : IDisposable
     private readonly Store _store;
     private readonly ConcurrentDictionary<string, CacheItem> _cache = new(StringComparer.OrdinalIgnoreCase);
     // Neue Fassung des Cache-Formats: neuer Name, der alte Index wird einmal verworfen (z. B. Düsen beider Extruder)
-    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index-2.json");
+    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index-3.json");
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly System.Threading.Timer _changeTimer;
     private readonly System.Threading.Timer _saveTimer;
@@ -577,13 +577,24 @@ public sealed class Library : IDisposable
                 else
                 {
                     // Directory.Move kann nicht zwischen Laufwerken (NAS → C:): dort kopieren und danach löschen
-                    if (SameVolume(p, target)) Directory.Move(p, target);
+                    if (SameVolume(p, target)) { Directory.Move(p, target); MoveNotes(p, target); }
                     else
                     {
-                        CopyDir(p, target);
-                        Directory.Delete(p, true);
+                        try { CopyDir(p, target); }
+                        catch
+                        {
+                            // Halbe Kopie nicht liegen lassen, sonst entsteht beim nächsten Versuch „Name (2)“
+                            try { Directory.Delete(target, true); } catch { }
+                            throw;
+                        }
+                        // Die Kopie ist vollständig: Notizen gehören ab jetzt zu ihr, auch wenn das Original nicht ganz weggeht
+                        MoveNotes(p, target);
+                        try { Directory.Delete(p, true); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            throw new IOException("Kopiert, aber das Original ließ sich nicht ganz löschen (Datei noch geöffnet?).");
+                        }
                     }
-                    MoveNotes(p, target);
                 }
             }
             else if (copy) File.Copy(p, target);

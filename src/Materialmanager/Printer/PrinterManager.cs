@@ -40,9 +40,9 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _resumed = new();
     // Letzte Statusmeldung je Druck während des Drucks (für das Ende nach einer Verbindungslücke)
     private readonly ConcurrentDictionary<string, DateTime> _seen = new();
-    // Automatische Aufnahme je Druck: wann zuletzt angestoßen, und ob sie von Hand beendet wurde
-    private readonly ConcurrentDictionary<string, DateTime> _recTried = new();
-    private readonly ConcurrentDictionary<string, byte> _recStoppedByUser = new();
+    // Automatische Aufnahme, die ungewollt geendet hat (Drucker weg, Daten geändert): Druck-ID → nächster Teil.
+    // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
+    private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
@@ -110,6 +110,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 _printers.TryRemove(cfg.Id, out _);
                 _ = p.DisposeAsync();
+                if (_recs.TryGetValue(cfg.Id, out var lost) && !lost.Manual && lost.JobId != null)
+                    _recLost[lost.JobId] = (lost.Part + 1, DateTime.MinValue);
                 StopRecording(cfg.Id);
                 StopCamera(cfg.Id);
                 DropEmitTimer(cfg.Id);
@@ -364,7 +366,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     _lastPercent[running] = st.Percent;
                     var (jid, pct) = (running, st.Percent);
-                    _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) { j.Percent = pct; j.LastSeenAt = Now.Iso(); } });
+                    _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.Percent = pct; });
                 }
                 RearmRecording(st, running);
                 Progress(st, running);
@@ -391,11 +393,14 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         var stem = Library.StripExt(file ?? "");
         if (stem.Length == 0) return [];
-        var found = new List<RemoteFile>();
-        foreach (var dir in new[] { "/cache", "/", "/model" })
+        // Erst den Cache (Druck aus Bambu Studio); ist er nicht lesbar, ist der Speicher meist ganz weg: dann die feste Liste
+        List<RemoteFile> found;
+        try { found = await PrinterStorage.List(cfg, "/cache"); }
+        catch { return OrderCandidates([], stem); }
+        foreach (var dir in new[] { "/", "/model" })
         {
             try { found.AddRange(await PrinterStorage.List(cfg, dir)); }
-            catch { /* Ordner fehlt oder Speicher nicht lesbar */ }
+            catch { /* Ordner fehlt */ }
         }
         return OrderCandidates(found, stem);
     }
@@ -410,28 +415,35 @@ public sealed class PrinterManager : IAsyncDisposable
         return hits.Count > 0 ? hits : [$"/cache/{names[0]}", $"/cache/{names[1]}", $"/{names[0]}", $"/{names[1]}", $"/model/{names[0]}"];
     }
 
-    /// <summary>Ende eines Drucks: jetzt, außer der Drucker war länger als 10 Minuten nicht mehr zu sehen
-    /// (PC im Ruhezustand, Drucker aus). Dann die letzte Meldung, sonst zählen die Stunden ohne Verbindung mit.</summary>
-    public static DateTime JobEnd(DateTime now, DateTime seenInMemory, string? lastSeenStored)
-    {
-        var last = seenInMemory;
-        if (DateTime.TryParse(lastSeenStored, out var stored) && stored > last) last = stored;
-        return last != default && now - last > TimeSpan.FromMinutes(10) ? last : now;
-    }
+    /// <summary>Ende eines Drucks: jetzt, außer das Programm hat den Drucker länger als 10 Minuten nicht mehr gesehen
+    /// (PC im Ruhezustand, WLAN weg). Dann die letzte Meldung, sonst zählen die Stunden ohne Verbindung mit.
+    /// War das Programm selbst zu, ist das Ende unbekannt: dann wie bisher jetzt.</summary>
+    public static DateTime JobEnd(DateTime now, DateTime seen) =>
+        seen != default && now - seen > TimeSpan.FromMinutes(10) ? seen : now;
 
     /// <summary>Derselbe Dateiname, aber ein neuer Durchlauf: Fortschritt um mehr als 20 Punkte gesunken.</summary>
     public static bool NewRunOfSameFile(int? storedPercent, PrinterStatus st) =>
         st.Stage == "RUNNING" && storedPercent is int old && old >= 20 && st.Percent + 20 < old;
 
-    /// <summary>Aufnahme nach einem WLAN-Aussetzer oder geänderten Druckerdaten wieder aufnehmen,
-    /// höchstens alle 2 Minuten und nicht, wenn sie von Hand beendet wurde.</summary>
+    /// <summary>Ungewollt beendete automatische Aufnahme (WLAN-Aussetzer, geänderte Druckerdaten) wieder aufnehmen:
+    /// still, als nächster Teil, höchstens alle 2 Minuten und bis Teil 5.</summary>
     private void RearmRecording(PrinterStatus st, string jobId)
     {
-        if (st.Stage != "RUNNING" || _recs.ContainsKey(st.Id) || _recStoppedByUser.ContainsKey(jobId)) return;
-        if (!_recTried.TryGetValue(jobId, out var last) || DateTime.Now - last < TimeSpan.FromMinutes(2)) return;
-        if (!_store.Read(d => d.Settings.RecordVideo)) return;
-        _recTried[jobId] = DateTime.Now;
-        AutoRecord(st.Id, jobId);
+        if (st.Stage != "RUNNING" || _recs.ContainsKey(st.Id) || !_recLost.TryGetValue(jobId, out var lost)) return;
+        if (DateTime.Now - lost.Tried < TimeSpan.FromMinutes(2)) return;
+        if (lost.Part > 5 || !_store.Read(d => d.Settings.RecordVideo)) { _recLost.TryRemove(jobId, out _); return; }
+        _recLost[jobId] = (lost.Part, DateTime.Now);
+        var printerId = st.Id;
+        Task.Run(() =>
+        {
+            try
+            {
+                StartRecording(printerId, jobId, false, lost.Part);
+                _recLost.TryRemove(jobId, out _);
+                Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Videoaufnahme läuft wieder", "Video recording resumed") });
+            }
+            catch (Exception ex) { Log.Info("Aufnahme", $"Wiederaufnahme: {ex.Message}"); }
+        });
     }
 
     /// <summary>„Teil kann runter“: einmal melden, sobald das Bett nach einem fertigen Druck unter die Grenze fällt.</summary>
@@ -483,7 +495,7 @@ public sealed class PrinterManager : IAsyncDisposable
         // kann ungeslict oder älter sein; sie gibt nur vorläufige Werte, bis die vom Drucker da ist.
         if (pend == null) _ = FetchJobFileFromPrinter(p.Config, job.Id, st);
         if (_store.Read(d => d.Settings.FetchTimelapse)) _ = RememberTimelapses(p.Config, job.Id);
-        if (_store.Read(d => d.Settings.RecordVideo)) { _recTried[job.Id] = DateTime.Now; AutoRecord(st.Id, job.Id); }
+        if (_store.Read(d => d.Settings.RecordVideo)) AutoRecord(st.Id, job.Id);
         return job.Id;
     }
 
@@ -506,7 +518,7 @@ public sealed class PrinterManager : IAsyncDisposable
     private void Resume(BambuPrinter p, PrinterStatus st, string jobId)
     {
         var s = _store.Read(d => d.Settings);
-        if (s.RecordVideo && !_recs.ContainsKey(st.Id)) { _recTried[jobId] = DateTime.Now; AutoRecord(st.Id, jobId); }
+        if (s.RecordVideo && !_recs.ContainsKey(st.Id)) AutoRecord(st.Id, jobId);
         if (s.FetchTimelapse && !_timelapseBefore.ContainsKey(jobId)) _ = RememberTimelapses(p.Config, jobId);
     }
 
@@ -679,8 +691,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _almostSent.TryRemove(jobId, out _);
         _firstLayerSent.TryRemove(jobId, out _);
         _lastPercent.TryRemove(jobId, out _);
-        _recTried.TryRemove(jobId, out _);
-        _recStoppedByUser.TryRemove(jobId, out _);
+        _recLost.TryRemove(jobId, out _);
         _seen.TryRemove(jobId, out var seen);
         _store.Write(d =>
         {
@@ -693,7 +704,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 j.ErrorCode = st.PrintErrorCode ?? hms?.Code;
                 j.ErrorText = st.PrintErrorText ?? hms?.Text;
             }
-            var end = JobEnd(DateTime.Now, seen, j.LastSeenAt);
+            var end = JobEnd(DateTime.Now, seen);
             j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, (end - started).TotalSeconds);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
@@ -1010,7 +1021,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var p = Get(printerId);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         // Ein beschäftigter Drucker ignoriert den Start; die Datei auf ihm würde trotzdem überschrieben
-        if (p.Status().Stage is not ("IDLE" or "FINISH" or "FAILED" or "UNKNOWN"))
+        if (p.Status().Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING")
             throw new InvalidOperationException("Der Drucker ist gerade beschäftigt.");
         var name = Path.GetFileName(localPath);
         if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
@@ -1036,15 +1047,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         var useAms = slots.Any(s => s != null && s.StartsWith("ams:"));
         _pending[printerId] = new PendingStart { Name = safe, LocalPath = localPath, Plate = plate, Slots = slots };
-        try
-        {
-            await p.StartProject("/" + safe, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse, st.External.Count > 1);
-        }
-        catch
-        {
-            _pending.TryRemove(printerId, out _);
-            throw;
-        }
+        await p.StartProject("/" + safe, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse, st.External.Count > 1);
     }
 
     // ---------------------------------------------------------------- Videoaufnahme
@@ -1111,7 +1114,7 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Von Hand beendet: für diesen Druck nicht von selbst wieder anfangen.</summary>
     public void StopRecordingByUser(string printerId)
     {
-        if (_recs.TryGetValue(printerId, out var rec) && rec.JobId != null) _recStoppedByUser[rec.JobId] = 0;
+        if (_recs.TryGetValue(printerId, out var rec) && rec.JobId != null) _recLost.TryRemove(rec.JobId, out _);
         StopRecording(printerId);
     }
 
@@ -1176,7 +1179,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 catch (Exception ex)
                 {
-                    Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: ", "Video recording stopped: ") + ex.Message });
+                    // Drucker gerade weg (WLAN): sobald er wieder druckend gemeldet wird, still neu versuchen
+                    if (!session.Manual && session.JobId != null) _recLost[session.JobId] = (session.Part + 1, DateTime.Now);
+                    Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme unterbrochen: ", "Video recording interrupted: ") + Tr.Message(ex.Message) });
                     if (_liveViaRec.TryRemove(printerId, out _)) CameraFailed?.Invoke(printerId, ex.Message);
                 }
             });

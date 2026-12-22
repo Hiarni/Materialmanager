@@ -43,7 +43,7 @@ public sealed class Store : IDisposable
     {
         try
         {
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
             return doc.RootElement.EnumerateObject().Any(p => p.Name.ToLowerInvariant() is "settings" or "spools" or "jobs" or "printers");
         }

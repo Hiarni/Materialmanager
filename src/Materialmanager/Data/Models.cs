@@ -146,8 +146,6 @@ public sealed class PrintJob
     public string? ErrorText { get; set; }
     /// <summary>Zuletzt gemeldeter Fortschritt in Prozent (für den gedruckten Anteil bei Abbruch, auch nach einem Neustart).</summary>
     public int? Percent { get; set; }
-    /// <summary>Zuletzt mit Fortschritt gesehen; Ende nach einer Verbindungslücke statt „jetzt“.</summary>
-    public string? LastSeenAt { get; set; }
     /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
     public bool StartedByApp { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>

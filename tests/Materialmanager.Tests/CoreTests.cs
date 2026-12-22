@@ -254,6 +254,7 @@ public sealed class FileSafetyTests
     [InlineData("kein json", false)]
     [InlineData("""{"settings":{},"spools":[]}""", true)]
     [InlineData("""{"Spools":[]}""", true)]
+    [InlineData("{\"spools\": [], // Hand-Notiz\n}", true)]
     public void OnlyRealBackupsCanBeImported(string json, bool ok) => Assert.Equal(ok, Store.LooksLikeBackup(json));
 }
 
@@ -316,10 +317,9 @@ public sealed class PrinterGapTests
     {
         var now = new DateTime(2026, 12, 23, 8, 0, 0);
         var seen = new DateTime(2026, 12, 22, 23, 0, 0);
-        Assert.Equal(seen, PrinterManager.JobEnd(now, seen, null));
-        Assert.Equal(seen, PrinterManager.JobEnd(now, default, "2026-12-22T23:00:00"));
-        Assert.Equal(now, PrinterManager.JobEnd(now, now.AddMinutes(-1), "2026-12-22T23:00:00"));
-        Assert.Equal(now, PrinterManager.JobEnd(now, default, null));
+        Assert.Equal(seen, PrinterManager.JobEnd(now, seen));
+        Assert.Equal(now, PrinterManager.JobEnd(now, now.AddMinutes(-1)));
+        Assert.Equal(now, PrinterManager.JobEnd(now, default));   // Programm war zu: Ende unbekannt
     }
 
     [Fact]
