@@ -852,7 +852,7 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Überwachung
 
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public void RestartWatchers()
     {
@@ -884,6 +884,7 @@ public sealed class Library : IDisposable
                 _watchers.Add(w);
             }
             catch (Exception ex) { Log.Error("Watcher", ex); }
+            if (_disposed) break;
         }
         // Download-Ordner nur oberste Ebene, ohne Unterordner
         try
@@ -901,6 +902,12 @@ public sealed class Library : IDisposable
             }
         }
         catch (Exception ex) { Log.Error("Watcher", ex); }
+        // Während des Aufsetzens beendet (Dispose kam nicht an die Sperre): selbst aufräumen
+        if (_disposed)
+        {
+            foreach (var w in _watchers) w.Dispose();
+            _watchers.Clear();
+        }
     }
 
     private int _restartPending;
@@ -972,11 +979,16 @@ public sealed class Library : IDisposable
 
     public void Dispose()
     {
-        lock (_watchers)
+        _disposed = true;
+        // Höchstens kurz warten: hängt das Aufsetzen an einem NAS, räumt es nach dem Ende selbst auf
+        if (Monitor.TryEnter(_watchers, 2000))
         {
-            _disposed = true;
-            foreach (var w in _watchers) w.Dispose();
-            _watchers.Clear();
+            try
+            {
+                foreach (var w in _watchers) w.Dispose();
+                _watchers.Clear();
+            }
+            finally { Monitor.Exit(_watchers); }
         }
         foreach (var t in _pendingDownloads.Values) t.Dispose();
         _changeTimer.Dispose();
