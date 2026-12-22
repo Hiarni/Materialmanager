@@ -281,8 +281,9 @@
     await loadFfmpeg()
   }
   async function pickFfmpeg() {
-    const r = await call<string[] | null>('dialog.file', { title: t('ffmpeg.exe wählen'), filter: 'ffmpeg|ffmpeg.exe|' + t('Programme') + '|*.exe' })
-    if (r?.[0]) await useFfmpeg(r[0])
+    // Ohne „multi“ liefert der Dialog einen einzelnen Pfad (r[0] wäre nur „C“)
+    const r = await call<string | null>('dialog.file', { title: t('ffmpeg.exe wählen'), filter: 'ffmpeg|ffmpeg.exe|' + t('Programme') + '|*.exe' })
+    if (r) await useFfmpeg(r)
   }
   const ffSource = (src: string | undefined) =>
     src === 'bundled' ? t('mitgeliefert') : src === 'update' ? t('nachgeladen') : src === 'system' ? t('installiert') : src === 'custom' ? t('selbst gewählt') : ''

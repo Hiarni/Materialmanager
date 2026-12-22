@@ -245,7 +245,7 @@
   }
 
   async function setLocation(ids: string[]) {
-    const loc = await app.prompt(t('Ort festlegen'), t('Wo liegen die Spulen?'), '', t('Festlegen'))
+    const loc = await app.prompt(t('Ort festlegen'), t('Wo liegen die Spulen? Leer lassen entfernt den Ort.'), '', t('Festlegen'), undefined, true)
     if (loc != null) await app.run('spools.location', { ids, location: loc }, t('Ort gespeichert'))
     selected = new Set()
   }

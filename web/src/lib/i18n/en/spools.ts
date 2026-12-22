@@ -86,7 +86,7 @@ export default {
   '{n} Spulen archiviert': '{n} spools archived',
   'Spule archiviert': 'Spool archived',
   '{n} Spulen löschen': 'Delete {n} spools',
-  'Wo liegen die Spulen?': 'Where are the spools stored?',
+  'Wo liegen die Spulen? Leer lassen entfernt den Ort.': 'Where are the spools stored? Leave empty to remove the location.',
   'Festlegen': 'Set',
   'Ort gespeichert': 'Location saved',
   '{n} Spulen löschen?': 'Delete {n} spools?',

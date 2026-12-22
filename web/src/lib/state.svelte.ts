@@ -31,6 +31,8 @@ interface PromptReq {
   value: string
   ok: string
   select?: [number, number]
+  /** Leeres Feld ist eine gültige Antwort („leer lassen entfernt …“). */
+  allowEmpty?: boolean
   resolve: (v: string | null) => void
 }
 
@@ -228,9 +230,9 @@ class AppStore {
     })
   }
 
-  prompt(title: string, label: string, value = '', ok = t('Speichern'), select?: [number, number]): Promise<string | null> {
+  prompt(title: string, label: string, value = '', ok = t('Speichern'), select?: [number, number], allowEmpty = false): Promise<string | null> {
     return new Promise((resolve) => {
-      this.promptReq = { title, label, value, ok, select, resolve }
+      this.promptReq = { title, label, value, ok, select, allowEmpty, resolve }
     })
   }
 

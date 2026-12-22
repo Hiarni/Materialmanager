@@ -51,7 +51,7 @@
   }
   async function renameColl() {
     if (!coll) return
-    const n = await app.prompt(coll.kind === 'project' ? t('Projekt umbenennen') : t('Schlagwort umbenennen'), t('Leer lassen entfernt es von allen Dateien'), coll.name)
+    const n = await app.prompt(coll.kind === 'project' ? t('Projekt umbenennen') : t('Schlagwort umbenennen'), t('Leer lassen entfernt es von allen Dateien'), coll.name, t('Speichern'), undefined, true)
     if (n == null) return
     await app.run('files.renameCollection', { kind: coll.kind, from: coll.name, to: n.trim() }, n.trim() ? t('Umbenannt') : t('Entfernt'))
     await loadColls()

@@ -62,7 +62,7 @@
 {#if app.promptReq}
   {@const p = app.promptReq}
   <Modal title={p.title} width={460} onclose={() => answerPrompt(null)}>
-    <form id="prompt-form" onsubmit={(e) => { e.preventDefault(); if (promptValue.trim()) answerPrompt(promptValue.trim()) }}>
+    <form id="prompt-form" onsubmit={(e) => { e.preventDefault(); if (promptValue.trim() || p.allowEmpty) answerPrompt(promptValue.trim()) }}>
       <label class="field">
         <span>{p.label}</span>
         <input class="input" bind:value={promptValue} bind:this={promptInput} />
@@ -70,7 +70,7 @@
     </form>
     {#snippet footer()}
       <button class="btn ghost" onclick={() => answerPrompt(null)}>{t('Abbrechen')}</button>
-      <button class="btn primary" type="submit" form="prompt-form" disabled={!promptValue.trim()}>{p.ok}</button>
+      <button class="btn primary" type="submit" form="prompt-form" disabled={!promptValue.trim() && !p.allowEmpty}>{p.ok}</button>
     {/snippet}
   </Modal>
 {/if}
