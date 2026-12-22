@@ -503,15 +503,16 @@ public sealed class PrinterManager : IAsyncDisposable
     /// war die angekündigte Restzeit bis dahin um, gilt der Druck als fertig.</summary>
     /// <summary>
     /// Ende nach einer Lücke: Ergebnis und ob der gedruckte Anteil unbekannt ist (dann nachfragen statt buchen).
-    /// Einen Stopp meldet der Drucker selbst (FAILED): der bleibt, wie er ist. Ein geratenes „abgebrochen“ wird nur
-    /// dann zu „fertig“, wenn die Lücke bei uns lag; war der Drucker aus, ist es offen. Ebenso offen: in der
+    /// Einen Stopp meldet der Drucker selbst (FAILED): der bleibt, wie er ist. Ein geratenes „abgebrochen“ wird zu
+    /// „fertig“, wenn die Lücke bei uns lag oder der Drucker inzwischen eine andere Datei hat (nach einem fertigen Druck
+    /// meldet er „fertig“ bis zum nächsten). Meldet er „bereit“, war er aus (Neustart): dann ist es offen. Ebenso offen: in der
     /// Vorbereitung angelegt (0 %) und seither lange nichts gesehen, denn der Druck kann gelaufen sein.
     /// </summary>
     public static (string Result, bool AskShare) AfterGap(string result, string stage, int? percent, Sighting? seen, bool gapOurs, DateTime now)
     {
         if (stage == "FAILED") return (result, false);
         var flipped = ResultAfterGap(result, seen, now);
-        if (flipped != result) return gapOurs ? (flipped, false) : (result, true);
+        if (flipped != result) return gapOurs || stage != "IDLE" ? (flipped, false) : (result, true);
         if (result == "cancelled" && percent == 0 && (seen is not { } s || now - s.At > TimeSpan.FromMinutes(10))) return (result, true);
         return (result, false);
     }

@@ -745,6 +745,23 @@ public sealed class AfterGapTests
         Assert.Equal(("cancelled", true), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120), gapOurs: false, Now));
 
     [Fact]
+    public void AnotherFileAfterANetworkGapMeansFinished() =>
+        Assert.Equal(("finished", false), PrinterManager.AfterGap("cancelled", "RUNNING", 50, Seen(3, 120), gapOurs: false, Now));
+
+    [Theory]
+    [InlineData(@"C:\Lib\Anleitung.txt", true)]
+    [InlineData(@"C:\Lib\modell.zip", true)]
+    [InlineData(@"C:\Lib\teil.3mf", true)]
+    [InlineData(@"C:\Users\x\Downloads\setup.exe", false)]
+    [InlineData(@"C:\Lib\start.LNK", false)]
+    [InlineData(@"C:\Lib\run.ps1", false)]
+    public void OpenRefusesProgramsAndScripts(string path, bool ok)
+    {
+        var ex = Record.Exception(() => Materialmanager.Bridge.AppHost.GuardOpenable(path));
+        Assert.Equal(ok, ex == null);
+    }
+
+    [Fact]
     public void StopAtThePrinterStaysAsReported() =>
         Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, Seen(3, 120), gapOurs: true, Now));
 

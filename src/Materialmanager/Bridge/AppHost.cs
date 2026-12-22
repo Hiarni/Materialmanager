@@ -410,11 +410,15 @@ public sealed class AppHost : IAsyncDisposable
             throw new InvalidOperationException("ffmpeg bitte aus der Liste oder über „Wählen“ auswählen.");
     }
 
-    /// <summary>Öffnen und „im Slicer öffnen“ nur für Ordner, Modelle und Bilder: kein Programm, keine Verknüpfung, kein Skript.</summary>
-    private static void GuardOpenable(string path)
+    /// <summary>Öffnen und „im Slicer öffnen“: alles außer Programmen, Verknüpfungen und Skripten (die würde Windows ausführen).</summary>
+    public static void GuardOpenable(string path)
     {
-        if (Directory.Exists(path) || ModelReader.IsModelFile(path) || ModelReader.KindOf(path) is "image" or "pdf") return;
-        throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
+        if (Directory.Exists(path)) return;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".exe" or ".com" or ".bat" or ".cmd" or ".ps1" or ".psm1" or ".vbs" or ".vbe" or ".js" or ".jse" or ".wsf" or ".wsh"
+            or ".msi" or ".msp" or ".scr" or ".pif" or ".cpl" or ".hta" or ".lnk" or ".url" or ".reg" or ".jar" or ".msc" or ".chm"
+            or ".appref-ms" or ".application" or ".settingcontent-ms" or ".library-ms" or ".searchconnector-ms" or ".dll" or ".sys" or ".inf")
+            throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
     }
 
     private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => Task.Run(() => f(p) ?? Task.FromResult<object?>(null));
