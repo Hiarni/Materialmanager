@@ -167,6 +167,13 @@ internal sealed class TrayMenu : PopupBase
         Hide();
     }
 
+    /// <summary>Alt+F4 schließt nur das Menü: es wird wiederverwendet und darf nicht freigegeben werden.</summary>
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+        base.OnFormClosing(e);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         var n = _layout.Count;

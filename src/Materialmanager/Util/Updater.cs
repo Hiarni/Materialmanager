@@ -210,7 +210,26 @@ public sealed class Updater : IDisposable
                 if (!_latest.Signed) throw new InvalidOperationException("Dieses Update hat keine gültige Signatur und wird darum nicht installiert.");
                 await PrepareLockedAsync();
             }
-            return State == "ready";
+            _wanted = State == "ready";
+            return _wanted;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private bool _wanted;   // vom Nutzer angeklickt: gilt in jedem Modus
+
+    /// <summary>Weg von „Automatisch“: ein schon geladenes Update nicht mehr beim Beenden einsetzen, nur noch auf Klick.</summary>
+    public async Task ModeChangedAsync()
+    {
+        if (Mode == "auto" || _prepared is null && State != "downloading") return;
+        // Lädt es gerade noch, erst das Ende abwarten
+        await _gate.WaitAsync();
+        try
+        {
+            if (Mode == "auto" || _wanted || _prepared is not { } file) return;
+            _prepared = null;
+            try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Info("Update", ex.Message); }
+            Set("available");
         }
         finally { _gate.Release(); }
     }

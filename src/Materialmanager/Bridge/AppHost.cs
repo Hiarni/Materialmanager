@@ -174,18 +174,20 @@ public sealed class AppHost : IAsyncDisposable
         else
         {
             var p = all.FirstOrDefault(x => x.Link == "online" && x.Stage is "RUNNING" or "PAUSE")
+                    ?? all.FirstOrDefault(x => x.Link == "online" && x.Stage is "PREPARE" or "SLICING")
                     ?? all.FirstOrDefault(x => x.Link == "online") ?? all[0];
             var rest = $"{p.RemainingMin / 60}:{p.RemainingMin % 60:00} h";
             var end = $"{DateTime.Now.AddMinutes(p.RemainingMin):HH:mm}";
             text = p.Link != "online" ? p.Name + Tr.T(": nicht verbunden", ": not connected")
                 : p.Stage == "RUNNING" ? p.Name + Tr.T($": druckt, {p.Percent} %, noch {rest}, fertig {end}", $": printing, {p.Percent} %, {rest} left, done at {end}")
                 : p.Stage == "PAUSE" ? p.Name + Tr.T($": pausiert bei {p.Percent} %", $": paused at {p.Percent} %")
+                : p.Stage is "PREPARE" or "SLICING" ? p.Name + Tr.T(": bereitet vor", ": preparing")
                 : p.Stage == "FAILED" ? p.Name + Tr.T(": Druck fehlgeschlagen", ": print failed")
                 : p.Name + Tr.T(": bereit", ": ready");
             if (p.Link == "online")
             {
                 pct = p.Percent;
-                bar = p.Stage switch { "RUNNING" => Taskbar.State.Normal, "PREPARE" => Taskbar.State.Indeterminate, "PAUSE" => Taskbar.State.Paused, _ => Taskbar.State.None };
+                bar = p.Stage switch { "RUNNING" => Taskbar.State.Normal, "PREPARE" or "SLICING" => Taskbar.State.Indeterminate, "PAUSE" => Taskbar.State.Paused, _ => Taskbar.State.None };
             }
         }
         if (!Store.Read(d => d.Settings.TaskbarProgress)) bar = Taskbar.State.None;
@@ -206,13 +208,13 @@ public sealed class AppHost : IAsyncDisposable
     private void CheckUpdateNotice()
     {
         var state = Updater.State;
-        if (state is "available" or "ready" && Store.Read(d => d.Settings.NotifyUpdate))
+        if (state is "available" or "ready")
         {
             var ver = Updater.Latest;
             if (ver == null) return;
             var (quiet, pushQuiet) = QuietNow();
             var (show, push) = _updateOnce.Take([ver + state], quiet, pushQuiet);
-            if (show.Count > 0)
+            if (show.Count > 0 && Store.Read(d => d.Settings.NotifyUpdate))
                 NotifyUser(state == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
                     state == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
             if (push.Count > 0)
@@ -443,6 +445,7 @@ public sealed class AppHost : IAsyncDisposable
             UpdateTray();
         }
         Web.Apply();
+        _ = Updater.ModeChangedAsync();
         _form.ApplyShellSettings();
         if (Math.Abs(s.UiZoom - zoomBefore) > 0.001) _form.ApplyZoom(s.UiZoom);
         _form.ApplyTheme(s.Theme);
