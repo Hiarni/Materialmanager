@@ -153,8 +153,13 @@ class AppStore {
         this.toast(t('Neue Druckdatei: {name}', { name: d.name }), 'info', this.page === 'downloads' ? undefined : { label: t('Ansehen'), run: () => this.go('downloads') })
     })
     on('job.review', async (d: { id: string }) => {
-      // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen
-      await this.reload().catch(() => {})
+      // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen.
+      // Eigene Abfrage, kein reload(): das bricht ab, wenn gleich danach die Änderungsmeldung ein neueres startet.
+      try {
+        const d = await call<AppState>('state.get')
+        this.reloadSeq++   // ältere, noch laufende Abfragen nicht mehr übernehmen
+        this.apply(d)
+      } catch {}
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
@@ -189,10 +194,18 @@ class AppStore {
     const rev = this.settingsRev
     const d = await call<AppState>('state.get')
     if (my !== this.reloadSeq) return
-    // Inzwischen etwas umgestellt oder noch nicht gespeichert: die eigenen Einstellungen behalten.
-    // Das Speichern meldet danach selbst eine Änderung, dann kommt der volle Stand.
-    if (this.pendingSaves > 0 || rev !== this.settingsRev) this.data = { ...d, settings: this.data.settings }
-    else this.data = d
+    this.apply(d, rev)
+  }
+
+  private settingsStale = false
+
+  private apply(d: AppState, rev = this.settingsRev) {
+    // Inzwischen etwas umgestellt oder noch nicht gespeichert: die eigenen Einstellungen behalten
+    // und nach dem Speichern einmal nachladen (Werte, die nur das Programm setzt, z. B. Fehler des Sicherungsordners)
+    if (this.pendingSaves > 0 || rev !== this.settingsRev) {
+      this.data = { ...d, settings: this.data.settings }
+      this.settingsStale = true
+    } else this.data = d
   }
 
   async loadRoots() {
@@ -214,6 +227,10 @@ class AppStore {
       await run
     } finally {
       this.pendingSaves--
+      if (this.pendingSaves === 0 && this.settingsStale) {
+        this.settingsStale = false
+        this.reload().catch(() => {})
+      }
     }
     // Neue Sprache: einmal neu laden, damit auch fest gebaute Listen und Menüs umschalten
     if (langChanged) {

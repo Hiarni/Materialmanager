@@ -53,7 +53,7 @@ public static class PrinterStorage
     public static async Task Upload(PrinterConfig cfg, string local, string remote, IProgress<double>? progress, CancellationToken ct = default)
     {
         await using var c = await Connect(cfg, ct);
-        var p = progress == null ? null : new Progress<FtpProgress>(x => progress.Report(x.Progress));
+        var p = progress == null ? null : new Util.InlineProgress<FtpProgress>(x => progress.Report(x.Progress));
         var status = await c.UploadFile(local, remote, FtpRemoteExists.Overwrite, true, FtpVerify.None, p, ct);
         if (status == FtpStatus.Failed) throw new IOException("Der Drucker hat die Datei nicht angenommen.");
     }

@@ -193,8 +193,12 @@ public sealed class CameraStream : IDisposable
             using (var rd = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 rd.CancelAfter(TimeSpan.FromSeconds(first ? 30 : 20));
+                // Lesen aus der Pipe lässt sich unter Windows nicht sicher abbrechen: ffmpeg beenden, dann endet es sicher
+                var proc = _proc;
+                using var kill = rd.Token.Register(() => { if (!ct.IsCancellationRequested) try { proc?.Kill(true); } catch { } });
                 try { n = await stream.ReadAsync(buf, rd.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { n = 0; }
+                if (rd.IsCancellationRequested && !ct.IsCancellationRequested) throw new IOException("Die Kamera liefert keine Bilder mehr.");
             }
             first = false;
             if (n <= 0) break;

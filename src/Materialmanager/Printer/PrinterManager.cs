@@ -424,9 +424,11 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Ende eines Drucks: jetzt, außer das Programm hat den Drucker länger als 10 Minuten nicht mehr gesehen
     /// (PC im Ruhezustand, WLAN weg). Dann die letzte Meldung, sonst zählen die Stunden ohne Verbindung mit.
     /// War das Programm selbst zu, ist das Ende unbekannt: dann wie bisher jetzt.</summary>
-    public static DateTime JobEnd(DateTime now, Sighting? seen)
+    public static DateTime JobEnd(DateTime now, Sighting? seen, string result = "finished")
     {
         if (seen is not { } s || now - s.At <= TimeSpan.FromMinutes(10)) return now;
+        // Abgebrochen oder fehlgeschlagen: wann genau, ist unbekannt; die letzte Meldung zählt keine Schlafstunden mit
+        if (result != "finished") return s.At;
         // Der Drucker druckte in der Lücke weiter: Ende, wie er es zuletzt angekündigt hat, höchstens jetzt
         var planned = s.At.AddMinutes(Math.Max(0, s.RemainingMin));
         return planned < now ? planned : now;
@@ -646,11 +648,22 @@ public sealed class PrinterManager : IAsyncDisposable
             .FirstOrDefault();
     }
 
-    private static bool SameType(string a, string b)
+    // Grundmaterialien, längste zuerst (wie match.ts in der Oberfläche): PETG ist kein PET, PCTG kein PC
+    private static readonly string[] Families = ["PETG", "PCTG", "PET", "PLA", "ABS", "ASA", "PAHT", "PA12", "PA6", "PA", "PC", "TPU", "PVA", "BVOH", "HIPS", "PPS", "PPA", "PP", "PVB", "PE"];
+
+    /// <summary>Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ nicht (Fasern), „PETG“ nicht zu „PET“.</summary>
+    public static bool SameType(string a, string b)
     {
         static string N(string s) => s.ToUpperInvariant().Replace("-", "").Replace(" ", "");
-        return N(a) == N(b) || N(a).StartsWith(N(b)) || N(b).StartsWith(N(a));
+        var x = N(a); var y = N(b);
+        if (x.Length == 0 || y.Length == 0) return true;
+        var fx = Families.FirstOrDefault(x.StartsWith); var fy = Families.FirstOrDefault(y.StartsWith);
+        if (fx != null && fy != null) return fx == fy && Reinforced(x[fx.Length..]) == Reinforced(y[fy.Length..]);
+        return x == y || x.StartsWith(y) || y.StartsWith(x);
     }
+
+    private static bool Reinforced(string rest) =>
+        rest.StartsWith("CF") || rest.StartsWith("GF") || rest.EndsWith("CF") || rest.EndsWith("GF");
 
     private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, PrinterStatus st)
     {
@@ -732,7 +745,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 j.ErrorCode = st.PrintErrorCode ?? hms?.Code;
                 j.ErrorText = st.PrintErrorText ?? hms?.Text;
             }
-            var end = JobEnd(now, seen);
+            var end = JobEnd(now, seen, result);
             j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, (end - started).TotalSeconds);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
@@ -1060,7 +1073,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
         // Dateiname ohne Sonderzeichen, die die Druckerfirmware nicht mag
         var safe = Regex.Replace(name, @"[^\w\-. ()]", "_");
-        await PrinterStorage.Upload(p.Config, localPath, "/" + safe, new Progress<double>(progress));
+        await PrinterStorage.Upload(p.Config, localPath, "/" + safe, new Util.InlineProgress<double>(progress));
 
         var st = p.Status();
         var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
@@ -1101,14 +1114,15 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Startet eine Aufnahme. Läuft die Liveansicht, bekommt sie ihre Bilder danach aus der Aufnahme.</summary>
     public VideoFile StartRecording(string printerId, string? jobId, bool manual, int part = 1)
     {
-        // Beim Beenden keine neue Aufnahme mehr: ffmpeg liefe sonst nach dem Programm weiter
-        if (_disposing) throw new InvalidOperationException("Das Programm wird gerade beendet.");
         var p = Get(printerId);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
         if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
         lock (_recGate)
         {
+            // Beim Beenden keine neue Aufnahme mehr: ffmpeg liefe sonst nach dem Programm weiter
+            // (unter der Sperre, damit das Beenden jede schon begonnene sieht)
+            if (_disposing) throw new InvalidOperationException("Das Programm wird gerade beendet.");
             if (_recs.ContainsKey(printerId)) throw new InvalidOperationException("Es läuft schon eine Aufnahme.");
             var s = _store.Read(d => d.Settings);
             var jobName = jobId == null ? null : _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)?.Name);
@@ -1325,7 +1339,9 @@ public sealed class PrinterManager : IAsyncDisposable
         _disposing = true;   // eine endende Aufnahme startet sonst die Liveansicht neu
         await _scheduleTimer.DisposeAsync();
         StopAllCameras();
-        foreach (var id in _recs.Keys.ToList()) StopRecording(id);
+        List<string> recording;
+        lock (_recGate) recording = _recs.Keys.ToList();
+        foreach (var id in recording) StopRecording(id);
         foreach (var t in _emitTimers.Values) t.Dispose();
         foreach (var p in _printers.Values) await p.DisposeAsync();
     }

@@ -454,7 +454,9 @@ public sealed class MainForm : Form
                 try { core.Reload(); } catch (Exception ex) { Log.Error("WebView", ex); }
             }
         };
-        _host.Start();
+        // Nur lesend (Datei gesperrt oder nicht zu sichern): nichts anfangen, was aufräumt oder schreibt.
+        // Das Programm beendet sich gleich nach der Meldung.
+        if (!_host.Store.ReadOnly) _host.Start();
         _web.Source = new Uri(Origin + "index.html");
     }
 

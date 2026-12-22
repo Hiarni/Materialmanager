@@ -327,6 +327,9 @@ public sealed class PrinterGapTests
         Assert.Equal(seen, PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 0)));
         Assert.Equal(now, PrinterManager.JobEnd(now, new PrinterManager.Sighting(now.AddMinutes(-1), 0)));
         Assert.Equal(now, PrinterManager.JobEnd(now, null));   // Programm war zu: Ende unbekannt
+        // Abgebrochen oder fehlgeschlagen in der Lücke: die letzte Meldung, nicht die ganze Schlafzeit
+        Assert.Equal(seen, PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 300), "cancelled"));
+        Assert.Equal(seen, PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 300), "failed"));
     }
 
     [Fact]
@@ -479,4 +482,29 @@ public sealed class PhoneLoginTests
     [Fact]
     public void PlainTextWithoutPreflightIsRefused() =>
         Assert.False(Materialmanager.Util.WebRemote.LoginAllowed(H(("Host", "pc:8080"), ("Content-Type", "text/plain"))));
+}
+
+
+public sealed class RepairAndMaterialTests
+{
+    [Fact]
+    public void GapsInTheSlotsOfAScheduledPrintStay()
+    {
+        var d = new AppData();
+        d.Scheduled.Add(new ScheduledPrint { Slots = [null, "ams:0:1", null, "ams:0:3"] });
+        Materialmanager.Data.Store.Repair(d);
+        Assert.Equal(new string?[] { null, "ams:0:1", null, "ams:0:3" }, d.Scheduled[0].Slots);
+    }
+
+    [Theory]
+    [InlineData("PLA", "PLA Matte", true)]
+    [InlineData("PLA", "PLA-CF", false)]
+    [InlineData("PET", "PETG", false)]
+    [InlineData("PC", "PCTG", false)]
+    [InlineData("PC", "PC FR", true)]
+    [InlineData("PA6-CF", "PA6 CF", true)]
+    [InlineData("PLA-S", "PLA", true)]
+    [InlineData("Support W", "Support W", true)]
+    public void MaterialsMatchLikeInTheInterface(string a, string b, bool same) =>
+        Assert.Equal(same, PrinterManager.SameType(a, b));
 }

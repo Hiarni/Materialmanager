@@ -342,7 +342,12 @@
 
   // ---- Start und Fenster
   async function setAutostart(on: boolean) {
-    await save({ autostart: on })
+    try {
+      await save({ autostart: on })
+    } catch (e) {
+      app.error(e)   // Registry gesperrt: der Schalter springt mit dem Nachladen zurück
+      return
+    }
     app.toast(on ? t('Startet ab jetzt mit Windows') : t('Startet nicht mehr mit Windows'), 'ok')
   }
 

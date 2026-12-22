@@ -43,6 +43,7 @@ public static class WebRemotePage
                 ["cancelled"] = T("abgebrochen", "cancelled"),
                 ["queue"] = T("in der Warteschlange", "in the queue"),
                 ["wrongPin"] = T("Falsche PIN.", "Wrong PIN."),
+                ["refused"] = T("Anmeldung abgelehnt. Bitte die Seite neu laden.", "Login refused. Please reload the page."),
                 ["locked"] = T("Zu viele Versuche. Bitte in {s} s erneut.", "Too many attempts. Try again in {s} s."),
                 ["noPrinter"] = T("Kein Drucker eingerichtet.", "No printer set up."),
                 ["lost"] = T("Keine Verbindung zum PC.", "No connection to the PC."),
@@ -149,7 +150,7 @@ $('#lf').onsubmit=async e=>{
   const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});
   if(r.status===204){$('#pin').value='';show(true);return}
   const j=await r.json().catch(()=>({}));
-  $('#lerr').textContent=j.error==='locked'?S.locked.replace('{s}',j.seconds):S.wrongPin;
+  $('#lerr').textContent=j.error==='locked'?S.locked.replace('{s}',j.seconds):j.error==='origin'?S.refused:S.wrongPin;
 };
 $('#out').onclick=async()=>{await fetch('/api/logout',{method:'POST'});show(false)};
 const hm=m=>`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')} h`;

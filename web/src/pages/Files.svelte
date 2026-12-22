@@ -110,8 +110,8 @@
 
   // Was gerade zu sehen ist neu laden: offenes Projekt, Suche oder Ordner
   function refresh() {
-    if (coll) openColl(coll.kind, coll.name)
-    else if (query.trim()) runSearch()
+    if (query.trim()) runSearch()   // eine Suche im offenen Projekt bleibt stehen
+    else if (coll) openColl(coll.kind, coll.name)
     else load()
   }
 

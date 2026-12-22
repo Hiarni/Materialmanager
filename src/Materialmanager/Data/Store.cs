@@ -160,7 +160,17 @@ public sealed class Store : IDisposable
     /// </summary>
     public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15)
     {
-        if (!File.Exists(file)) return (new AppData(), null, false, true);
+        if (!File.Exists(file))
+        {
+            // Beim Speichern wird die Datei kurz zur .bak: Absturz genau dazwischen, dann ist das der letzte Stand
+            try
+            {
+                if (File.Exists(file + ".bak") && JsonSerializer.Deserialize<AppData>(File.ReadAllText(file + ".bak"), Json) is { } last)
+                    return (last, null, false, false);
+            }
+            catch (Exception ex) { Log.Error("Store.Load", ex); }
+            return (new AppData(), null, false, true);
+        }
         string? text = null;
         for (var i = 0; i < tries && text == null; i++)
         {
@@ -192,7 +202,7 @@ public sealed class Store : IDisposable
         {
             if (File.Exists(file + ".bak") && JsonSerializer.Deserialize<AppData>(File.ReadAllText(file + ".bak"), Json) is { } bak)
                 return (bak, "Die gespeicherten Daten waren beschädigt. Der Materialmanager hat den Stand vor der letzten Änderung geladen.\n\n" +
-                    $"Die beschädigte Datei liegt als\n{aside}", false, true);
+                    $"Die beschädigte Datei liegt als\n{aside}", false, false);   // die kaputte Datei nicht als Tagessicherung ablegen
         }
         catch (Exception ex) { Log.Error("Store.Load", ex); }
         return (new AppData(), "Die gespeicherten Daten ließen sich nicht lesen, deshalb startet der Materialmanager mit leerem Bestand.\n\n" +
@@ -214,10 +224,13 @@ public sealed class Store : IDisposable
                 if (value == null) p.SetValue(obj, value = Activator.CreateInstance(t));
                 if (value is System.Collections.IList list)
                 {
-                    for (var i = list.Count - 1; i >= 0; i--)
-                        if (list[i] == null && !t.GetGenericArguments()[0].IsValueType) list.RemoveAt(i);
-                    if (t.GetGenericArguments()[0].Namespace == typeof(AppData).Namespace)
+                    // Nur Einträge eigener Klassen: Lücken in Textlisten haben Bedeutung (Fach-Zuordnung eines geplanten Drucks je Filament)
+                    if (t.GetGenericArguments()[0] is { Namespace: var ns, IsClass: true } && ns == typeof(AppData).Namespace)
+                    {
+                        for (var i = list.Count - 1; i >= 0; i--)
+                            if (list[i] == null) list.RemoveAt(i);
                         foreach (var item in list) Repair(item, depth + 1);
+                    }
                 }
             }
             else if (t == typeof(string) && value == null && !IsNullable(p)) p.SetValue(obj, "");

@@ -96,13 +96,22 @@ public sealed class Updater : IDisposable
 
     public async Task InstallFfmpegAsync()
     {
-        if (FfState == "downloading") return;
+        // Doppelklick: nur ein Download zugleich (läuft im Hintergrund, nicht mehr nur im Fenster-Thread)
+        if (Interlocked.Exchange(ref _ffBusy, 1) == 1) return;
+        try { await InstallFfmpegOnceAsync(); }
+        finally { Volatile.Write(ref _ffBusy, 0); }
+    }
+
+    private int _ffBusy;
+
+    private async Task InstallFfmpegOnceAsync()
+    {
         if (_ffOffer is null) _ffOffer = await Ffmpeg.CheckAsync(_http);
         if (_ffOffer is null || FfLatest is null) { SetFf("current"); return; }
         SetFf("downloading");
         try
         {
-            var progress = new Progress<(long got, long total)>(p => { var old = FfProgress; FfProgress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
+            var progress = new InlineProgress<(long got, long total)>(p => { var old = FfProgress; FfProgress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
             await Ffmpeg.InstallAsync(_http, _ffOffer, progress);
             await Task.Run(() => Ffmpeg.Prune());
             SetFf("current");
@@ -176,7 +185,7 @@ public sealed class Updater : IDisposable
         Set("downloading");
         try
         {
-            var progress = new Progress<(long got, long total)>(p => { var old = Progress; Progress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
+            var progress = new InlineProgress<(long got, long total)>(p => { var old = Progress; Progress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
             _prepared = await AppUpdate.PrepareAsync(_http, _latest, exe, progress);
             Set("ready");
         }

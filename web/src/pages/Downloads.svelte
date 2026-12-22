@@ -37,8 +37,13 @@
     app.filesVersion
     const f = folder
     untrack(() => {
-      const dl = data?.folder.toLowerCase().replace(/[\\/]+$/, '')
-      const touched = !dl || lastFolder !== f || app.changedDirs.length === 0 || app.changedDirs.some((d) => d.toLowerCase().replace(/[\\/]+$/, '') === dl)
+      const norm = (p: string) => p.toLowerCase().replace(/\//g, '\\').replace(/\\+$/, '')
+      const dl = data ? norm(data.folder) : ''
+      // Auch Warteschlange und Archiv: dorthin kopierte Downloads gelten dann als „schon vorhanden“
+      const s = app.data.settings
+      const watched = [s.queueFolder, s.archiveFolder].filter(Boolean).map(norm)
+      const touched = !dl || lastFolder !== f || app.changedDirs.length === 0 ||
+        app.changedDirs.some((d) => { const x = norm(d); return x === dl || watched.some((w) => x === w || x.startsWith(w + '\\')) })
       lastFolder = f
       if (touched) load()
     })

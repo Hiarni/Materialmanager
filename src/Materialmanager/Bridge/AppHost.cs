@@ -450,7 +450,13 @@ public sealed class AppHost : IAsyncDisposable
             string? autostartError = null;
             if (s.Autostart != autostartBefore)
                 try { Util.Autostart.Set(s.Autostart); }
-                catch (Exception ex) { Log.Error("Autostart", ex); autostartError = ex.Message; }
+                catch (Exception ex)
+                {
+                    Log.Error("Autostart", ex);
+                    autostartError = ex.Message;
+                    // Gespeichert wird, was wirklich gilt: sonst versucht es das nächste Speichern nie wieder
+                    Store.Write(d => d.Settings.Autostart = autostartBefore);
+                }
             if (Tr.En != (s.Language == "en"))
             {
                 Tr.Set(s.Language);
@@ -1011,20 +1017,14 @@ public sealed class AppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        try
-        {
-            Web.Dispose();
-            if (_housekeeping != null) await _housekeeping.DisposeAsync();
-            await Printers.DisposeAsync();
-            Library.Dispose();
-        }
-        catch (Exception ex) { Log.Error("Beenden", ex); }
-        finally
-        {
-            // Zuletzt, was auf keinen Fall ausfallen darf: das endgültige Speichern
-            _storeTimer.Dispose();
-            Store.Dispose();
-        }
+        // Jeder Schritt für sich: scheitert einer, laufen Aufnahmen (ffmpeg) sonst nach dem Programm weiter
+        try { Web.Dispose(); } catch (Exception ex) { Log.Error("Beenden", ex); }
+        try { if (_housekeeping != null) await _housekeeping.DisposeAsync(); } catch (Exception ex) { Log.Error("Beenden", ex); }
+        try { await Printers.DisposeAsync(); } catch (Exception ex) { Log.Error("Beenden", ex); }
+        try { Library.Dispose(); } catch (Exception ex) { Log.Error("Beenden", ex); }
+        // Zuletzt, was auf keinen Fall ausfallen darf: das endgültige Speichern
+        _storeTimer.Dispose();
+        Store.Dispose();
     }
 
 /// <summary>Antwort von „printer.objects“ (Namen wie bisher für die Oberfläche).</summary>
