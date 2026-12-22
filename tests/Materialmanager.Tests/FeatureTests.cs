@@ -438,3 +438,35 @@ public class DataRound13Tests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public class UiRound13Tests
+{
+    [Fact]
+    public void LowStockMeansBelowTheLimitLikeTheUi()
+    {
+        var d = new AppData();
+        d.Settings.LowStockGrams = 200;
+        d.Spools.Add(new Spool { Id = "at", Status = "active", Remaining = 200 });
+        d.Spools.Add(new Spool { Id = "below", Status = "active", Remaining = 199 });
+        d.Spools.Add(new Spool { Id = "own", Status = "active", Remaining = 150, LowStock = -1 });
+        Assert.Equal(["below", "own"], Materialmanager.Bridge.AppHost.LowSpools(d));
+    }
+
+    [Fact]
+    public void TheSerialIsSentInCapitals()
+    {
+        Assert.Equal("0948BB540200427", BambuPrinter.NormalSerial(" 0948bb540200427 "));
+    }
+}
+
+public class BrandWeightCaseTests
+{
+    [Fact]
+    public void BrandsDifferingOnlyInCaseDoNotBreakSaving()
+    {
+        var src = new Dictionary<string, double> { ["Bambu Lab"] = 250, ["bambu lab"] = 240 };
+        var d = Store.CaseFree(src);
+        Assert.Single(d);
+        Assert.Equal(240, d["BAMBU LAB"]);
+    }
+}

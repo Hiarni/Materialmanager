@@ -68,7 +68,7 @@
         await call('jobs.book', { id: job.id, filaments })
       } else if (req.path && entry) {
         const now = new Date()
-        const sec = (info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * copies
+        const sec = Math.round((info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * copies)
         if (!added) await call('jobs.add', {
           name: fileStem(entry.name) + (copies > 1 ? ` (${copies}×)` : ''),
           filePath: req.path,

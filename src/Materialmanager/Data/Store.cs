@@ -171,6 +171,15 @@ public sealed class Store : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>Leergewichte je Marke ohne Rücksicht auf Groß/klein; doppelte Marken („Sunlu“, „SUNLU“): der letzte Wert gilt,
+    /// statt dass das Anlegen des Wörterbuchs mit einem Fehler abbricht.</summary>
+    public static Dictionary<string, double> CaseFree(IEnumerable<KeyValuePair<string, double>>? src)
+    {
+        var d = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in src ?? []) if (k != null) d[k] = v;
+        return d;
+    }
+
     public static (AppData Data, string? Problem, bool ReadOnly, bool FileReadable) LoadFrom(string file, int tries = 15) => LoadFrom(file, out _, tries);
 
     /// <param name="fromTmp">Der Stand kam aus der neueren Zwischendatei (dann gleich in die Hauptdatei schreiben).</param>
@@ -295,7 +304,7 @@ public sealed class Store : IDisposable
     {
         Repair(d);
         d.Settings ??= new Settings();
-        d.Settings.BrandSpoolWeights = new Dictionary<string, double>(d.Settings.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
+        d.Settings.BrandSpoolWeights = CaseFree(d.Settings.BrandSpoolWeights);
         if (d.Settings.Libraries.Count == 0)
         {
             var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);

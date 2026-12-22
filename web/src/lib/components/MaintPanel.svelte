@@ -29,7 +29,7 @@
 
   async function save() {
     if (!edit) return
-    const r = await app.run('maint.save', { id: edit.id ?? '', printerId, name: edit.name, everyHours: edit.hours || null, everyDays: edit.days || null })
+    const r = await app.run('maint.save', { id: edit.id ?? '', printerId, name: edit.name, everyHours: edit.hours || null, everyDays: edit.days ? Math.max(1, Math.round(edit.days)) : null })
     if (r !== undefined) edit = null
   }
 

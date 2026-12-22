@@ -17,13 +17,15 @@
   let showCode = $state(false)
 
   const models = ['H3C', 'P3C', 'H2C', 'H2D', 'H2S', 'X1C', 'X1E', 'P2S', 'P1S', 'P1P', 'A1', 'A1 mini', 'Anderes Modell']
+  // Die Kanäle des Druckers unterscheiden Groß/klein: die Nummer so schicken, wie sie das Feld zeigt
+  const clean = () => ({ ...$state.snapshot(p), host: p.host.trim(), serial: p.serial.trim().toUpperCase(), accessCode: p.accessCode.trim() })
   const valid = $derived(p.name.trim() && p.host.trim() && p.serial.trim() && p.accessCode.trim())
 
   async function runTest() {
     testing = true
     test = null
     try {
-      test = await call('printers.test', $state.snapshot(p))
+      test = await call('printers.test', clean())
     } catch (e) {
       app.error(e)
     } finally {
@@ -32,7 +34,7 @@
   }
 
   async function save() {
-    const r = await app.run('printers.save', $state.snapshot(p), isNew ? t('Drucker hinzugefügt') : t('Gespeichert'))
+    const r = await app.run('printers.save', clean(), isNew ? t('Drucker hinzugefügt') : t('Gespeichert'))
     if (r) {
       app.printerTab = p.id
       onclose()

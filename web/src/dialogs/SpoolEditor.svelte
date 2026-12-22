@@ -119,7 +119,9 @@
       if (kProblem) { app.toast(kProblem, 'bad'); return }
       // baseRemaining und opened: Stand beim Öffnen. Unverändert = was das Programm inzwischen geändert hat behalten
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool) })
+      // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
+      const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool) })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null

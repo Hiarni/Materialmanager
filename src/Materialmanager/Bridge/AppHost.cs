@@ -300,8 +300,9 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     private List<string> LowSpools() => Store.Read(LowSpools);
-    private static List<string> LowSpools(AppData d) =>
-        d.Spools.Where(s => s.Status == "active" && s.Remaining > 0 && s.Remaining <= (s.LowStock ?? d.Settings.LowStockGrams)).Select(s => s.Id).ToList();
+    // Wie die Oberfläche (lowLimit in util.ts): „unter“ der Grenze, eine negative eigene Grenze gilt nicht
+    public static List<string> LowSpools(AppData d) =>
+        d.Spools.Where(s => s.Status == "active" && s.Remaining > 0 && s.Remaining < (s.LowStock is >= 0 and var own ? own : d.Settings.LowStockGrams)).Select(s => s.Id).ToList();
 
     /// <summary>Meldet eine Spule einmal, sobald sie unter die Warngrenze fällt.</summary>
     private void CheckLowStock()
@@ -543,7 +544,7 @@ public sealed class AppHost : IAsyncDisposable
             // Was die Oberfläche geändert hat (ältere Fassungen schicken das nicht: dann alles wie geschickt)
             var changed = p.TryGetProperty("changed", out var ch) && ch.ValueKind == JsonValueKind.Array
                 ? ch.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
-            s.BrandSpoolWeights = new Dictionary<string, double>(s.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
+            s.BrandSpoolWeights = Store.CaseFree(s.BrandSpoolWeights);
             var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path)), d.Settings.DownloadsFolder));
             CheckPaths(s, Store.Snapshot(d => d.Settings));
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);

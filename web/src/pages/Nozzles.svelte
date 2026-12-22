@@ -31,13 +31,15 @@
     retired: all.filter((n) => n.state === 'retired').length,
   })
   const diameters = $derived([...new Set(all.map((n) => n.diameter))].sort((a, b) => a - b))
+  // Gibt es den gewählten Durchmesser nicht mehr (oder nur noch einen, dann ohne Filterleiste), gilt der Filter nicht
+  const activeDiameter = $derived(diameter != null && diameters.length > 1 && diameters.some((d) => Math.abs(d - diameter!) < 0.001) ? diameter : null)
 
   const shown = $derived(
     all
       .filter((n) =>
         filter === 'all' ? true : filter === 'installed' ? n.state === 'installed' : filter === 'spare' ? n.state === 'new' || n.state === 'used' : n.state === 'retired',
       )
-      .filter((n) => diameter == null || Math.abs(n.diameter - diameter) < 0.001)
+      .filter((n) => activeDiameter == null || Math.abs(n.diameter - activeDiameter) < 0.001)
       .sort((a, b) => a.diameter - b.diameter || a.material.localeCompare(b.material) || a.number - b.number),
   )
 
@@ -169,7 +171,7 @@
     {#if diameters.length > 1}
       <span class="divider"></span>
       {#each diameters as d}
-        <button class="chip" class:on={diameter === d} onclick={() => (diameter = diameter === d ? null : d)}>{mm(d)}</button>
+        <button class="chip" class:on={activeDiameter === d} onclick={() => (diameter = activeDiameter === d ? null : d)}>{mm(d)}</button>
       {/each}
     {/if}
   </div>

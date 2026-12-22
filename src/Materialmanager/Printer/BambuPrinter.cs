@@ -161,8 +161,11 @@ public sealed class BambuPrinter : IAsyncDisposable
         _loop ??= Task.Run(() => Loop(_cts.Token));
     }
 
-    private string ReportTopic => $"device/{Config.Serial}/report";
-    private string RequestTopic => $"device/{Config.Serial}/request";
+    // Der Drucker meldet sich nur unter der Nummer in Großbuchstaben, ohne Leerzeichen
+    private string Serial => NormalSerial(Config.Serial);
+    public static string NormalSerial(string serial) => serial.Trim().ToUpperInvariant();
+    private string ReportTopic => $"device/{Serial}/report";
+    private string RequestTopic => $"device/{Serial}/request";
 
     private async Task Loop(CancellationToken ct)
     {

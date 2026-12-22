@@ -224,6 +224,10 @@ class AppStore {
     this.saveChain = run.catch(() => {})
     try {
       await run
+    } catch (e) {
+      // Abgelehnt: den gespeicherten Stand zurückholen, sonst schickte jedes weitere Speichern denselben falschen Stand
+      this.settingsStale = true
+      throw e
     } finally {
       this.pendingSaves--
       if (this.pendingSaves === 0 && this.settingsStale) {

@@ -203,7 +203,9 @@
   function addBrandWeight() {
     const b = newBrand.trim()
     if (!b || !newBrandW) return
-    save({ brandSpoolWeights: { ...s.brandSpoolWeights, [b]: newBrandW } })
+    // Groß/klein zählt nicht: „bambu lab“ ersetzt „Bambu Lab“, statt zweimal dazustehen
+    const rest = Object.fromEntries(Object.entries(s.brandSpoolWeights).filter(([k]) => k.toLowerCase() !== b.toLowerCase()))
+    save({ brandSpoolWeights: { ...rest, [b]: newBrandW } })
     newBrand = ''
     newBrandW = null
   }
@@ -601,7 +603,7 @@
             <div class="line sub" class:off={!s.dryReminder}>
               <div class="grow"><strong>{title}</strong><span class="muted small">{desc}</span></div>
               <div class="input-group w">
-                <input class="input num" type="number" min="1" step="1" disabled={!s.dryReminder} value={s[key]} onchange={(e) => setNum(e, key, (v) => Math.max(1, v))} />
+                <input class="input num" type="number" min="1" step="1" disabled={!s.dryReminder} value={s[key]} onchange={(e) => setNum(e, key, (v) => Math.max(1, Math.round(v)))} />
                 <span class="unit">{t('Tage')}</span>
               </div>
             </div>
