@@ -277,8 +277,9 @@ internal static class PopupPreview
                 new TrayMenu.Entry("\uE790", "Spulen", () => { }),
                 new TrayMenu.Entry("\uE8FD", "Warteschlange", () => { }),
                 new TrayMenu.Entry("\uE749", "Drucker", () => { }),
+                new TrayMenu.Entry("\uE90F", "Düsen", () => { }),
                 new TrayMenu.Entry("\uE713", "Einstellungen", () => { }),
-                new TrayMenu.Entry("\uE896", "Update 0.3.0 installieren", () => { }) { Accent = true, SeparatorBefore = true },
+                new TrayMenu.Entry("\uE896", "Update installieren und neu starten", () => { }) { Accent = true, SeparatorBefore = true },
                 new TrayMenu.Entry("\uE7E8", "Beenden", () => { }) { SeparatorBefore = true },
             ], icon.ToBitmap()))
             {

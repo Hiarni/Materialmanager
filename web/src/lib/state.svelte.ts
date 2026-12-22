@@ -102,8 +102,10 @@ class AppStore {
   async init() {
     // Nur in der Browser-Vorschau: ?page=spools öffnet eine Seite direkt (für Screenshots)
     if (!inApp) {
-      const p = new URLSearchParams(location.search).get('page') as Page | null
+      const q = new URLSearchParams(location.search)
+      const p = q.get('page') as Page | null
       if (p) this.page = p
+      if (q.get('brand')) this.spoolBrand = q.get('brand')
     }
     on('store.changed', () => this.reload())
     on('files.changed', (dirs: string[]) => {

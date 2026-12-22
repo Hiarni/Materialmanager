@@ -317,11 +317,14 @@ public sealed class MainForm : Form
             var done = new TaskCompletionSource();
             void Handler(object? s, CoreWebView2NavigationCompletedEventArgs e) => done.TrySetResult();
             core.NavigationCompleted += Handler;
-            core.Navigate($"{baseUrl}?mock=1&page={spec}");
+            // „name:seite&weitere=parameter“ speichert unter name.png
+            var name = spec.Contains(':') ? spec[..spec.IndexOf(':')] : spec;
+            var query = spec.Contains(':') ? spec[(spec.IndexOf(':') + 1)..] : spec;
+            core.Navigate($"{baseUrl}?mock=1&page={query}");
             await done.Task;
             core.NavigationCompleted -= Handler;
             await Task.Delay(3500);
-            await using var fs = File.Create(Path.Combine(dir, spec + ".png"));
+            await using var fs = File.Create(Path.Combine(dir, name + ".png"));
             await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
         }
         Log.Info("Shots", "fertig: " + dir);
