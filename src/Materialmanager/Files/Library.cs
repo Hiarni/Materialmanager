@@ -779,7 +779,13 @@ public sealed class Library : IDisposable
         try { CopyDir(src, dst); }
         catch
         {
-            try { Directory.Delete(dst, true); } catch { }
+            try
+            {
+                // Schreibschutz kommt mit der Kopie mit und verhinderte das Aufräumen
+                foreach (var f in Directory.EnumerateFiles(dst, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(dst, true);
+            }
+            catch (Exception ex) { Log.Info("Kopieren", $"{dst}: {ex.Message}"); }
             throw;
         }
     }

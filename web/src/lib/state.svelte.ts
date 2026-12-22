@@ -2,7 +2,7 @@ import { call, on, inApp } from './api'
 import { dryState, lowLimit, today } from './util'
 import { forecasts, sortKey } from './insights'
 import { setLang, t } from './i18n.svelte'
-import type { AppInfo, AppState, EmptySpool, Nozzle, ShoppingItem, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
+import type { PrintJob, AppInfo, AppState, EmptySpool, Nozzle, ShoppingItem, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
 export type Page = 'home' | 'spools' | 'shopping' | 'emptyspools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
 
@@ -120,7 +120,7 @@ class AppStore {
   maintDue = $derived((this.data.maintenance ?? []).filter((m) => m.due))
   totalGrams = $derived(this.activeSpools.reduce((a, s) => a + s.remaining, 0))
   printerList = $derived(this.data.printers.map((p) => this.printers[p.id]).filter(Boolean) as PrinterStatus[])
-  pendingReviews = $derived(this.data.jobs.filter((j) => !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0)))
+  pendingReviews = $derived(this.data.jobs.filter(waitsForBooking))
 
   /** Fach eines Druckers, in dem eine Spule steckt. */
   slotOf(spoolId: string): { printer: string; slot: string } | null {
@@ -382,6 +382,11 @@ class AppStore {
 }
 
 /** Leergewicht einer Marke, Groß/klein egal (wie im Programm selbst): „bambu lab“ findet „Bambu Lab“. */
+/** Beendet und noch nicht gebucht, mit bekannten Mengen oder ausdrücklich zum Eintragen von Hand. */
+export function waitsForBooking(j: PrintJob): boolean {
+  return !j.booked && j.result !== 'running' && (j.filaments.some((f) => f.grams > 0) || (!!j.usageUnknown && !j.filaments.length))
+}
+
 export function brandWeight(brand: string | null | undefined): number | null {
   const b = (brand ?? '').trim().toLowerCase()
   if (!b) return null

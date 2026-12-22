@@ -218,15 +218,21 @@ public sealed class Updater : IDisposable
 
     private bool _wanted;   // vom Nutzer angeklickt: gilt in jedem Modus
 
-    /// <summary>Weg von „Automatisch“: ein schon geladenes Update nicht mehr beim Beenden einsetzen, nur noch auf Klick.</summary>
+    /// <summary>Weg von „Automatisch“: ein schon geladenes Update nicht mehr beim Beenden einsetzen, nur noch auf Klick.
+    /// Hin zu „Automatisch“: ein schon gefundenes gleich laden, die nächste Prüfung kommt erst nach Stunden.</summary>
     public async Task ModeChangedAsync()
     {
-        if (Mode == "auto" || _prepared is null && State != "downloading") return;
+        if (Mode == "auto" ? State != "available" : _prepared is null && State != "downloading") return;
         // Lädt es gerade noch, erst das Ende abwarten
         await _gate.WaitAsync();
         try
         {
-            if (Mode == "auto" || _wanted || _prepared is not { } file) return;
+            if (Mode == "auto")
+            {
+                if (State == "available" && _latest is { Signed: true } && AppUpdate.CanSelfUpdate) await PrepareLockedAsync();
+                return;
+            }
+            if (_wanted || _prepared is not { } file) return;
             _prepared = null;
             try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Info("Update", ex.Message); }
             Set("available");

@@ -678,6 +678,8 @@ public sealed class TrackPlanTests
         Assert.True(PrinterManager.SwitchedSpools([("ams:0:1", "A"), ("ams:0:1", "B")], f));
         Assert.True(PrinterManager.SwitchedSpools([("ams:0:1", null)], f));   // herausgenommen, neue noch nicht zugeordnet
         Assert.False(PrinterManager.SwitchedSpools([("ams:0:1", "B")], [new JobFilament { Slot = "ams:0:1", Grams = 200 }]));
+        Assert.True(PrinterManager.SwitchedSpools([("ams:0:1", "A"), ("ams:0:1", "B")], []));   // Liste kommt erst nach dem Ende
+        Assert.False(PrinterManager.SwitchedSpools([("ams:0:1", "A"), ("ams:0:2", "B")], []));
     }
 
     [Fact]
@@ -686,6 +688,7 @@ public sealed class TrackPlanTests
         Assert.True(PrinterManager.UsageMissing(new PrintJob { Result = "finished" }));
         Assert.True(PrinterManager.UsageMissing(new PrintJob { Result = "failed", Percent = 40 }));
         Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "cancelled", Percent = 0 }));
+        Assert.True(PrinterManager.UsageMissing(new PrintJob { Result = "cancelled", Percent = 0 }, shareUnknown: true));
         Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "running", Percent = 40 }));
         Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "finished", Booked = true }));
         Assert.False(PrinterManager.UsageMissing(new PrintJob { Result = "finished", Filaments = [new JobFilament { Grams = 5 }] }));

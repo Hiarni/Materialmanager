@@ -412,8 +412,9 @@ public sealed class PrinterManager : IAsyncDisposable
                         j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem;
                     });
                 }
-                // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin
-                if (st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
+                // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin. Nicht in der
+                // Meldung, die den Druck anlegt: die Zuordnung der Fächer folgt erst danach, dort steht noch die vorige Spule
+                if (running == runningId && st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
                     _usedSlots.GetOrAdd(running, _ => new()).TryAdd((active, _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == active)?.SpoolId)), 0);
                 RearmRecording(st, running);
                 RetryJobFile(p, st, running);
@@ -495,7 +496,10 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool SwitchedSpools(IEnumerable<(string Slot, string? SpoolId)> used, IEnumerable<JobFilament> filaments)
     {
         var planned = filaments.Where(f => f.Slot != null && f.SpoolId != null && f.Grams > 0).ToList();
-        return used.Any(u => planned.Any(f => string.Equals(f.Slot, u.Slot, StringComparison.OrdinalIgnoreCase) && f.SpoolId != u.SpoolId));
+        var all = used.ToList();
+        // Zwei Spulen nacheinander im selben Fach: gilt auch, wenn die Verbrauchsliste noch fehlt
+        return all.Where(u => u.SpoolId != null).GroupBy(u => u.Slot).Any(g => g.Select(u => u.SpoolId).Distinct().Count() > 1)
+            || all.Any(u => planned.Any(f => string.Equals(f.Slot, u.Slot, StringComparison.OrdinalIgnoreCase) && f.SpoolId != u.SpoolId));
     }
 
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
@@ -934,8 +938,9 @@ public sealed class PrinterManager : IAsyncDisposable
         !j.FileFetched && !j.Booked && (!j.StartedByApp || !j.Filaments.Any(f => f.Grams > 0));
 
     /// <summary>Beendet, aber ohne Verbrauchsliste? Vor dem ersten Prozent abgebrochen zählt nicht, da wurde nichts gedruckt.</summary>
-    public static bool UsageMissing(PrintJob j) =>
-        j.Result != "running" && !j.Booked && j.Filaments.Count == 0 && !(j.Result != "finished" && j.Percent is null or 0);
+    /// <param name="shareUnknown">Nach einer Lücke: der Druck kann trotz 0 % gelaufen sein.</param>
+    public static bool UsageMissing(PrintJob j, bool shareUnknown = false) =>
+        j.Result != "running" && !j.Booked && j.Filaments.Count == 0 && (shareUnknown || j.Result == "finished" || j.Percent > 0);
 
     /// <summary>Wieder versuchen (WLAN weg, Programm neu gestartet)? Alle 5 Minuten, höchstens 5 Versuche je Druck.</summary>
     public static bool FetchDue(int count, DateTime lastTry, DateTime now) => count < 5 && now - lastTry >= TimeSpan.FromMinutes(5);
@@ -964,8 +969,10 @@ public sealed class PrinterManager : IAsyncDisposable
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally { _fetching.TryRemove(jobId, out _); }
             // Druck vorbei und die Datei war nicht zu bekommen: den Verbrauch von Hand eintragen lassen
-            if (_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j && UsageMissing(j)))
-                Notify?.Invoke("job.review", new { id = jobId });
+            if (!_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j && UsageMissing(j, shareUnknown))) return;
+            // Merken: ist gerade ein anderes Buchungsfenster offen, wartet der Druck auf der Startseite
+            _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j) j.UsageUnknown = true; });
+            Notify?.Invoke("job.review", new { id = jobId });
         });
     }
 

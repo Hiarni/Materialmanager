@@ -213,14 +213,18 @@ public sealed class AppHost : IAsyncDisposable
             var ver = Updater.Latest;
             if (ver == null) return;
             var (quiet, pushQuiet) = QuietNow();
-            var (show, push) = _updateOnce.Take([ver + state], quiet, pushQuiet);
+            var (show, push) = _updateOnce.Take(UpdateKeys(ver, state), quiet, pushQuiet);
             if (show.Count > 0 && Store.Read(d => d.Settings.NotifyUpdate))
                 NotifyUser(state == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
                     state == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
-            if (push.Count > 0)
+            // Aufs Handy nur einmal je Version, nicht noch einmal, wenn sie geladen ist
+            if (push.Contains(UpdateKeys(ver, "available")[0]))
                 PushEvent("update", Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"), Tr.T("Update in den Einstellungen installieren.", "Install the update in Settings."), "info", null);
         }
     }
+
+    /// <summary>„Bereit“ schließt „da“ mit ein: wird ein geladenes Update wieder verworfen, ist die Version nicht noch einmal neu.</summary>
+    public static List<string> UpdateKeys(string ver, string state) => state == "ready" ? [ver + "available", ver + "ready"] : [ver + "available"];
 
     private void OnDownloadAdded(string path)
     {
@@ -709,7 +713,7 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Spulen
         On("spools.save", p => Inventory.Save(R(p.Deserialize<Spool>(Store.Json)!),
             p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null,
-            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null, B(p, "useEmpty"), B(p, "weighed")));
+            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null, B(p, "useEmpty"), B(p, "weighed"), B(p, "weightTyped")));
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count"), B(p, "asEntered")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
         On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), R(p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!)));

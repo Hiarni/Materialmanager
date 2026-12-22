@@ -49,7 +49,9 @@
     }
     const f = document.createElement('iframe')
     f.style.position = 'fixed'
-    f.style.width = '0'
+    // Breite wie A4 und außerhalb des Fensters: die Regel für Etikettendrucker darf nie am schmalen iframe hängen
+    f.style.width = '210mm'
+    f.style.left = '-300mm'
     f.style.height = '0'
     f.style.border = '0'
     document.body.appendChild(f)

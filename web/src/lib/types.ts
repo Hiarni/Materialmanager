@@ -107,6 +107,8 @@ export interface PrintJob {
   booked: boolean
   /** Während des Drucks lief eine andere Spule als eingeplant */
   spoolSwitched?: boolean
+  /** Druckdatei nicht zu bekommen: Verbrauch von Hand eintragen */
+  usageUnknown?: boolean
   note: string
   rating?: 'good' | 'bad' | null
   photo?: boolean

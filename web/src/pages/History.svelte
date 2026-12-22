@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte'
+  import { app, waitsForBooking } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import type { PrintJob, VideoFile } from '../lib/types'
   import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
@@ -63,7 +63,7 @@
   const jobs = $derived(
     [...app.data.jobs]
       .filter((j) => inRange(j.startedAt))
-      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? isFailed(j) || j.result === 'cancelled' : j.result === filter))
+      .filter((j) => filter === 'all' || (filter === 'open' ? waitsForBooking(j) : filter === 'failed' ? isFailed(j) || j.result === 'cancelled' : j.result === filter))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
   )
 
@@ -242,7 +242,7 @@
               <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? t('Ausschuss') : t(resultLabel[j.result])}</span>
               <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
               {#if !j.booked && j.result !== 'running' && (jobGrams(j) > 0 || !j.filaments.length)}
-                <button class={['btn sm', jobGrams(j) > 0 && 'primary']} onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
+                <button class={['btn sm', waitsForBooking(j) && 'primary']} onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
               {:else if j.booked}
                 <span class="faint small booked"><Icon name="check" size={14} /> {t('gebucht')}</span>
               {:else}

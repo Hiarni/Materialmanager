@@ -9,7 +9,7 @@ public sealed class Inventory
 
     /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
     /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
-    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false)
+    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false, bool weightTyped = false)
     {
         return _store.Write(d =>
         {
@@ -23,7 +23,7 @@ public sealed class Inventory
             Normalize(input);
             input.UpdatedAt = Now.Iso();
             if (existing == null)
-                return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null);
+                return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null, weightTyped: weightTyped);
             var idx = d.Spools.IndexOf(existing);
             input.CreatedAt = existing.CreatedAt;
             input.Number = existing.Number;
@@ -93,7 +93,7 @@ public sealed class Inventory
     }
 
     /// <summary>Legt eine neue Spule an (Nummer, Verlauf, Marke lernen). Normalisiert muss sie schon sein.</summary>
-    public static Spool AddNewIn(AppData d, Spool input, string? logText = null, bool learnWeight = true)
+    public static Spool AddNewIn(AppData d, Spool input, string? logText = null, bool learnWeight = true, bool weightTyped = false)
     {
         if (input.Number <= 0 || d.Spools.Any(s => s.Number == input.Number)) input.Number = d.NextSpoolNumber++;
         else d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, input.Number + 1);
@@ -101,7 +101,7 @@ public sealed class Inventory
         input.Log = [new SpoolEvent { Text = logText ?? "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
         d.Spools.Add(input);
         // Der unveränderte Standardwert sagt nichts über die Marke und verdrängte sonst das Gewicht aus der Filament-Liste
-        if (learnWeight && Math.Abs(input.SpoolWeight - d.Settings.DefaultSpoolWeight) > 0.05) LearnBrandWeight(d, input);
+        if (learnWeight && (weightTyped || Math.Abs(input.SpoolWeight - d.Settings.DefaultSpoolWeight) > 0.05)) LearnBrandWeight(d, input);
         SyncBrands(d);
         return input;
     }

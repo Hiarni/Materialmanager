@@ -1587,6 +1587,19 @@ public sealed class FollowUpRound18Tests
         Assert.Empty(d.Settings.BrandSpoolWeights);
         Inventory.AddNewIn(d, new Spool { Brand = "Sunlu", SpoolWeight = 165 });
         Assert.Equal(165, d.Settings.BrandSpoolWeights["Sunlu"]);
+        // Von Hand eingetippt zählt auch der Standardwert
+        Inventory.AddNewIn(d, new Spool { Brand = "eSun", SpoolWeight = d.Settings.DefaultSpoolWeight }, weightTyped: true);
+        Assert.Equal(d.Settings.DefaultSpoolWeight, d.Settings.BrandSpoolWeights["eSun"]);
+    }
+
+    [Fact]
+    public void ADiscardedUpdateIsNotAnnouncedAgain()
+    {
+        var once = new Materialmanager.Util.NoticeOnce();
+        List<string> Show(string state) => once.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.1", state), false, false).Show;
+        Assert.Single(Show("available"));
+        Assert.Equal(["1.0.1ready"], Show("ready"));
+        Assert.Empty(Show("available"));
     }
 
     [Fact]
@@ -1611,13 +1624,18 @@ public sealed class FollowUpRound18Tests
             var src = Directory.CreateDirectory(Path.Combine(dir, "a")).FullName;
             File.WriteAllText(Path.Combine(src, "1.stl"), "x");
             File.WriteAllText(Path.Combine(src, "2.stl"), "x");
+            File.SetAttributes(Path.Combine(src, "1.stl"), FileAttributes.ReadOnly);
             using (File.Open(Path.Combine(src, "2.stl"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Assert.ThrowsAny<IOException>(() => Materialmanager.Files.Library.CopyWhole(src, Path.Combine(dir, "b")));
             Assert.False(Directory.Exists(Path.Combine(dir, "b")));
             Materialmanager.Files.Library.CopyWhole(src, Path.Combine(dir, "b"));
             Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "b")).Length);
         }
-        finally { Directory.Delete(dir, true); }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]

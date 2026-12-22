@@ -18,6 +18,7 @@
   let nameTouched = $state(!!ed.spool.colorName)
   let weighMode = $state(false)
   let gross = $state<number | null>(null)
+  let typedWeight: number | null = null   // Leergewicht von Hand eingetippt: gilt für die Marke, auch wenn es der Standardwert ist
   let prefilled: number | null = null   // vom Programm eingesetzt: erst ein anderer Wert ist gewogen
   let tags = $state(ed.spool.tags.join(', '))
   let activeColor = $state(0)
@@ -151,7 +152,7 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled, weightTyped: typedWeight != null && typedWeight === s.spoolWeight })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
@@ -237,7 +238,7 @@
           </label>
           <label class="field">
             <span>{t('Leere Spule')}</span>
-            <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
+            <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={s.spoolWeight} oninput={(e) => (typedWeight = +e.currentTarget.value)} /><span class="unit">g</span></div>
           </label>
           <div class="field span2">
             <span>{t('Gekauft als')}</span>
