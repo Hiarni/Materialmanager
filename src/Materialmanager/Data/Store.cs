@@ -40,6 +40,8 @@ public sealed class Store : IDisposable
 
     /// <summary>Gesetzt, wenn daten.json beim Start nicht lesbar war; die App zeigt dann einen Hinweis.</summary>
     public string? LoadProblem { get; private set; }
+    // false, solange auf der Platte noch die unlesbare Datei liegt (bis zum ersten Schreiben guter Daten)
+    private volatile bool _fileReadable = true;
 
     public T Read<T>(Func<AppData, T> f)
     {
@@ -104,6 +106,7 @@ public sealed class Store : IDisposable
                 File.WriteAllText(tmp, json);
                 if (File.Exists(_file)) File.Replace(tmp, _file, null);
                 else File.Move(tmp, _file);
+                _fileReadable = true;
                 return true;
             }
             catch (Exception ex)
@@ -130,6 +133,7 @@ public sealed class Store : IDisposable
             // Defekte Datei nicht überschreiben, sondern beiseitelegen.
             var aside = _file + $".defekt-{DateTime.Now:yyyyMMdd-HHmmss}";
             try { File.Copy(_file, aside, true); } catch { }
+            _fileReadable = false;
             LoadProblem = "Die gespeicherten Daten ließen sich nicht lesen, deshalb startet der Materialmanager mit leerem Bestand.\n\n" +
                           $"Die alte Datei liegt unverändert als\n{aside}\n\n" +
                           $"Tägliche Sicherungen findest du in\n{AppPaths.Backups}\n\nEine davon lässt sich unter Einstellungen → Daten → Sicherung einspielen.";
@@ -174,6 +178,7 @@ public sealed class Store : IDisposable
         // Unlesbare Datendatei beim Start: weiter sichern (neue Eingaben sollen nicht verloren gehen),
         // aber keine alte Sicherung löschen, solange darunter noch die guten von vor dem Fehler liegen
         var prune = LoadProblem == null;
+        if (!_fileReadable && !force) return written;   // die kaputte Datei selbst nie als Sicherung ablegen
         var (keep, extra) = Read(d => (Math.Clamp(d.Settings.BackupKeepDays, 1, 3650), d.Settings.BackupFolder.Trim()));
         if (force) Flush();
         if (!File.Exists(_file)) return written;
