@@ -229,9 +229,21 @@ public sealed class Shopping
         // Die Spule ist verbraucht: aus dem Bestand ins Archiv, und aus dem AMS-Fach (sonst bucht der nächste Druck auf sie)
         s.Status = "archived";
         s.EmptyFrom = null;   // zurückgezählt, eine spätere Änderung an der Spule darf es nicht noch einmal tun
+        s.KeptIn = e.Id;
         s.UpdatedAt = Now.Iso();
         d.SlotLinks.RemoveAll(l => l.SpoolId == s.Id);
         Inventory.AddLog(s, "Archiviert, leere Spule aufgehoben");
         return e;
+    }
+
+    /// <summary>Aufgehobene Spule zurück im Bestand: ihre leere Spule ist wieder in Gebrauch, nicht mehr übrig.</summary>
+    public static void UnkeepIn(AppData d, Spool s)
+    {
+        if (s.KeptIn is not { } id) return;
+        s.KeptIn = null;
+        if (d.EmptySpools.FirstOrDefault(x => x.Id == id) is not { } e) return;
+        e.Count = Math.Max(0, e.Count - 1);
+        e.UpdatedAt = Now.Iso();
+        if (s.Mount == "refill") s.EmptyFrom = id;
     }
 }

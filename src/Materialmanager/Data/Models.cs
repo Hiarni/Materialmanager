@@ -22,6 +22,8 @@ public sealed class Spool
     public string Mount { get; set; } = "spool";
     /// <summary>Id der leeren Mehrwegspule, auf die das Refill gesetzt wurde (beim Aufheben zählt sie dort wieder mit)</summary>
     public string? EmptyFrom { get; set; }
+    /// <summary>Id des Eintrags, bei dem ihre leere Spule beim Aufheben mitgezählt wurde (zurück im Bestand zählt sie dort nicht mehr)</summary>
+    public string? KeptIn { get; set; }
     public double Remaining { get; set; } = 1000;
     public double? Price { get; set; }
     public string? PurchaseDate { get; set; }

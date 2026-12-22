@@ -1554,6 +1554,73 @@ public sealed class FollowUpRound18Tests
     }
 
     [Fact]
+    public void ReusableSpoolsAreCountedOnCopyDeleteAndReturn()
+    {
+        var d = new AppData();
+        d.EmptySpools.Add(new EmptySpool { Brand = "Bambu Lab", Reusable = true, Count = 3, Weight = 250 });
+        var s = new Spool { Brand = "Sunlu", Mount = "refill", SpoolWeight = 165 };
+        Assert.True(Inventory.TakeEmptyFor(d, s));
+        d.Spools.Add(s);
+        // Duplizieren nimmt eine weitere, mit deren Gewicht
+        var copy = Assert.Single(Inventory.DuplicateIn(d, s.Id, 1));
+        Assert.Equal((1, 250), (d.EmptySpools[0].Count, copy.SpoolWeight));
+        // Irrtümlich angelegt und gelöscht: wieder da; eine angebrochene nicht
+        Inventory.DeleteIn(d, [copy.Id]);
+        Assert.Equal(2, d.EmptySpools[0].Count);
+        // Aufheben, zurück in den Bestand, wieder aufheben: zählt einmal
+        s.Remaining = 0;
+        Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Equal(3, d.EmptySpools[0].Count);
+        Inventory.SetStatusIn(d, [s.Id], "active");
+        Assert.Equal((2, "empty"), (d.EmptySpools[0].Count, s.Status));
+        Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Equal(3, d.EmptySpools[0].Count);
+        Inventory.DeleteIn(d, [s.Id]);
+        Assert.Equal(3, d.EmptySpools[0].Count);
+    }
+
+    [Fact]
+    public void TheDefaultSpoolWeightIsNotLearnedForABrand()
+    {
+        var d = new AppData();
+        Inventory.AddNewIn(d, new Spool { Brand = "Sunlu", SpoolWeight = d.Settings.DefaultSpoolWeight });
+        Assert.Empty(d.Settings.BrandSpoolWeights);
+        Inventory.AddNewIn(d, new Spool { Brand = "Sunlu", SpoolWeight = 165 });
+        Assert.Equal(165, d.Settings.BrandSpoolWeights["Sunlu"]);
+    }
+
+    [Fact]
+    public void AnUnreachableFolderIsNotADeletedFile()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-da-").FullName;
+        try
+        {
+            Assert.True(Materialmanager.Files.Library.StillThere(dir));
+            Assert.False(Materialmanager.Files.Library.StillThere(Path.Combine(dir, "weg.3mf")));
+            Assert.Throws<IOException>(() => Materialmanager.Files.Library.StillThere(Path.Combine(dir, "nas", "teil.3mf")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AFailedFolderCopyLeavesNothingBehind()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-kopie-").FullName;
+        try
+        {
+            var src = Directory.CreateDirectory(Path.Combine(dir, "a")).FullName;
+            File.WriteAllText(Path.Combine(src, "1.stl"), "x");
+            File.WriteAllText(Path.Combine(src, "2.stl"), "x");
+            using (File.Open(Path.Combine(src, "2.stl"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.ThrowsAny<IOException>(() => Materialmanager.Files.Library.CopyWhole(src, Path.Combine(dir, "b")));
+            Assert.False(Directory.Exists(Path.Combine(dir, "b")));
+            Materialmanager.Files.Library.CopyWhole(src, Path.Combine(dir, "b"));
+            Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "b")).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void AMissingFolderDoesNotStopTheOtherFiles()
     {
         var f = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".3mf");

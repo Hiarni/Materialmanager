@@ -30,6 +30,7 @@ public sealed class Inventory
             // Trocknungen und Verlauf schreibt nur das Programm; die Oberfläche kann einen älteren Stand schicken
             input.Dryings = existing.Dryings;
             input.Log = existing.Log;
+            input.KeptIn = existing.KeptIn;
             if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
             if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
             {
@@ -39,6 +40,7 @@ public sealed class Inventory
             if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
             AutoStatus(input);
             d.Spools[idx] = input;
+            if (existing.Status == "archived" && input.Status != "archived") Shopping.UnkeepIn(d, input);
             // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da (archiviert: beim Aufheben schon zurückgezählt)
             if (existing.Status != "archived" && existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
             {
@@ -98,7 +100,8 @@ public sealed class Inventory
         input.CreatedAt = input.UpdatedAt = Now.Iso();
         input.Log = [new SpoolEvent { Text = logText ?? "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
         d.Spools.Add(input);
-        if (learnWeight) LearnBrandWeight(d, input);
+        // Der unveränderte Standardwert sagt nichts über die Marke und verdrängte sonst das Gewicht aus der Filament-Liste
+        if (learnWeight && Math.Abs(input.SpoolWeight - d.Settings.DefaultSpoolWeight) > 0.05) LearnBrandWeight(d, input);
         SyncBrands(d);
         return input;
     }
@@ -156,6 +159,7 @@ public sealed class Inventory
                 c.Number = d.NextSpoolNumber++;
                 c.RfidUuid = null;
                 c.EmptyFrom = null;
+                c.KeptIn = null;
                 if (asEntered)
                 {
                     // Sitzt die Kopie auf einer anderen Mehrwegspule, gilt deren Gewicht; das der ersten steht im Editor
@@ -172,6 +176,9 @@ public sealed class Inventory
                 c.LastUsedAt = null;
                 c.DriedAt = null;
                 c.Dryings = [];
+                // Ein neues, volles Refill: wie beim Anlegen auf eine leere Mehrwegspule
+                if (d.Settings.RefillUsesEmpty && TakeEmptyFor(d, c))
+                    c.SpoolWeight = d.EmptySpools.First(e => e.Id == c.EmptyFrom).Weight;
                 AddCopy(d, c, src, list);
             }
             return list;
@@ -186,32 +193,38 @@ public sealed class Inventory
         list.Add(c);
     }
 
-    public void Delete(IEnumerable<string> ids)
+    public void Delete(IEnumerable<string> ids) => _store.Write(d => DeleteIn(d, ids));
+
+    public static void DeleteIn(AppData d, IEnumerable<string> ids)
     {
         var set = ids.ToHashSet();
-        _store.Write(d =>
-        {
-            d.Spools.RemoveAll(s => set.Contains(s.Id));
-            d.Usage.RemoveAll(u => set.Contains(u.SpoolId));
-            d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
-        });
+        // Irrtümlich angelegtes, noch volles Refill: die dafür abgezogene leere Mehrwegspule ist wieder da
+        foreach (var s in d.Spools.Where(s => set.Contains(s.Id) && s.Status != "archived" && s.EmptyFrom != null && s.Remaining >= s.NetWeight))
+            if (d.EmptySpools.FirstOrDefault(e => e.Id == s.EmptyFrom) is { } back)
+            {
+                back.Count++;
+                back.UpdatedAt = Now.Iso();
+            }
+        d.Spools.RemoveAll(s => set.Contains(s.Id));
+        d.Usage.RemoveAll(u => set.Contains(u.SpoolId));
+        d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
     }
 
-    public void SetStatus(IEnumerable<string> ids, string status)
+    public void SetStatus(IEnumerable<string> ids, string status) => _store.Write(d => SetStatusIn(d, ids, status));
+
+    public static void SetStatusIn(AppData d, IEnumerable<string> ids, string status)
     {
         var set = ids.ToHashSet();
-        _store.Write(d =>
+        foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
         {
-            foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
-            {
-                // Leere Spule zurück in den Bestand: gilt gleich als leer, nicht als aktiv (ein Eintrag im Verlauf)
-                var next = status == "active" && s.Remaining <= 0.5 ? "empty" : status;
-                if (s.Status != next) AddLog(s, StatusText(next));
-                s.Status = next;
-                s.UpdatedAt = Now.Iso();
-            }
-            if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
-        });
+            if (s.Status == "archived" && status != "archived") Shopping.UnkeepIn(d, s);
+            // Leere Spule zurück in den Bestand: gilt gleich als leer, nicht als aktiv (ein Eintrag im Verlauf)
+            var next = status == "active" && s.Remaining <= 0.5 ? "empty" : status;
+            if (s.Status != next) AddLog(s, StatusText(next));
+            s.Status = next;
+            s.UpdatedAt = Now.Iso();
+        }
+        if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
     }
 
     public void SetLocation(IEnumerable<string> ids, string location)

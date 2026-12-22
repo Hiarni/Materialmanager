@@ -335,12 +335,14 @@ public sealed class Library : IDisposable
         if (!IsAllowed(path)) throw new InvalidOperationException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
     }
 
-    /// <summary>Eingerichtete Ordner (Bibliotheken, Warteschlange, Archiv, Downloads) und Ordner, die einen davon enthalten,
+    /// <summary>Eingerichtete Ordner (Bibliotheken, Warteschlange, Archiv, Downloads, Aufnahmen, Zeitraffer) und Ordner, die einen davon enthalten,
     /// dürfen nicht umbenannt, verschoben oder gelöscht werden: die Einstellungen zeigten sonst ins Leere.</summary>
     public void GuardNotRoot(string path)
     {
         var f = Full(path);
-        var fixedDirs = AllRootPaths().Append(Full(DownloadsDir));
+        var s = S;
+        var fixedDirs = AllRootPaths().Append(Full(DownloadsDir))
+            .Append(Full(Printer.PrinterManager.RecordDir(s))).Append(Full(Printer.PrinterManager.TimelapseDir(s)));
         if (fixedDirs.Any(r => r.Equals(f, StringComparison.OrdinalIgnoreCase) || r.StartsWith(Sep(f), StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Dieser Ordner ist in den Einstellungen eingerichtet und lässt sich hier nicht umbenennen, verschieben oder löschen.");
     }
@@ -657,20 +659,14 @@ public sealed class Library : IDisposable
                 // In sich selbst kopieren hört nie auf (jede Ebene enthält die nächste)
                 if ((Sep(Full(target))).StartsWith(Sep(Full(p)), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Ein Ordner lässt sich nicht in sich selbst kopieren oder verschieben.");
-                if (copy) CopyDir(p, target);
+                if (copy) CopyWhole(p, target);
                 else
                 {
                     // Directory.Move kann nicht zwischen Laufwerken (NAS → C:): dort kopieren und danach löschen
                     if (SameVolume(p, target)) { Directory.Move(p, target); MoveNotes(p, target); }
                     else
                     {
-                        try { CopyDir(p, target); }
-                        catch
-                        {
-                            // Halbe Kopie nicht liegen lassen, sonst entsteht beim nächsten Versuch „Name (2)“
-                            try { Directory.Delete(target, true); } catch { }
-                            throw;
-                        }
+                        CopyWhole(p, target);
                         // Die Kopie ist vollständig: Notizen gehören ab jetzt zu ihr, auch wenn das Original nicht ganz weggeht
                         MoveNotes(p, target);
                         try { Directory.Delete(p, true); }
@@ -776,6 +772,18 @@ public sealed class Library : IDisposable
         catch { return true; }
     }
 
+    /// <summary>Ordner an einen neuen Platz kopieren. Halbe Kopie nicht liegen lassen: sie sähe vollständig aus, und beim nächsten
+    /// Versuch entstünde „Name (2)“.</summary>
+    public static void CopyWhole(string src, string dst)
+    {
+        try { CopyDir(src, dst); }
+        catch
+        {
+            try { Directory.Delete(dst, true); } catch { }
+            throw;
+        }
+    }
+
     private static void CopyDir(string src, string dst)
     {
         Directory.CreateDirectory(dst);
@@ -803,9 +811,18 @@ public sealed class Library : IDisposable
         {
             Guard(p);
             GuardNotRoot(p);
-            if (Directory.Exists(p) || File.Exists(p)) Recycle(p);
+            if (StillThere(p)) Recycle(p);
             _store.Write(d => DropPaths(d, p));
         }
+    }
+
+    /// <summary>Gibt es die Datei oder den Ordner noch? Ist schon der Ordner darüber weg (NAS aus), lässt sich das nicht sagen:
+    /// dann Fehler, sonst gingen Projekt, Schlagwörter und Notiz verloren, die Datei aber nicht.</summary>
+    public static bool StillThere(string path)
+    {
+        if (Directory.Exists(path) || File.Exists(path)) return true;
+        if (!Directory.Exists(System.IO.Path.GetDirectoryName(path.TrimEnd('\\')))) throw new IOException("Der Ordner ist gerade nicht erreichbar.");
+        return false;
     }
 
     public string NewFolder(string parent, string name)
