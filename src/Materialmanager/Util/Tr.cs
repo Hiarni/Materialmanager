@@ -59,6 +59,7 @@ public static class Tr
         ["Es läuft schon eine Aufnahme."] = "A recording is already running.",
         ["ffmpeg.exe fehlt im eingebetteten Paket."] = "ffmpeg.exe is missing from the built-in package.",
         ["Der Drucker ist nicht verbunden."] = "The printer is not connected.",
+        ["Der Drucker meldet keinen Düsendurchmesser."] = "The printer does not report a nozzle diameter.",
         ["Diese Düse gibt es nicht mehr."] = "This nozzle no longer exists.",
         ["Diese 3MF ist nicht geslict. Bitte in Bambu Studio slicen und als .gcode.3mf exportieren."] = "This 3MF is not sliced. Slice it in Bambu Studio and export it as .gcode.3mf.",
         ["Gedruckt werden können nur geslicte 3MF-Dateien (.gcode.3mf)."] = "Only sliced 3MF files (.gcode.3mf) can be printed.",

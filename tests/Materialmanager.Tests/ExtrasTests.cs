@@ -122,9 +122,9 @@ public sealed class NozzleKeyTests
     [InlineData("0.40", "0.4")]
     [InlineData("0.2", "0.2")]
     [InlineData("0.25", "0.25")]
-    [InlineData(null, "0.4")]
-    [InlineData("kaputt", "0.4")]
-    public void NozzleKeyIsNormalised(string? raw, string expected) =>
+    [InlineData(null, null)]   // unbekannt: kein Raten mehr
+    [InlineData("kaputt", null)]
+    public void NozzleKeyIsNormalised(string? raw, string? expected) =>
         Assert.Equal(expected, PrinterManager.NozzleOf(new PrinterStatus { NozzleDiameter = raw }));
 
     [Fact]
@@ -190,4 +190,45 @@ public sealed class MessageTranslationTests
         }
         finally { Tr.Set("de"); }
     }
+}
+
+public sealed class PrinterFixTests
+{
+    private static PrinterStatus WithTrays(params TrayState[] trays)
+    {
+        var st = new PrinterStatus();
+        var ams = new AmsState { Id = 0 };
+        ams.Trays.AddRange(trays);
+        st.Ams.Add(ams);
+        return st;
+    }
+
+    [Fact]
+    public void ScheduledPrintStopsWhenTheSlotHoldsOtherMaterial()
+    {
+        var sp = new Materialmanager.Data.ScheduledPrint { Slots = ["ams:0:1", null], SlotTypes = ["PLA", null] };
+        Assert.Null(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "PLA", Empty = false })));
+        Assert.NotNull(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "TPU", Empty = false })));
+        Assert.NotNull(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "PLA", Empty = true })));
+    }
+
+    [Fact]
+    public void OldScheduledPrintsWithoutTypesStillStart()
+    {
+        var sp = new Materialmanager.Data.ScheduledPrint { Slots = ["ams:0:1"] };
+        Assert.Null(PrinterManager.SlotMismatch(sp, WithTrays(new TrayState { Slot = "ams:0:1", Type = "TPU", Empty = false })));
+    }
+
+    [Fact]
+    public void UnknownNozzleIsNotGuessed()
+    {
+        Assert.Null(PrinterManager.NozzleOf(new PrinterStatus()));
+        Assert.Equal("0.6", PrinterManager.NozzleOf(new PrinterStatus { NozzleDiameter = "0.60" }));
+    }
+
+    [Theory]
+    [InlineData("550 No such file or directory", true)]
+    [InlineData("Timed out trying to read data from the socket stream!", false)]
+    public void OnlyAMissingFolderCountsAsNoTimelapsesYet(string msg, bool notFound) =>
+        Assert.Equal(notFound, PrinterManager.IsNotFound(new Exception(msg)));
 }

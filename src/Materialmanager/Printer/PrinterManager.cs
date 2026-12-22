@@ -79,7 +79,13 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         var cfgs = _store.Snapshot(d => d.Printers);
         foreach (var id in _printers.Keys.Except(cfgs.Select(c => c.Id)).ToList())
-            if (_printers.TryRemove(id, out var gone)) _ = gone.DisposeAsync();
+            if (_printers.TryRemove(id, out var gone))
+            {
+                _ = gone.DisposeAsync();
+                StopRecording(id);
+                StopCamera(id);
+                DropEmitTimer(id);
+            }
         foreach (var cfg in cfgs)
         {
             if (_printers.TryGetValue(cfg.Id, out var p))
@@ -93,7 +99,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 _printers.TryRemove(cfg.Id, out _);
                 _ = p.DisposeAsync();
+                StopRecording(cfg.Id);
                 StopCamera(cfg.Id);
+                DropEmitTimer(cfg.Id);
             }
             var np = new BambuPrinter(cfg);
             np.Updated += x => Emit(x, false);
@@ -110,15 +118,25 @@ public sealed class PrinterManager : IAsyncDisposable
 
     // ---------------------------------------------------------------- Statusmeldungen
 
+    private void DropEmitTimer(string id)
+    {
+        if (_emitTimers.TryRemove(id, out var t)) t.Dispose();
+    }
+
     private void Emit(BambuPrinter p, bool force)
     {
         var id = p.Config.Id;
+        // Ersetzter oder entfernter Drucker: sein eingefrorener Status darf keine Drucke mehr anlegen oder buchen
+        if (!ReferenceEquals(_printers.GetValueOrDefault(id), p)) return;
         var now = DateTime.UtcNow;
         var last = _lastEmit.GetValueOrDefault(id);
         if (!force && (now - last).TotalMilliseconds < 300)
         {
-            // gebündelt nachliefern
-            _emitTimers.GetOrAdd(id, _ => new System.Threading.Timer(_ => Emit(p, true), null, Timeout.Infinite, Timeout.Infinite))
+            // gebündelt nachliefern, immer mit dem aktuellen Druckerobjekt
+            _emitTimers.GetOrAdd(id, _ => new System.Threading.Timer(_ =>
+                {
+                    if (_printers.TryGetValue(id, out var cur)) Emit(cur, true);
+                }, null, Timeout.Infinite, Timeout.Infinite))
                 .Change(320, Timeout.Infinite);
             return;
         }
@@ -126,8 +144,12 @@ public sealed class PrinterManager : IAsyncDisposable
         PrinterStatus st;
         try
         {
-            st = p.Status();
-            Track(p, st);
+            // Status erst unter der Sperre lesen: sonst kann ein älterer Stand nach einem neueren verarbeitet werden
+            lock (_jobGate)
+            {
+                st = p.Status();
+                Track(p, st);
+            }
             st = Enrich(st);
         }
         catch (Exception ex)
@@ -228,9 +250,8 @@ public sealed class PrinterManager : IAsyncDisposable
             }
         }
         // K-Werte merken, die der Drucker für zugeordnete Fächer meldet (nur echte Kalibrierungen, nicht den Standard)
-        if (s.KLearn)
+        if (s.KLearn && NozzleOf(st) is { } nozzle)
         {
-            var nozzle = NozzleOf(st);
             var learn = trays.Where(t => t.SpoolId != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0).ToList();
             if (learn.Count > 0)
             {
@@ -258,12 +279,13 @@ public sealed class PrinterManager : IAsyncDisposable
         return st;
     }
 
-    /// <summary>Düsendurchmesser als Text wie der Drucker ihn meldet ("0.4"); bei zwei Düsen die erste.</summary>
-    public static string NozzleOf(PrinterStatus st)
+    /// <summary>Düsendurchmesser als Text wie der Drucker ihn meldet ("0.4"); bei zwei Düsen die erste.
+    /// null, wenn der Drucker keinen meldet: dann wird kein K-Wert gelernt oder gesetzt, statt „0.4“ zu raten.</summary>
+    public static string? NozzleOf(PrinterStatus st)
     {
-        var raw = st.NozzleDiameter ?? st.Nozzles.FirstOrDefault(n => !string.IsNullOrEmpty(n.Diameter))?.Diameter ?? "0.4";
-        return double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0
-            ? d.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) : "0.4";
+        var raw = st.NozzleDiameter ?? st.Nozzles.FirstOrDefault(n => !string.IsNullOrEmpty(n.Diameter))?.Diameter;
+        return raw != null && double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0
+            ? d.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     private static Spool SpoolFromTray(TrayState t, Settings s)
@@ -304,13 +326,19 @@ public sealed class PrinterManager : IAsyncDisposable
 
             if (printing && !string.IsNullOrWhiteSpace(st.File))
             {
-                _lastPercent[st.Id] = st.Percent;
                 if (running != null && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase))
                 {
                     Finish(running, "cancelled", st);
                     running = null;
                 }
                 running ??= StartJob(p, st);
+                // Fortschritt am Druck merken (erst nach dem Beenden des vorigen, sonst bekäme der den neuen Wert)
+                if (_lastPercent.GetValueOrDefault(running, -1) != st.Percent)
+                {
+                    _lastPercent[running] = st.Percent;
+                    var (jid, pct) = (running, st.Percent);
+                    _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.Percent = pct; });
+                }
                 Progress(st, running);
                 return;
             }
@@ -385,18 +413,26 @@ public sealed class PrinterManager : IAsyncDisposable
         if (st.Stage != "RUNNING") return;
         var s = _store.Read(d => d.Settings);
         var name = Library.StripExt(st.File);
+        var (almostDone, firstDone) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j ? (j.AlmostSent, j.FirstLayerSent) : (true, true));
         if (s.AlmostDoneMinutes > 0 && st.RemainingMin > 0 && st.RemainingMin <= s.AlmostDoneMinutes && st.Percent >= 50
-            && _almostSent.TryAdd(jobId, 0))
+            && !almostDone && _almostSent.TryAdd(jobId, 0))
         {
+            _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j) j.AlmostSent = true; });
             Notify?.Invoke("job.almost", new { id = jobId, name, printer = st.Name, minutes = st.RemainingMin });
             PushRequest?.Invoke("almost", Tr.T("Druck fast fertig", "Print almost done"), Tr.T($"{name} auf {st.Name}: noch {st.RemainingMin} min", $"{name} on {st.Name}: {st.RemainingMin} min left"), "info", null);
         }
-        if (st.Layer >= 2 && (s.FirstLayerPhoto || Util.Push.Wants(s, "firstlayer", DateTime.Now)) && _firstLayerSent.TryAdd(jobId, 0))
+        // Nur kurz nach der ersten Schicht: nach einem Neustart mitten im Druck kein Foto von Schicht 300
+        if (st.Layer is >= 2 and <= 5 && !firstDone && (s.FirstLayerPhoto || Util.Push.Wants(s, "firstlayer", DateTime.Now)) && _firstLayerSent.TryAdd(jobId, 0))
+        {
+            _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j) j.FirstLayerSent = true; });
             _ = FirstLayer(st.Id, st.Name, jobId, name, s.FirstLayerPhoto);
+        }
     }
 
     private async Task FirstLayer(string printerId, string printer, string jobId, string name, bool keep)
     {
+        // nicht im Empfangs-Thread des Druckers arbeiten (ffmpeg suchen, Foto holen)
+        await Task.Yield();
         try
         {
             var photo = await Snapshot(printerId);
@@ -487,15 +523,22 @@ public sealed class PrinterManager : IAsyncDisposable
         var stem = Library.StripExt(st.File);
         foreach (var remote in new[] { $"/cache/{stem}.gcode.3mf", $"/cache/{stem}.3mf", $"/{stem}.gcode.3mf", $"/{stem}.3mf", $"/model/{stem}.gcode.3mf" })
         {
-            var local = Path.Combine(dir, Path.GetFileName(remote));
+            var local = Path.Combine(dir, jobId + "-" + Path.GetFileName(remote));
             try
             {
                 await PrinterStorage.Download(cfg, remote, local);
                 if (!File.Exists(local) || new FileInfo(local).Length == 0) continue;
                 var job = _store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId));
-                if (job == null) return;
+                if (job == null || job.Booked) return;
                 job.Filaments.Clear();
                 FillFilaments(job, local, st, null);
+                // Druck ist schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
+                var ended = job.Result != "running";
+                if (ended && job.Result != "finished")
+                {
+                    var share = (job.Percent ?? 0) / 100.0;
+                    foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
+                }
                 var thumb = ModelReader.Thumbnail(local, job.Plate) ?? ModelReader.Thumbnail(local);
                 string? thumbUrl = null;
                 if (thumb != null)
@@ -513,6 +556,8 @@ public sealed class PrinterManager : IAsyncDisposable
                     j.Thumb ??= thumbUrl;
                 });
                 Log.Info("Job", $"3MF vom Drucker geladen: {remote}");
+                if (ended && job.Filaments.Any(f => f.Grams > 0) && _store.Read(d => d.Settings.UsageBooking) != "off")
+                    Notify?.Invoke("job.review", new { id = jobId });
                 return;
             }
             catch (Exception ex) { Log.Info("Job", $"{remote}: {ex.Message}"); }
@@ -527,8 +572,10 @@ public sealed class PrinterManager : IAsyncDisposable
     private void Finish(string jobId, string result, PrinterStatus st)
     {
         PrintJob? job = null;
+        var unknownShare = false;
         _almostSent.TryRemove(jobId, out _);
         _firstLayerSent.TryRemove(jobId, out _);
+        _lastPercent.TryRemove(jobId, out _);
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
@@ -542,11 +589,11 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             j.EndedAt = Now.Iso();
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)(DateTime.Now - started).TotalSeconds;
-            // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen
+            // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
             if (result != "finished")
             {
-                var pct = _lastPercent.GetValueOrDefault(st.Id, 0) / 100.0;
-                foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct, 2);
+                if (j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
+                else unknownShare = j.Filaments.Any(f => f.Grams > 0);
             }
             if (j.FilePath != null)
             {
@@ -557,29 +604,44 @@ public sealed class PrinterManager : IAsyncDisposable
             job = j;
         });
         if (job == null) return;
-        var mode = _store.Read(d => d.Settings.UsageBooking);
-        var hasUsage = job.Filaments.Any(f => f.Grams > 0);
-        if (mode == "auto" && hasUsage && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
-        {
-            Book(job.Id, job.Filaments);
-            Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
-        }
-        else if (mode != "off" && hasUsage)
-        {
-            Notify?.Invoke("job.review", new { id = job.Id });
-        }
-        Notify?.Invoke("job.ended", new { id = job.Id, name = job.Name, result, printer = st.Name, error = job.ErrorText });
 
-        // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
-        if (result != "finished" && job.FilePath != null && _store.Read(d => d.Settings.RequeueTop) && _lib.LocationOf(job.FilePath) == "queue")
-            _lib.Reorder([job.FilePath]);
-
-        if (_printers.TryGetValue(st.Id, out var printer)) _ = AfterJob(printer.Config, job, result, st.Name);
+        // Zuerst, was nicht scheitern darf: Aufnahme beenden, Foto und Hinweis, Ende melden
         if (_recs.TryGetValue(st.Id, out var rec) && !rec.Manual && rec.JobId == job.Id)
         {
             var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
             _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(__ => StopRecording(st.Id, job.Id));
         }
+        if (_printers.TryGetValue(st.Id, out var printer)) _ = AfterJob(printer.Config, job, result, st.Name);
+        Notify?.Invoke("job.ended", new { id = job.Id, name = job.Name, result, printer = st.Name, error = job.ErrorText });
+
+        var mode = _store.Read(d => d.Settings.UsageBooking);
+        var hasUsage = job.Filaments.Any(f => f.Grams > 0);
+        try
+        {
+            if (mode == "auto" && hasUsage && !unknownShare && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
+            {
+                Book(job.Id, job.Filaments);
+                Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
+            }
+            else if (mode != "off" && hasUsage)
+            {
+                Notify?.Invoke("job.review", new { id = job.Id });
+            }
+        }
+        catch (Exception ex)
+        {
+            // z. B. eine Spule wurde während des Drucks gelöscht: zum Nachbuchen anbieten
+            Log.Error("Buchen", ex);
+            Notify?.Invoke("job.review", new { id = job.Id });
+        }
+
+        // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
+        try
+        {
+            if (result != "finished" && job.FilePath != null && _store.Read(d => d.Settings.RequeueTop) && _lib.LocationOf(job.FilePath) == "queue")
+                _lib.Reorder([job.FilePath]);
+        }
+        catch (Exception ex) { Log.Error("Warteschlange", ex); }
 
         // Fertige Drucke aus der Warteschlange ins Archiv legen
         if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint) && _lib.LocationOf(job.FilePath) == "queue")
@@ -636,10 +698,20 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            // Ordner fehlt, wenn noch nie ein Zeitraffer aufgenommen wurde: dann ist alles Spätere neu
+            // Ordner fehlt, wenn noch nie ein Zeitraffer aufgenommen wurde: dann ist alles Spätere neu.
+            // Bei anderen Fehlern (Zeitüberschreitung …) lieber keinen holen als einen fremden.
             Log.Info("Zeitraffer", ex.Message);
-            _timelapseBefore[jobId] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (IsNotFound(ex)) _timelapseBefore[jobId] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
+    }
+
+    public static bool IsNotFound(Exception ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+            if (e.Message.Contains("550") || e.Message.Contains("not found", StringComparison.OrdinalIgnoreCase)
+                || e.Message.Contains("No such file", StringComparison.OrdinalIgnoreCase) || e is DirectoryNotFoundException)
+                return true;
+        return false;
     }
 
     public static bool IsVideo(string name) =>
@@ -664,9 +736,9 @@ public sealed class PrinterManager : IAsyncDisposable
 
                 var s = _store.Read(d => d.Settings);
                 var dir = Directory.CreateDirectory(TimelapseDir(s)).FullName;
-                var stem = string.Join("_", Library.StripExt(job.Name).Split(Path.GetInvalidFileNameChars()));
+                var stem = string.Join("_", (Library.StripExt(job.Name) + PrinterSuffix(cfg.Id)).Split(Path.GetInvalidFileNameChars()));
                 var target = Library.Unique(Path.Combine(dir, $"{stem} {DateTime.Now:yyyy-MM-dd HH-mm}{Path.GetExtension(fresh.Name)}"));
-                var part = target + ".part";
+                var part = target + "." + job.Id + ".part";
                 try
                 {
                     await PrinterStorage.Download(cfg, fresh.Path, part);
@@ -704,6 +776,9 @@ public sealed class PrinterManager : IAsyncDisposable
         if (at < DateTime.Now.AddMinutes(-1)) throw new InvalidOperationException("Die Startzeit liegt in der Vergangenheit.");
         sp.Id = Now.Id();
         sp.At = at.ToString("yyyy-MM-ddTHH:mm:ss");
+        // Material je Fach merken, damit ein inzwischen getauschtes Fach den Druck nicht verdirbt
+        var trays = _printers.TryGetValue(sp.PrinterId, out var pr) ? pr.Status().Ams.SelectMany(a => a.Trays).Concat(pr.Status().External).ToList() : [];
+        sp.SlotTypes = sp.Slots.Select(s => s == null ? null : trays.FirstOrDefault(t => t.Slot == s && !t.Empty)?.Type).ToList();
         sp.State = "waiting";
         sp.Error = null;
         sp.CreatedAt = Now.Iso();
@@ -736,12 +811,16 @@ public sealed class PrinterManager : IAsyncDisposable
                 var free = p.Link == "online" && st.Stage is "IDLE" or "FINISH" or "FAILED"
                            && !startedNow.Contains(sp.PrinterId)
                            && (DateTime.Now - _lastScheduledStart.GetValueOrDefault(sp.PrinterId)).TotalMinutes > 5;
-                if (!free)
+                // Länger als 30 Minuten überfällig (Programm war zu, PC schlief, Drucker belegt): nicht Stunden später loslegen
+                if (DateTime.TryParse(sp.At, out var at) && now - at > TimeSpan.FromMinutes(30))
                 {
-                    if (DateTime.TryParse(sp.At, out var at) && now - at > TimeSpan.FromMinutes(30))
-                        FailScheduled(sp, name, p.Link != "online" ? $"{p.Config.Name} war nicht verbunden." : $"{p.Config.Name} war nicht frei.");
+                    FailScheduled(sp, name, p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
+                        : !free ? Tr.T($"{p.Config.Name} war nicht frei.", $"{p.Config.Name} was not free.")
+                        : Tr.T($"Startzeit {at:HH:mm} verpasst (Programm lief nicht).", $"Start time {at:HH:mm} missed (app was not running)."));
                     continue;
                 }
+                if (!free) continue;
+                if (SlotMismatch(sp, st) is { } wrong) { FailScheduled(sp, name, wrong); continue; }
                 try
                 {
                     startedNow.Add(sp.PrinterId);
@@ -757,6 +836,23 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         catch (Exception ex) { Log.Error("Plan", ex); }
         finally { Interlocked.Exchange(ref _scheduleBusy, 0); }
+    }
+
+    /// <summary>Liegt in einem der geplanten Fächer jetzt anderes Material als beim Planen?</summary>
+    public static string? SlotMismatch(ScheduledPrint sp, PrinterStatus st)
+    {
+        var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
+        for (var i = 0; i < sp.Slots.Count && i < sp.SlotTypes.Count; i++)
+        {
+            var (slot, want) = (sp.Slots[i], sp.SlotTypes[i]);
+            if (slot == null || string.IsNullOrEmpty(want)) continue;
+            var t = trays.FirstOrDefault(x => x.Slot == slot);
+            if (t == null || t.Empty)
+                return Tr.T($"Das Fach für Filament {i + 1} ist leer.", $"The slot for filament {i + 1} is empty.");
+            if (!string.Equals(t.Type, want, StringComparison.OrdinalIgnoreCase))
+                return Tr.T($"Im Fach für Filament {i + 1} liegt jetzt {t.Type} statt {want}.", $"The slot for filament {i + 1} now holds {t.Type} instead of {want}.");
+        }
+        return null;
     }
 
     private void FailScheduled(ScheduledPrint sp, string name, string error)
@@ -810,7 +906,8 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             var t = trays.FirstOrDefault(x => x.Slot == s);
             if (t == null) mapping.Add((-1, -1));
-            else if (t.Slot.StartsWith("ext:")) mapping.Add((255, 0));
+            // Eine externe Spule: wie bisher; zwei (H2D/H3C): die eigene Kennung, sonst landen beide im selben Fach
+            else if (t.Slot.StartsWith("ext:")) mapping.Add(st.External.Count > 1 ? (t.TrayId, 0) : (255, 0));
             else mapping.Add((t.AmsId, t.TrayId));
         }
         var useAms = slots.Any(s => s != null && s.StartsWith("ams:"));
@@ -841,13 +938,17 @@ public sealed class PrinterManager : IAsyncDisposable
             if (_recs.ContainsKey(printerId)) throw new InvalidOperationException("Es läuft schon eine Aufnahme.");
             var s = _store.Read(d => d.Settings);
             var jobName = jobId == null ? null : _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)?.Name);
-            var stem = string.Join("_", (jobName != null ? Library.StripExt(jobName) : p.Config.Name).Split(Path.GetInvalidFileNameChars()));
+            var stem = string.Join("_", (jobName != null ? Library.StripExt(jobName) + PrinterSuffix(printerId) : p.Config.Name).Split(Path.GetInvalidFileNameChars()));
             var dir = Directory.CreateDirectory(RecordDir(s)).FullName;
             var path = Library.Unique(Path.Combine(dir, $"{stem} {DateTime.Now:yyyy-MM-dd HH-mm}{(part > 1 ? $" Teil {part}" : "")}.mp4"));
+            File.WriteAllBytes(path, []);   // Namen gleich belegen, damit ein zweiter Drucker ihn nicht auch bekommt
 
+            // Erst die Aufnahme anlegen (scheitert z. B. ohne ffmpeg), dann die Liveansicht abgeben
+            CameraStream cam;
+            try { cam = new CameraStream(p.Config, kind, ResolveFfmpeg(), path); }
+            catch { try { File.Delete(path); } catch { } throw; }
             var wasLive = _cams.TryRemove(printerId, out var live);
             live?.Dispose();
-            var cam = new CameraStream(p.Config, kind, ResolveFfmpeg(), path);
             var video = new VideoFile { Path = path, PrinterId = printerId, JobId = jobId, Manual = manual, Part = part };
             var session = new RecSession { Stream = cam, VideoId = video.Id, JobId = jobId, Manual = manual, Part = part };
             cam.Frame += f => { if (_liveViaRec.ContainsKey(printerId)) CameraFrame?.Invoke(printerId, f); };
@@ -917,6 +1018,8 @@ public sealed class PrinterManager : IAsyncDisposable
             {
                 try
                 {
+                    // inzwischen fertig geworden? Dann nicht wieder anfangen
+                    if (!session.Manual && !_store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running"))) return;
                     StartRecording(printerId, session.JobId, session.Manual, session.Part + 1);
                     Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Kamera kurz unterbrochen, Aufnahme läuft in einem neuen Teil weiter", "Camera briefly interrupted, recording continues in a new part") });
                 }
@@ -948,14 +1051,14 @@ public sealed class PrinterManager : IAsyncDisposable
         var running = _recs.Values.Select(r => r.VideoId).ToHashSet();
         var all = _store.Snapshot(d => d.Videos.ToList());
         var drop = Recordings.ToDelete(all, running, s.RecordKeepDays, s.RecordMaxGb, DateTime.Now);
+        var ids = new HashSet<string>();
         foreach (var v in drop)
         {
-            try { if (File.Exists(v.Path)) File.Delete(v.Path); }
-            catch (Exception ex) { Log.Info("Aufnahme", $"{v.Path}: {ex.Message}"); continue; }
+            try { if (File.Exists(v.Path)) File.Delete(v.Path); ids.Add(v.Id); }
+            catch (Exception ex) { Log.Info("Aufnahme", $"{v.Path}: {ex.Message}"); }   // z. B. gerade im Player offen: nächstes Mal
         }
-        var ids = drop.Select(v => v.Id).ToHashSet();
-        // Auch Einträge, deren Datei der Nutzer selbst gelöscht hat
-        var missing = all.Where(v => !running.Contains(v.Id) && !File.Exists(v.Path)).Select(v => v.Id);
+        // Auch Einträge, deren Datei der Nutzer selbst gelöscht hat; nicht, wenn das ganze Laufwerk gerade fehlt
+        var missing = all.Where(v => !running.Contains(v.Id) && !File.Exists(v.Path) && Directory.Exists(Path.GetDirectoryName(v.Path))).Select(v => v.Id);
         ids.UnionWith(missing);
         if (ids.Count > 0)
         {
@@ -964,6 +1067,10 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         return drop.Count;
     }
+
+    /// <summary>Bei mehreren Druckern kommt der Druckername in Aufnahme- und Zeitraffer-Namen (gleiche Datei auf zwei Druckern).</summary>
+    private string PrinterSuffix(string printerId) =>
+        _printers.Count > 1 && _printers.TryGetValue(printerId, out var p) ? " (" + p.Config.Name + ")" : "";
 
     public void DeleteRecording(string videoId)
     {

@@ -247,7 +247,7 @@ public sealed class AppHost : IAsyncDisposable
     {
         var mode = Store.Read(d => d.Settings.KMode);
         if (mode == "off" && !force) return false;
-        var nozzle = PrinterManager.NozzleOf(st);
+        if (PrinterManager.NozzleOf(st) is not { } nozzle) return false;   // Düse unbekannt: nichts raten
         var e = spool.Pa.FirstOrDefault(x => x.PrinterId == printerId && x.Nozzle == nozzle);
         if (e == null) return false;
         var pr = Printers.Get(printerId);
@@ -686,7 +686,7 @@ public sealed class AppHost : IAsyncDisposable
             var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == S(p, "slot"));
             if (tray?.SpoolId == null) throw new InvalidOperationException("Dem Fach ist keine Spule zugeordnet.");
             if (tray.K is not > 0) throw new InvalidOperationException("Der Drucker meldet für dieses Fach keinen K-Wert.");
-            var nozzle = PrinterManager.NozzleOf(st);
+            var nozzle = PrinterManager.NozzleOf(st) ?? throw new InvalidOperationException("Der Drucker meldet keinen Düsendurchmesser.");
             Store.Write(d =>
             {
                 var sp = d.Spools.FirstOrDefault(x => x.Id == tray.SpoolId);

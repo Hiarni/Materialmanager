@@ -22,6 +22,8 @@ public sealed class CameraStream : IDisposable
     private Process? _proc;
     private Process? _encoder;
     private DateTime _lastFrame = DateTime.MinValue;
+    private volatile bool _stopping;
+    private bool _encodeFailed;
 
     /// <summary>Ziel der Videoaufnahme; null = nur Bild.</summary>
     public string? RecordPath { get; }
@@ -58,7 +60,16 @@ public sealed class CameraStream : IDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!_cts.IsCancellationRequested) Failed?.Invoke(ex.Message);
+            if (!_cts.IsCancellationRequested && !_stopping) Failed?.Invoke(ex.Message);
+        }
+        finally
+        {
+            // Dispose kam, bevor ffmpeg lief: der Prozess wurde danach gestartet und muss hier weg
+            if (_cts.IsCancellationRequested)
+            {
+                Finish(Interlocked.Exchange(ref _proc, null), false);
+                Finish(Interlocked.Exchange(ref _encoder, null), false);
+            }
         }
     });
 
@@ -95,7 +106,14 @@ public sealed class CameraStream : IDisposable
     private void Encode(byte[] jpeg)
     {
         try { _encoder!.StandardInput.BaseStream.Write(jpeg); }
-        catch (Exception ex) { Log.Info("Aufnahme", ex.Message); }
+        catch (Exception ex)
+        {
+            // Encoder beendet (z. B. Platte voll): einmal melden statt still weiter „aufzunehmen“
+            if (_encodeFailed || _stopping) return;
+            _encodeFailed = true;
+            Log.Info("Aufnahme", ex.Message);
+            Failed?.Invoke(ex.Message);
+        }
     }
 
     private async Task RunJpeg(CancellationToken ct)
@@ -223,29 +241,38 @@ public sealed class CameraStream : IDisposable
 
     public void Dispose()
     {
-        _cts.Cancel();
-        // Aufnahme sauber beenden („q“), damit ffmpeg das letzte Stück noch schreibt
-        Finish(_proc, RecordPath != null && _kind != "jpeg");
-        if (_encoder != null)
+        _stopping = true;
+        // Aufnahme sauber beenden: erst „q“, während die Bilder weiter gelesen werden (sonst hängt ffmpeg an der vollen Leitung),
+        // dann erst den Lesevorgang abbrechen
+        if (RecordPath != null && _kind != "jpeg" && _proc is { } rec)
         {
-            try { _encoder.StandardInput.Close(); } catch { }
-            Finish(_encoder, false);
+            try
+            {
+                if (!rec.HasExited)
+                {
+                    rec.StandardInput.Write('q');
+                    rec.StandardInput.Flush();
+                    rec.WaitForExit(5000);
+                }
+            }
+            catch { }
+        }
+        _cts.Cancel();
+        Finish(Interlocked.Exchange(ref _proc, null), false);
+        if (Interlocked.Exchange(ref _encoder, null) is { } enc)
+        {
+            try { enc.StandardInput.Close(); } catch { }
+            Finish(enc, true);
         }
     }
 
-    private static void Finish(Process? p, bool quit)
+    /// <summary>Prozess beenden; wait = auf das Schreiben des Endes warten (Encoder nach geschlossener Eingabe).</summary>
+    private static void Finish(Process? p, bool wait)
     {
         if (p == null) return;
         try
         {
-            if (!p.HasExited)
-            {
-                if (quit)
-                {
-                    try { p.StandardInput.Write('q'); p.StandardInput.Flush(); } catch { }
-                }
-                if (!p.WaitForExit(quit || p.StartInfo.RedirectStandardInput ? 5000 : 0)) p.Kill(true);
-            }
+            if (!p.HasExited && !p.WaitForExit(wait ? 5000 : 0)) p.Kill(true);
         }
         catch { }
         p.Dispose();

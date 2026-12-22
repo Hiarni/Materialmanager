@@ -144,6 +144,11 @@ public sealed class PrintJob
     /// <summary>Fehlercode und Klartext, wenn der Druck mit Fehler endete.</summary>
     public string? ErrorCode { get; set; }
     public string? ErrorText { get; set; }
+    /// <summary>Zuletzt gemeldeter Fortschritt in Prozent (für den gedruckten Anteil bei Abbruch, auch nach einem Neustart).</summary>
+    public int? Percent { get; set; }
+    /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
+    public bool AlmostSent { get; set; }
+    public bool FirstLayerSent { get; set; }
 }
 
 /// <summary>Druck aus der Warteschlange, der zu einer festen Zeit startet.</summary>
@@ -154,6 +159,8 @@ public sealed class ScheduledPrint
     public string PrinterId { get; set; } = "";
     public int Plate { get; set; } = 1;
     public List<string?> Slots { get; set; } = [];
+    /// <summary>Material je Fach beim Planen; passt es beim Start nicht mehr, startet der Druck nicht.</summary>
+    public List<string?> SlotTypes { get; set; } = [];
     public bool BedLeveling { get; set; } = true;
     public bool FlowCali { get; set; } = true;
     public bool VibrationCali { get; set; } = true;

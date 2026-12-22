@@ -571,7 +571,8 @@ public sealed class BambuPrinter : IAsyncDisposable
             },
         });
 
-    private static int TrayIndex(int amsId, int trayId) => amsId == 255 ? 254 : amsId >= 128 ? amsId : amsId * 4 + trayId;
+    // Externe Spulen: eine (254) oder zwei (254 und 255, H2D/H3C) mit eigener Kennung
+    private static int TrayIndex(int amsId, int trayId) => amsId == 255 ? (trayId is 254 or 255 ? trayId : 254) : amsId >= 128 ? amsId : amsId * 4 + trayId;
 
     /// <summary>Wählt ein im Drucker gespeichertes Kalibrierprofil (K-Wert) für ein Fach; -1 = Standard.</summary>
     public Task SelectCalibration(int amsId, int trayId, int caliIdx, string filamentId, string nozzle) =>
