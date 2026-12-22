@@ -8,6 +8,23 @@
 
 </div>
 
+## 0.4.1
+
+- Drei Fehlerbehebungen: Marken umbenennen und Downloads aus Firefox
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-3.svg" alt="3 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Eine Marke lässt sich auch umbenennen, wenn sie bisher nur an Spulen stand (nach dem Einspielen einer Sicherung oder einer Spule aus dem AMS) |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Downloads aus Firefox werden erst gemeldet, wenn sie fertig sind, und nur einmal; leere Platzhalter stehen nicht mehr in der Liste |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Ist „Bei neuen Druckdateien melden“ aus, erscheint auch in der App keine Meldung mehr |
+
+</details>
+
 ## 0.4.0
 
 - Spulen nach Marke und Sorte: erst die Marken, dann Sorten wie PLA Basic oder PETG HF, dann die Spulen

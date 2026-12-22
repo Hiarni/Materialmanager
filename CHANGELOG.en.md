@@ -8,6 +8,23 @@
 
 </div>
 
+## 0.4.1
+
+- Three bug fixes: renaming brands and downloads from Firefox
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-3.svg" alt="3 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | A brand can now be renamed even if it only appeared on spools so far (after restoring a backup or taking over a spool from the AMS) |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Firefox downloads are reported only once they are finished, and only once; empty placeholders no longer show up in the list |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | With “Report new print files” turned off, the app no longer shows a message either |
+
+</details>
+
 ## 0.4.0
 
 - Spools by brand and type: first the brands, then types such as PLA Basic or PETG HF, then the spools
