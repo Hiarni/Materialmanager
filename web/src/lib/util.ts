@@ -79,6 +79,17 @@ export function date(iso: string | null | undefined, withTime = false): string {
     (withTime ? ', ' + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '')
 }
 
+/** Datum aus einer Tabelle als JJJJ-MM-TT: Excel macht daraus beim Speichern „05.01.2026“ oder „1/5/2026“. Unlesbares ist null. */
+export function isoDate(v: string): string | null {
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(v)
+  const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/.exec(v)
+  const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(v)
+  let [y, m, d] = iso ? [+iso[1], +iso[2], +iso[3]] : dmy ? [+dmy[3], +dmy[2], +dmy[1]] : mdy ? [+mdy[3], +mdy[1], +mdy[2]] : [0, 0, 0]
+  if (mdy && m > 12) [m, d] = [d, m]   // 15/01/2026: Tag zuerst
+  const x = new Date(Date.UTC(y, m - 1, d))
+  return y >= 1900 && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null
+}
+
 export function relative(iso: string | null | undefined): string {
   if (!iso) return '–'
   const d = new Date(iso).getTime()

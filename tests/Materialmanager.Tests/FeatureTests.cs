@@ -846,6 +846,11 @@ public class ShoppingTests
         // Als Refill ist es ein anderer Eintrag
         Shopping.SaveIn(d, Item("refill"));
         Assert.Equal(2, d.Shopping.Count);
+        // Zweifarbig mit gleicher erster Farbe auch
+        var duo = Item();
+        duo.Colors = ["#2B2B2D", "#FF0000"];
+        Shopping.SaveIn(d, duo);
+        Assert.Equal(3, d.Shopping.Count);
     }
 
     [Fact]
@@ -1613,6 +1618,34 @@ public sealed class FollowUpRound18Tests
             Assert.Throws<IOException>(() => Materialmanager.Files.Library.StillThere(Path.Combine(dir, "nas", "teil.3mf")));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AFolderWithAReadOnlyFileIsDeletedCompletely()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-weg-").FullName;
+        var sub = Directory.CreateDirectory(Path.Combine(dir, "unter"));
+        File.WriteAllText(Path.Combine(dir, "a.stl"), "x");
+        File.WriteAllText(Path.Combine(sub.FullName, "b.stl"), "x");
+        File.SetAttributes(Path.Combine(sub.FullName, "b.stl"), FileAttributes.ReadOnly);
+        sub.Attributes |= FileAttributes.ReadOnly;
+        Materialmanager.Files.Library.DeleteTree(dir);
+        Assert.False(Directory.Exists(dir));
+    }
+
+    [Fact]
+    public void TablesSavedByExcelKeepTheirUmlauts()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            string Read(byte[] bytes) { File.WriteAllBytes(file, bytes); return Materialmanager.Bridge.AppHost.ReadText(file); }
+            Assert.Equal("Weiß;Düse", Read([0x57, 0x65, 0x69, 0xDF, 0x3B, 0x44, 0xFC, 0x73, 0x65]));   // Windows-1252
+            Assert.Equal("Weiß;Düse", Read(System.Text.Encoding.UTF8.GetBytes("Weiß;Düse")));
+            Assert.Equal("Weiß;Düse", Read([.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes("Weiß;Düse")]));
+            Assert.Equal("", Read([]));
+        }
+        finally { File.Delete(file); }
     }
 
     [Fact]

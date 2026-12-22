@@ -3,7 +3,7 @@
   import { call } from '../lib/api'
   import Icon from '../lib/components/Icon.svelte'
   import type { ChangelogEntry, FfmpegStatus, Settings, Spool } from '../lib/types'
-  import { parseCsv, uid } from '../lib/util'
+  import { isoDate, parseCsv, uid } from '../lib/util'
   import { BRAND_NAMES } from '../lib/filaments'
   import { t, tn, locale, numLocale } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
@@ -261,7 +261,7 @@
         variant: col(r, 'Variante', 'variant'), colorName: col(r, 'Farbname', 'color name', 'farbe'), colors: colors.length ? colors : ['#FFFFFF'],
         diameter: nr(col(r, 'Durchmesser', 'diameter')) ?? 1.75, netWeight: net, spoolWeight: nr(col(r, 'Leerspule (g)', 'spool weight')) ?? s.defaultSpoolWeight,
         mount: /refill/i.test(col(r, 'Art', 'mount')) ? 'refill' : 'spool',
-        remaining: nr(col(r, 'Rest (g)', 'rest', 'remaining')) ?? net, price: nr(col(r, 'Preis', 'price')), purchaseDate: col(r, 'Kaufdatum', 'purchase date') || null,
+        remaining: nr(col(r, 'Rest (g)', 'rest', 'remaining')) ?? net, price: nr(col(r, 'Preis', 'price')), purchaseDate: isoDate(col(r, 'Kaufdatum', 'purchase date')),
         shop: col(r, 'Shop'), shopUrl: col(r, 'Shop-Link', 'link', 'url', 'shop url'), location: col(r, 'Ort', 'location', 'lagerort'), lot: col(r, 'Charge', 'lot'), nozzleMin: nr(col(r, 'Düse min')), nozzleMax: nr(col(r, 'Düse max')),
         bedTemp: nr(col(r, 'Bett', 'bed')), density: null, notes: col(r, 'Notizen', 'notes'), status: status === 'empty' || status === 'archived' ? status : 'active',
         favorite: false, rfidUuid: null, trayInfoIdx: null, openedAt: null, driedAt: null, tags: [], createdAt: '', updatedAt: '', lastUsedAt: null,

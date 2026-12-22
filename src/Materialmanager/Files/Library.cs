@@ -669,7 +669,7 @@ public sealed class Library : IDisposable
                         CopyWhole(p, target);
                         // Die Kopie ist vollständig: Notizen gehören ab jetzt zu ihr, auch wenn das Original nicht ganz weggeht
                         MoveNotes(p, target);
-                        try { Directory.Delete(p, true); }
+                        try { DeleteTree(p); }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
                             throw new IOException("Kopiert, aber das Original ließ sich nicht ganz löschen (Datei noch geöffnet?).");
@@ -779,15 +779,20 @@ public sealed class Library : IDisposable
         try { CopyDir(src, dst); }
         catch
         {
-            try
-            {
-                // Schreibschutz kommt mit der Kopie mit und verhinderte das Aufräumen
-                foreach (var f in Directory.EnumerateFiles(dst, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-                Directory.Delete(dst, true);
-            }
+            try { DeleteTree(dst); }
             catch (Exception ex) { Log.Info("Kopieren", $"{dst}: {ex.Message}"); }
             throw;
         }
+    }
+
+    /// <summary>Ordner endgültig löschen, auch mit schreibgeschützten Dateien darin (Directory.Delete bräche mittendrin ab).
+    /// Verknüpfte Ordner bleiben außen vor: ihr Inhalt gehört nicht dazu.</summary>
+    public static void DeleteTree(string dir)
+    {
+        var inside = new DirectoryInfo(dir).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint });
+        foreach (var e in inside.Prepend(new DirectoryInfo(dir)))
+            if (e.Attributes.HasFlag(FileAttributes.ReadOnly)) e.Attributes &= ~FileAttributes.ReadOnly;
+        Directory.Delete(dir, true);
     }
 
     private static void CopyDir(string src, string dst)

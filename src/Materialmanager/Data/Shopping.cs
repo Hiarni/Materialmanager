@@ -48,11 +48,11 @@ public sealed class Shopping
         return input;
     }
 
-    /// <summary>Gleiches Filament: Marke, Sorte, Variante, Farbe, Art (Spule/Refill), Gewicht und Durchmesser.</summary>
+    /// <summary>Gleiches Filament: Marke, Sorte, Variante, alle Farben, Art (Spule/Refill), Gewicht und Durchmesser.</summary>
     public static bool Same(ShoppingItem a, ShoppingItem b) =>
         Eq(a.Brand, b.Brand) && Eq(a.Material, b.Material) && Eq(a.Variant, b.Variant) && Eq(a.ColorName, b.ColorName)
         && a.Mount == b.Mount && Math.Abs(a.NetWeight - b.NetWeight) < 0.5 && Math.Abs(a.Diameter - b.Diameter) < 0.01
-        && string.Equals(a.Colors.FirstOrDefault(), b.Colors.FirstOrDefault(), StringComparison.OrdinalIgnoreCase);
+        && a.Colors.SequenceEqual(b.Colors, StringComparer.OrdinalIgnoreCase);
 
     private static bool Eq(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 

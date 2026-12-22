@@ -81,7 +81,7 @@
 
   // Vorschläge: Spulen, die knapp werden oder bald leer sind und noch nicht offen auf der Liste stehen
   const onList = (sp: Spool) =>
-    openItems.some((x) => x.fromSpoolId === sp.id || (x.brand === sp.brand && x.material === sp.material && x.variant === sp.variant && x.colorName === sp.colorName && x.mount === (sp.mount ?? 'spool')))
+    openItems.some((x) => x.fromSpoolId === sp.id || (x.brand === sp.brand && x.material === sp.material && x.variant === sp.variant && x.colorName === sp.colorName && x.colors.join().toUpperCase() === sp.colors.join().toUpperCase() && x.mount === (sp.mount ?? 'spool')))
   const suggestions = $derived.by(() => {
     if (s.shoppingSuggest === false) return []
     return app.data.spools

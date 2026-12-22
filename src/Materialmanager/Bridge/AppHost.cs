@@ -226,6 +226,21 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>„Bereit“ schließt „da“ mit ein: wird ein geladenes Update wieder verworfen, ist die Version nicht noch einmal neu.</summary>
     public static List<string> UpdateKeys(string ver, string state) => state == "ready" ? [ver + "available", ver + "ready"] : [ver + "available"];
 
+    /// <summary>Textdatei lesen: UTF-8 (oder was die Datei am Anfang angibt), sonst Windows-1252. So speichert Excel „CSV (Trennzeichen-getrennt)“.</summary>
+    public static string ReadText(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        try
+        {
+            using var r = new StreamReader(new MemoryStream(bytes), new System.Text.UTF8Encoding(false, true), true);
+            return r.ReadToEnd();
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            return System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes);
+        }
+    }
+
     private void OnDownloadAdded(string path)
     {
         var name = Path.GetFileName(path);
@@ -1216,7 +1231,7 @@ public sealed class AppHost : IAsyncDisposable
             });
             if (file == null) return null;
             _picked[Path.GetFullPath(file)] = DateTime.UtcNow;
-            return (object?)new { path = file, content = File.ReadAllText(file) };
+            return (object?)new { path = file, content = ReadText(file) };
         });
         On("data.importJson", p =>
         {
