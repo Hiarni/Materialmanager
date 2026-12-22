@@ -113,8 +113,9 @@
       s.tags = tags.split(',').map((t) => t.trim()).filter(Boolean)
       const kProblem = cleanK()
       if (kProblem) { app.toast(kProblem, 'bad'); return }
-      // baseRemaining: Restmenge beim Öffnen. Unverändert = zwischenzeitlich gebuchten Verbrauch behalten.
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining })
+      // baseRemaining und opened: Stand beim Öffnen. Unverändert = was das Programm inzwischen geändert hat behalten
+      // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool) })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null

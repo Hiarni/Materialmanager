@@ -256,3 +256,46 @@ public sealed class FileSafetyTests
     [InlineData("""{"Spools":[]}""", true)]
     public void OnlyRealBackupsCanBeImported(string json, bool ok) => Assert.Equal(ok, Store.LooksLikeBackup(json));
 }
+
+public sealed class SpoolEditorTests
+{
+    private static Spool Spool(string location, string status = "active") => new() { Id = "s1", Location = location, Status = status };
+
+    [Fact]
+    public void ChangesByTheAppWhileTheEditorIsOpenAreKept()
+    {
+        var opened = Spool("Regal");
+        var existing = Spool("AMS", "empty");
+        existing.OpenedAt = "2026-12-22";
+        existing.Pa.Add(new PaEntry { PrinterId = "p1", Nozzle = "0.4", K = 0.021 });
+        var input = Spool("Regal");
+        input.Notes = "neue Notiz";
+
+        Inventory.KeepAppChanges(input, opened, existing);
+
+        Assert.Equal("AMS", input.Location);
+        Assert.Equal("empty", input.Status);
+        Assert.Equal("2026-12-22", input.OpenedAt);
+        Assert.Equal(0.021, Assert.Single(input.Pa).K);
+        Assert.Equal("neue Notiz", input.Notes);
+    }
+
+    [Fact]
+    public void OwnChangesInTheEditorWin()
+    {
+        var opened = Spool("Regal");
+        opened.Pa.Add(new PaEntry { PrinterId = "p1", Nozzle = "0.4", K = 0.02 });
+        var existing = Spool("AMS");
+        existing.Pa.Add(new PaEntry { PrinterId = "p1", Nozzle = "0.4", K = 0.02 });
+        existing.Pa.Add(new PaEntry { PrinterId = "p2", Nozzle = "0.6", K = 0.03 });
+        var input = Spool("Keller");
+        input.Pa.Add(new PaEntry { PrinterId = "p1", Nozzle = "0.4", K = 0.025 });
+
+        Inventory.KeepAppChanges(input, opened, existing);
+
+        Assert.Equal("Keller", input.Location);
+        Assert.Equal(2, input.Pa.Count);
+        Assert.Equal(0.025, input.Pa.First(x => x.PrinterId == "p1").K);
+        Assert.Contains(input.Pa, x => x.PrinterId == "p2");
+    }
+}

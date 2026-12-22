@@ -502,7 +502,9 @@ public sealed class AppHost : IAsyncDisposable
         On("autostart.state", _ => new { on = Util.Autostart.IsOn() });
 
         // ---- Spulen
-        On("spools.save", p => Inventory.Save(p.Deserialize<Spool>(Store.Json)!, p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null));
+        On("spools.save", p => Inventory.Save(p.Deserialize<Spool>(Store.Json)!,
+            p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null,
+            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? op.Deserialize<Spool>(Store.Json) : null));
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
         On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!));

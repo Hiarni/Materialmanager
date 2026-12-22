@@ -9,7 +9,7 @@ public sealed class Inventory
 
     /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
     /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
-    public Spool Save(Spool input, double? baseRemaining = null)
+    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null)
     {
         return _store.Write(d =>
         {
@@ -19,6 +19,7 @@ public sealed class Inventory
                 input.Remaining = existing.Remaining;
                 input.LastUsedAt = existing.LastUsedAt;
             }
+            if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
             Normalize(input);
             input.UpdatedAt = Now.Iso();
             if (existing == null)
@@ -51,6 +52,22 @@ public sealed class Inventory
             SyncBrands(d);
             return input;
         });
+    }
+
+    /// <summary>Was das Programm geändert hat, während der Editor offen war (ins AMS gesteckt, leer gebucht, K-Wert gelernt),
+    /// bleibt stehen, solange man das Feld im Editor nicht selbst geändert hat.</summary>
+    public static void KeepAppChanges(Spool input, Spool opened, Spool existing)
+    {
+        if (input.Location == opened.Location) input.Location = existing.Location;
+        if (input.OpenedAt == opened.OpenedAt) input.OpenedAt = existing.OpenedAt;
+        if (input.DriedAt == opened.DriedAt) input.DriedAt = existing.DriedAt;
+        if (input.Status == opened.Status) input.Status = existing.Status;
+        static string Key(PaEntry e) => e.PrinterId + "|" + e.Nozzle;
+        var touched = opened.Pa.Select(Key).Concat(input.Pa.Select(Key)).ToHashSet();
+        var same = opened.Pa.Count == input.Pa.Count && opened.Pa.Zip(input.Pa).All(x => Key(x.First) == Key(x.Second) && x.First.K == x.Second.K);
+        if (same) input.Pa = existing.Pa;
+        // Im Editor geändert: die eigene Liste, dazu neu gelernte Werte für andere Drucker oder Düsen
+        else input.Pa.AddRange(existing.Pa.Where(e => !touched.Contains(Key(e))));
     }
 
     private static void LearnBrandWeight(AppData d, Spool s)
