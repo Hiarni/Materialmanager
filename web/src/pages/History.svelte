@@ -162,7 +162,9 @@
     await app.run('data.saveText', { title: t('Druckverlauf speichern'), filter: 'CSV|*.csv', name: t('Druckverlauf-{d}.csv', { d: today() }), content: toCsv(rows) })
   }
 
-  const monthName = (k: string) => new Date(k + '-01').toLocaleDateString(locale(), { month: 'short' })
+  // „2026-03“ als lokale Zeit; new Date('2026-03-01') wäre UTC und westlich davon schon Februar
+  const monthDate = (k: string) => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1)
+  const monthName = (k: string) => monthDate(k).toLocaleDateString(locale(), { month: 'short' })
 </script>
 
 <section class="page">
@@ -346,7 +348,7 @@
             </div>
             <ul class="facts">
               {#if review.longest}<li><span class="muted">{t('Längster Druck')}</span><strong>{review.longest.name}</strong><span class="num">{duration(review.longest.durationSec)}</span></li>{/if}
-              {#if review.busiestMonth}<li><span class="muted">{t('Fleißigster Monat')}</span><strong>{new Date(review.busiestMonth[0] + '-01').toLocaleDateString(locale(), { month: 'long' })}</strong><span class="num">{tn(review.busiestMonth[1], '{n} Druck', '{n} Drucke')}</span></li>{/if}
+              {#if review.busiestMonth}<li><span class="muted">{t('Fleißigster Monat')}</span><strong>{monthDate(review.busiestMonth[0]).toLocaleDateString(locale(), { month: 'long' })}</strong><span class="num">{tn(review.busiestMonth[1], '{n} Druck', '{n} Drucke')}</span></li>{/if}
               {#if review.topMaterial}<li><span class="muted">{t('Liebstes Material')}</span><strong>{review.topMaterial}</strong><span></span></li>{/if}
               {#if review.topColor}<li><span class="muted">{t('Liebste Farbe')}</span><strong>{t(review.topColor)}</strong><span></span></li>{/if}
               {#if review.spoolsEmptied}<li><span class="muted">{t('Spulen leer gedruckt')}</span><strong>{review.spoolsEmptied}</strong><span></span></li>{/if}

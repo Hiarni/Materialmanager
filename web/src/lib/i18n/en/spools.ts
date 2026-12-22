@@ -328,4 +328,6 @@ export default {
   'Indigo': 'Indigo Purple', 'Hot Pink': 'Hot Pink', 'Kakao': 'Cocoa Brown', 'Arktis': 'Arctic', 'Sonnenuntergang': 'Sunset', 'Ozean': 'Ocean',
   'Bonbon': 'Candy', 'Dunkelblau': 'Dark Blue', 'Creme': 'Cream', 'Klar': 'Clear', 'Natur': 'Natural', 'Himmelblau': 'Sky Blue',
   'Feuerrot': 'Fire Red', 'Kohle': 'Charcoal', 'Waldgrün': 'Forest Green', 'Saphir': 'Sapphire', 'Lava': 'Lava', 'Fossilgrau': 'Fossil Gray', 'Rosé': 'Rosé',
+  'Bitte bei jedem K-Wert die Düse angeben, z. B. 0.4.': 'Please enter the nozzle for each K value, e.g. 0.4.',
+  'Für {printer} mit {nozzle} mm steht der K-Wert doppelt da.': 'The K value for {printer} with {nozzle} mm is listed twice.',
 } satisfies Record<string, string>

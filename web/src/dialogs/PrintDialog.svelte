@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { app, slotName } from '../lib/state.svelte'
   import { call, on } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
@@ -60,8 +60,16 @@
   // Filament-Index im Projekt (1-basiert) -> Zeile; Lücken für unbenutzte Filamente
   const maxIndex = $derived(Math.max(0, ...needs.map((f) => f.id), info?.filaments.length ?? 0))
 
-  // Automatische Zuordnung: gleicher Typ, ähnlichste Farbe
+  // Automatische Zuordnung: gleicher Typ, ähnlichste Farbe. Nur neu, wenn sich Platte oder Fächer wirklich ändern,
+  // nicht bei jeder Statusmeldung des Druckers (sonst springt eine eigene Wahl jede Sekunde zurück)
+  const traySig = $derived(trays.map((x) => `${x.slot}:${x.type}:${x.color}`).join('|'))
   $effect(() => {
+    void traySig
+    void needs
+    void maxIndex
+    untrack(autoMap)
+  })
+  function autoMap() {
     const used = new Set<string>()
     const next: (string | null)[] = Array(maxIndex).fill(null)
     for (const f of [...needs].sort((a, b) => b.grams - a.grams)) {
@@ -76,7 +84,7 @@
       }
     }
     slots = next
-  })
+  }
 
   function trayLabel(tray: TrayState) {
     const sp = tray.spoolId ? app.spoolsById.get(tray.spoolId) : null
@@ -98,6 +106,7 @@
     else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: printer.stage }))
     p.push(...nozzleIssues)
     if (info && !current?.sliced) p.push(t('Diese Platte ist nicht geslict.'))
+    const checkedSlots = new Set<string>()
     for (const f of needs.filter((x) => x.grams > 0)) {
       const slot = slots[f.id - 1]
       if (!slot) p.push(t('Filament {n} ({type}) hat kein Fach.', { n: f.id, type: f.type }))
@@ -107,10 +116,13 @@
         // Reicht die Spule? Sonst ein Fach mit gleichem Material und ähnlicher Farbe als Ersatz nennen
         const sp = tray?.spoolId ? app.spoolsById.get(tray.spoolId) : null
         const left = sp ? sp.remaining : tray && tray.remain >= 0 && tray.weight ? (tray.weight * tray.remain) / 100 : null
-        if (tray && left != null && left < f.grams) {
+        // Mehrere Filamente aus demselben Fach: zusammenzählen, einmal melden
+        const need = needs.filter((x) => x.grams > 0 && slots[x.id - 1] === slot).reduce((a, x) => a + x.grams, 0)
+        if (tray && left != null && left < need && !checkedSlots.has(slot)) {
+          checkedSlots.add(slot)
           const backup = trays.find((x) => x.slot !== slot && !x.empty && x.amsId < 128 && tray.amsId < 128 && sameType(x.type, tray.type)
             && Math.min(...(x.colors.length ? x.colors : [x.color]).map((c) => colorDistance(c, tray.color))) < 40 && !slots.includes(x.slot))
-          p.push(t('{slot}: noch {left}, gebraucht {need}.', { slot: slotName(slot), left: grams(left), need: grams(f.grams) }) + ' ' + (backup ? t('Ersatz liegt in {slot}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.', { slot: slotName(backup.slot) }) : t('Kein Ersatz mit gleicher Farbe im AMS.')))
+          p.push(t('{slot}: noch {left}, gebraucht {need}.', { slot: slotName(slot), left: grams(left), need: grams(need) }) + ' ' + (backup ? t('Ersatz liegt in {slot}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.', { slot: slotName(backup.slot) }) : t('Kein Ersatz mit gleicher Farbe im AMS.')))
         }
       }
     }

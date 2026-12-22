@@ -8,7 +8,7 @@
   import { shopUrlFor, BRAND_NAMES, VARIANTS, type CatalogEntry } from '../lib/filaments'
   import type { Spool } from '../lib/types'
   import { NAMED_COLORS, colorName, grams, meters, date } from '../lib/util'
-  import { nozzleOf } from '../lib/insights'
+  import { nozzleOf, normNozzle } from '../lib/insights'
   import { exportStudioProfile } from '../lib/fileActions.svelte'
   import { t } from '../lib/i18n.svelte'
 
@@ -80,11 +80,26 @@
   if (!s.pa) s.pa = []
   const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Gelöschter Drucker')
   function addK() {
-    const p = app.data.printers[0]
-    if (!p) return app.toast(t('Erst einen Drucker einrichten'), 'info')
-    const nozzle = nozzleOf(app.printers[p.id])
-    if (s.pa!.some((e) => e.printerId === p.id && e.nozzle === nozzle)) return app.toast(t('Für {printer} mit {nozzle} mm gibt es schon einen Wert', { printer: p.name, nozzle }), 'info')
-    s.pa!.push({ printerId: p.id, nozzle, k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
+    if (!app.data.printers.length) return app.toast(t('Erst einen Drucker einrichten'), 'info')
+    // Erster Drucker, der für seine eingesetzte Düse noch keinen Wert hat; sonst eine leere Zeile zum Ausfüllen
+    const free = app.data.printers.find((p) => !s.pa!.some((e) => e.printerId === p.id && normNozzle(e.nozzle) === normNozzle(nozzleOf(app.printers[p.id]))))
+    const p = free ?? app.data.printers[0]
+    s.pa!.push({ printerId: p.id, nozzle: free ? nozzleOf(app.printers[p.id]) : '', k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
+  }
+
+  /** K-Liste aufräumen: Düse vereinheitlichen, leere Werte weg; doppelte Drucker/Düse ergeben einen Fehler. */
+  function cleanK(): string | null {
+    const out: NonNullable<typeof s.pa> = []
+    for (const e of s.pa ?? []) {
+      const nozzle = normNozzle(e.nozzle)
+      if (e.k == null || !Number.isFinite(+e.k)) continue
+      if (!nozzle) return t('Bitte bei jedem K-Wert die Düse angeben, z. B. 0.4.')
+      if (out.some((x) => x.printerId === e.printerId && x.nozzle === nozzle))
+        return t('Für {printer} mit {nozzle} mm steht der K-Wert doppelt da.', { printer: printerName(e.printerId), nozzle })
+      out.push({ ...e, nozzle, k: +e.k })
+    }
+    s.pa = out
+    return null
   }
 
   async function save() {
@@ -92,6 +107,8 @@
     saving = true
     try {
       s.tags = tags.split(',').map((t) => t.trim()).filter(Boolean)
+      const kProblem = cleanK()
+      if (kProblem) { app.toast(kProblem, 'bad'); return }
       // baseRemaining: Restmenge beim Öffnen. Unverändert = zwischenzeitlich gebuchten Verbrauch behalten.
       const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), baseRemaining: ed.isNew ? null : ed.spool.remaining })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
@@ -266,7 +283,7 @@
             <span>{t('K-Wert (Druckausgleich)')} <small class="faint">{t('je Drucker und Düse')}</small></span>
             {#if s.pa?.length}
               <ul class="klist">
-                {#each s.pa as e, i (e.printerId + e.nozzle)}
+                {#each s.pa as e, i (i)}
                   <li>
                     {#if app.data.printers.length > 1}
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>

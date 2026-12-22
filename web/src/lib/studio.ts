@@ -32,7 +32,9 @@ export function studioProfile(s: Spool, mat: MaterialInfo | undefined, opt: Stud
   const one = (v: number | string | null | undefined) => (v == null || v === '' ? undefined : [String(v)])
   const nMin = s.nozzleMin ?? mat?.nozzleMin
   const nMax = s.nozzleMax ?? mat?.nozzleMax
-  const nozzle = nMin != null && nMax != null ? Math.round((nMin + nMax) / 2 / 5) * 5 : null
+  // Mitte des Bereichs auf 5 °C gerundet, aber nie außerhalb des Bereichs (Bambu Studio warnt sonst)
+  const clamp = (v: number) => Math.min(nMax ?? v, Math.max(nMin ?? v, v))
+  const nozzle = nMin != null && nMax != null ? clamp(Math.round((nMin + nMax) / 2 / 5) * 5) : null
   const bed = s.bedTemp ?? (mat ? Math.round((mat.bedMin + mat.bedMax) / 2) : null)
   const pricePerKg = s.price != null && s.netWeight > 0 ? +(s.price / s.netWeight * 1000).toFixed(2) : null
   const p: Record<string, unknown> = {
@@ -50,7 +52,7 @@ export function studioProfile(s: Spool, mat: MaterialInfo | undefined, opt: Stud
     filament_cost: one(pricePerKg),
     filament_flow_ratio: one(s.flowRatio),
     nozzle_temperature: one(nozzle),
-    nozzle_temperature_initial_layer: one(nozzle != null ? nozzle + 5 : null),
+    nozzle_temperature_initial_layer: one(nozzle != null ? clamp(nozzle + 5) : null),
     nozzle_temperature_range_low: one(nMin),
     nozzle_temperature_range_high: one(nMax),
     hot_plate_temp: one(bed),
@@ -59,7 +61,8 @@ export function studioProfile(s: Spool, mat: MaterialInfo | undefined, opt: Stud
     textured_plate_temp_initial_layer: one(bed),
     enable_pressure_advance: opt.k ? ['1'] : undefined,
     pressure_advance: one(opt.k ?? null),
-    compatible_printers: opt.printers?.length ? opt.printers : undefined,
+    // Leer heißt „alle Drucker“; ohne diese Angabe erbt das Profil die Liste von „Generic …“ (nur X1/P1S) und fehlt bei A1, H2D …
+    compatible_printers: opt.printers?.length ? opt.printers : [],
     filament_notes: one([t('Aus dem Materialmanager, Spule #{n}', { n: s.number }), s.notes].filter(Boolean).join('\n')),
     version: '2.0.0.0',
   }

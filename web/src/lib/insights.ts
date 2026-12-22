@@ -87,7 +87,8 @@ function trayGrams(t: TrayState, s: Spool | null): number | null {
 }
 
 /** Prüft, ob die geladenen Fächer eines Druckers für die Filamente einer Datei reichen. */
-export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null | undefined, spoolsById: Map<string, Spool>): SlotCheck[] {
+/** used: was frühere Dateien der Warteschlange aus einem Fach schon brauchen (Gramm je Fach). */
+export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null | undefined, spoolsById: Map<string, Spool>, used?: Map<string, number>): SlotCheck[] {
   if (!printer) return []
   const trays = [...printer.ams.flatMap((a) => a.trays), ...printer.external].filter((t) => !t.empty)
   const taken = new Set<string>()
@@ -101,7 +102,8 @@ export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null |
     if (!main) return { need, tray: null, spool: null, remaining: null, enough: null, backup: null, backupSpool: null }
     taken.add(main.t.slot)
     const spool = main.t.spoolId ? spoolsById.get(main.t.spoolId) ?? null : null
-    const remaining = trayGrams(main.t, spool)
+    const raw = trayGrams(main.t, spool)
+    const remaining = raw == null ? null : Math.max(0, raw - (used?.get(main.t.slot) ?? 0))
     const enough = remaining == null ? null : remaining >= need.grams
     const other = cands.find((c) => c.t.slot !== main.t.slot && c.t.amsId < 128 && main.t.amsId < 128)
     const backupSpool = other?.t.spoolId ? spoolsById.get(other.t.spoolId) ?? null : null
@@ -199,7 +201,8 @@ export function planQueue(
 ): PlanItem[] {
   const gap = Math.max(0, st.planGapMin) * 60000
   let t = now.getTime()
-  if (printer && ['RUNNING', 'PAUSE', 'PREPARE'].includes(printer.stage)) t += printer.remainingMin * 60000 + gap
+  // Nur ein verbundener Drucker: ein getrennter meldet sonst seinen eingefrorenen letzten Stand
+  if (printer?.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(printer.stage)) t += printer.remainingMin * 60000 + gap
   const out: PlanItem[] = []
   for (const it of items) {
     const sec = it.sec ?? 0
@@ -255,7 +258,8 @@ export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 
 export function groupProjects(jobs: PrintJob[], projects: Map<string, string>, spoolsById: Map<string, Spool>, st: Settings): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
-    if (j.result === 'running' || !j.filePath) continue
+    // Wie bei Marke und Material: abgebrochene Drucke zählen nicht, sonst bedeuten die Prozente zweierlei
+    if (j.result === 'running' || j.result === 'cancelled' || !j.filePath) continue
     const p = projects.get(j.filePath.toLowerCase())
     if (!p) continue
     const g = m.get(p) ?? { name: p, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
@@ -307,6 +311,9 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
   const hours = js.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
   cost += energyCost(hours * 3600, st)
   const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  // Wann eine Spule leer wurde: letzte Buchung, nicht die letzte Änderung (Archivieren im Januar zählt nicht)
+  const lastUse = new Map<string, string>()
+  for (const u of usage) if (u.grams > 0 && (lastUse.get(u.spoolId) ?? '') < u.at) lastUse.set(u.spoolId, u.at)
   return {
     year,
     jobs: js.length,
@@ -318,7 +325,7 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
     busiestMonth: [...months].sort((a, b) => b[1] - a[1])[0] ?? null,
     topMaterial: top(mat),
     topColor: top(col),
-    spoolsEmptied: spools.filter((s) => s.status !== 'active' && s.updatedAt.startsWith(y) && s.remaining <= 1).length,
+    spoolsEmptied: spools.filter((s) => s.status !== 'active' && (lastUse.get(s.id) ?? s.updatedAt).startsWith(y) && s.remaining <= 1).length,
     firstPrint: js.map((j) => j.startedAt).sort()[0] ?? null,
   }
 }
@@ -332,7 +339,14 @@ export function nozzleOf(p: PrinterStatus | null | undefined): string {
   return d > 0 ? String(+d.toFixed(2)) : '0.4'
 }
 
+/** Düse als Schlüssel wie im Programm („0.4“, „0.25“); Komma und Nullen am Ende erlaubt. '' = ungültig. */
+export function normNozzle(raw: string | number | null | undefined): string {
+  const d = parseFloat(String(raw ?? '').trim().replace(',', '.'))
+  return Number.isFinite(d) && d > 0 && d < 5 ? String(+d.toFixed(2)) : ''
+}
+
 /** Gespeicherter K-Wert einer Spule für Drucker und Düse. */
 export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string) {
-  return s?.pa?.find((e) => e.printerId === printerId && parseFloat(e.nozzle) === parseFloat(nozzle)) ?? null
+  const n = normNozzle(nozzle)
+  return s?.pa?.find((e) => e.printerId === printerId && normNozzle(e.nozzle) === n) ?? null
 }

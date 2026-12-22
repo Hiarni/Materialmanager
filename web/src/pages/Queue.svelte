@@ -40,6 +40,7 @@
     untrack(load)
   })
 
+  const plateOf = (e: FileEntry) => e.info?.plates.find((x) => x.sliced)
   function needsOf(e: FileEntry): FilamentUse[] {
     const p = e.info?.plates.find((x) => x.sliced)
     return (p?.filaments ?? []).filter((f) => f.grams > 0)
@@ -48,9 +49,10 @@
   const totals = $derived.by(() => {
     let sec = 0, g = 0
     const agg: FilamentUse[] = []
+    // Gedruckt wird die erste geslicte Platte: Zeit und Gewicht überall von ihr, nicht die Summe aller Platten
     for (const e of items) {
-      sec += e.info?.printSec ?? 0
-      g += e.info?.grams ?? 0
+      sec += plateOf(e)?.printSec ?? e.info?.printSec ?? 0
+      g += plateOf(e)?.grams ?? e.info?.grams ?? 0
       for (const f of needsOf(e)) {
         const same = agg.find((a) => a.type === f.type && colorDistance(a.color, f.color) < 12)
         if (same) same.grams += f.grams
@@ -108,7 +110,6 @@
   })
   const cfg = $derived(app.data.settings)
   const avg = $derived(averagePrices(app.data.spools))
-  const plateOf = (e: FileEntry) => e.info?.plates.find((x) => x.sliced)
   const costOf = (e: FileEntry) => (cfg.showFileCost && e.info ? fileCost(needsOf(e), plateOf(e)?.printSec ?? e.info.printSec, app.data.spools, cfg, avg) : null)
   const costs = $derived(new Map(items.map((e) => [e.path, costOf(e)])))
   const totalCost = $derived([...costs.values()].reduce((a, c) => a + (c?.total ?? 0), 0))
@@ -121,13 +122,24 @@
     const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(clock).setHours(0, 0, 0, 0)) / 86400000)
     return days === 0 ? hm(d) : days === 1 ? t('morgen {t}', { t: hm(d) }) : `${d.toLocaleDateString(locale(), { weekday: 'short' })} ${hm(d)}`
   }
-  const slotChecks = (e: FileEntry) => checkSlots(needsOf(e), mainPrinter, app.spoolsById)
+  // In Reihenfolge der Warteschlange: was frühere Dateien aus einem Fach brauchen, fehlt späteren
+  const slotCheckMap = $derived.by(() => {
+    const used = new Map<string, number>()
+    const m = new Map<string, ReturnType<typeof checkSlots>>()
+    for (const e of items) {
+      const checks = checkSlots(needsOf(e), mainPrinter, app.spoolsById, used)
+      for (const c of checks) if (c.tray) used.set(c.tray.slot, (used.get(c.tray.slot) ?? 0) + c.need.grams)
+      m.set(e.path, checks)
+    }
+    return m
+  })
+  const slotChecks = (e: FileEntry) => slotCheckMap.get(e.path) ?? []
 
   // Zeitleiste: von jetzt bis zum Ende des letzten Drucks, mit Ruhezeit
   const bar = $derived.by(() => {
     const now = clock
     const blocks = timeline.filter((p) => p.sec > 0)
-    const running = mainPrinter && ['RUNNING', 'PAUSE', 'PREPARE'].includes(mainPrinter.stage) ? mainPrinter.remainingMin * 60000 : 0
+    const running = mainPrinter?.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(mainPrinter.stage) ? mainPrinter.remainingMin * 60000 : 0
     const end = Math.max(now + running, lastEnd?.getTime() ?? now)
     const span = Math.max(end - now, 3600000)
     const quiet: { l: number; w: number }[] = []
@@ -323,8 +335,8 @@
             <div class="txt">
               <button class="nm" onclick={() => (app.fileDrawer = e.path)}>{displayName(e)}</button>
               <div class="meta muted small num">
-                {#if e.info?.printSec}<span><Icon name="clock" size={13} /> {shortDuration(e.info.printSec)}</span>{/if}
-                {#if e.info?.grams}<span><Icon name="weight" size={13} /> {grams(e.info.grams, 1)}</span>{/if}
+                {#if (plateOf(e)?.printSec ?? e.info?.printSec)}<span><Icon name="clock" size={13} /> {shortDuration(plateOf(e)?.printSec ?? e.info?.printSec ?? 0)}</span>{/if}
+                {#if (plateOf(e)?.grams ?? e.info?.grams)}<span><Icon name="weight" size={13} /> {grams(plateOf(e)?.grams ?? e.info?.grams ?? 0, 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
                 {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => x.replace('.', ',')).join(' / ')} mm</span>{/if}

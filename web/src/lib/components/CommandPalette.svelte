@@ -140,10 +140,12 @@
     try {
       const r = await call<FileEntry[]>('files.search', { query: text.trim(), kind: null })
       if (text === q) files = r.slice(0, 8)
-    } catch { files = [] }
+    } catch { if (text === q) files = [] }
   }, 200)
 
   $effect(() => {
+    // Alte Treffer sofort weg, sonst öffnet Enter noch die Datei der vorigen Eingabe
+    files = []
     searchFiles(q)
     idx = 0
   })

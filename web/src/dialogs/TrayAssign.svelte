@@ -31,8 +31,10 @@
   const nozzle = $derived(nozzleOf(printer))
   const chosenSpool = $derived(chosen ? app.spoolsById.get(chosen) ?? null : null)
   const stored = $derived(savedK(chosenSpool, printerId, nozzle))
-  const trayK = $derived(tray.k != null && tray.k > 0 ? tray.k : null)
-  const isDefault = $derived(tray.caliIdx == null || tray.caliIdx < 0)
+  // Fach laufend aus dem Druckerstatus, damit nach „Ins Fach senden“ der neue Wert erscheint
+  const live = $derived([...(printer?.ams.flatMap((a) => a.trays) ?? []), ...(printer?.external ?? [])].find((x) => x.slot === tray.slot) ?? tray)
+  const trayK = $derived(live.k != null && live.k > 0 ? live.k : null)
+  const isDefault = $derived(live.caliIdx == null || live.caliIdx < 0)
   const linked = $derived(!!chosen && chosen === tray.spoolId)
   const kModeText = $derived(
     app.data.settings.kMode === 'off' ? t('Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).')
@@ -100,7 +102,7 @@
       <div class="kcol">
         <span class="muted small">{t('Im Fach (Drucker)')}</span>
         <strong class="num">{trayK != null ? trayK.toFixed(3) : '–'}</strong>
-        <span class="faint small">{trayK == null ? t('nicht gemeldet') : isDefault ? t('Standardwert') : t('Profil {n}', { n: tray.caliIdx })}</span>
+        <span class="faint small">{trayK == null ? t('nicht gemeldet') : isDefault ? t('Standardwert') : t('Profil {n}', { n: live.caliIdx })}</span>
       </div>
       <div class="kcol">
         <span class="muted small">{t('An der Spule, Düse {d} mm', { d: nozzle })}</span>
