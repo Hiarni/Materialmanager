@@ -93,6 +93,8 @@
 
   async function doRename() {
     if (!entry) return
+    // Eine eben getippte Notiz zuerst zur Datei, solange sie noch dort liegt
+    await flushNote()
     const p = await rename(entry)
     if (p) {
       app.fileDrawer = p
@@ -101,6 +103,7 @@
   }
 
   async function doArchive() {
+    await flushNote()
     const p = await archive(path)
     if (p) {
       app.fileDrawer = null
@@ -109,6 +112,7 @@
   }
 
   async function doRemove() {
+    await flushNote()
     if (await remove([path])) {
       app.fileDrawer = null
       onchanged?.()
@@ -162,7 +166,7 @@
       {/if}
       <button class="btn" onclick={() => app.run('files.slicer', { path })}><Icon name="external" size={16} /> Bambu Studio</button>
       {#if entry.location !== 'queue'}
-        <button class="btn" onclick={async () => { await enqueue([path]); app.fileDrawer = null; onchanged?.() }}><Icon name="queue" size={16} /> {t('Einreihen')}</button>
+        <button class="btn" onclick={async () => { await flushNote(); await enqueue([path]); app.fileDrawer = null; onchanged?.() }}><Icon name="queue" size={16} /> {t('Einreihen')}</button>
       {:else}
         <button class="btn" onclick={() => (app.bookDialog = { path })}><Icon name="check" size={16} /> {t('Gedruckt')}</button>
       {/if}

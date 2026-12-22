@@ -137,7 +137,7 @@
       <p class="muted small">{filter === 'dry' ? t('Noch nie getrocknet. Mit dem Tropfen oben eintragen.') : t('Noch nichts passiert. Verbrauch kommt automatisch von Drucken oder von Hand über „Verbrauch“.')}</p>
     {:else}
       <ul class="log">
-        {#each rows.slice(0, 80) as r (r.kind + r.at + (r.id ?? r.text))}
+        {#each rows.slice(0, 80) as r, i (r.kind + r.at + (r.id ?? r.text) + '#' + i)}
           <li>
             <span class="k" class:dryk={r.kind === 'dry'}>{r.label}</span>
             <span class="grow ellipsis" title={r.text}>{r.text}<br /><span class="faint small">{date(r.at, true)}</span></span>

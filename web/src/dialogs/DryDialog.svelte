@@ -13,10 +13,18 @@
   let temp = $state<number | null>(last?.temp ?? mat?.dryTemp ?? null)
   let hours = $state<number | null>(last?.hours ?? mat?.dryHours ?? null)
   let note = $state('')
+  let busy = false
 
   async function save() {
-    const r = await app.run('spools.dry', { id, temp, hours, note }, t('Trocknen eingetragen'))
-    if (r) app.dryDialog = null
+    // Enter und Klick zugleich (oder Doppelklick): nur einmal eintragen
+    if (busy) return
+    busy = true
+    try {
+      const r = await app.run('spools.dry', { id, temp, hours, note }, t('Trocknen eingetragen'))
+      if (r) app.dryDialog = null
+    } finally {
+      busy = false
+    }
   }
 </script>
 

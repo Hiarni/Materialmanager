@@ -152,7 +152,9 @@ class AppStore {
       if (this.data.settings.notifyDownloads)
         this.toast(t('Neue Druckdatei: {name}', { name: d.name }), 'info', this.page === 'downloads' ? undefined : { label: t('Ansehen'), run: () => this.go('downloads') })
     })
-    on('job.review', (d: { id: string }) => {
+    on('job.review', async (d: { id: string }) => {
+      // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen
+      await this.reload().catch(() => {})
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
@@ -178,12 +180,19 @@ class AppStore {
 
   private reloadSeq = 0
   private saveChain: Promise<unknown> = Promise.resolve()
+  private pendingSaves = 0
+  private settingsRev = 0
 
   async reload() {
     // Nur die neueste Antwort übernehmen, eine ältere langsamere setzt sonst Einstellungen zurück
     const my = ++this.reloadSeq
+    const rev = this.settingsRev
     const d = await call<AppState>('state.get')
-    if (my === this.reloadSeq) this.data = d
+    if (my !== this.reloadSeq) return
+    // Inzwischen etwas umgestellt oder noch nicht gespeichert: die eigenen Einstellungen behalten.
+    // Das Speichern meldet danach selbst eine Änderung, dann kommt der volle Stand.
+    if (this.pendingSaves > 0 || rev !== this.settingsRev) this.data = { ...d, settings: this.data.settings }
+    else this.data = d
   }
 
   async loadRoots() {
@@ -196,10 +205,16 @@ class AppStore {
     const next = { ...$state.snapshot(this.data.settings), ...patch } as Settings
     const langChanged = patch.language != null && patch.language !== this.data.settings.language
     this.data.settings = next
+    this.settingsRev++
+    this.pendingSaves++
     // Nacheinander speichern: im Hintergrund parallel könnte der ältere Stand zuletzt geschrieben werden
     const run = this.saveChain.then(() => call('settings.save', next))
     this.saveChain = run.catch(() => {})
-    await run
+    try {
+      await run
+    } finally {
+      this.pendingSaves--
+    }
     // Neue Sprache: einmal neu laden, damit auch fest gebaute Listen und Menüs umschalten
     if (langChanged) {
       setLang(next.language)

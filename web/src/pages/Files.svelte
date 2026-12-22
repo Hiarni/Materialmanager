@@ -105,11 +105,15 @@
   // Änderungen im Dateisystem (Explorer, Slicer, Druckende)
   $effect(() => {
     app.filesVersion
-    untrack(() => {
-      if (query.trim()) runSearch()
-      else load()
-    })
+    untrack(refresh)
   })
+
+  // Was gerade zu sehen ist neu laden: offenes Projekt, Suche oder Ordner
+  function refresh() {
+    if (coll) openColl(coll.kind, coll.name)
+    else if (query.trim()) runSearch()
+    else load()
+  }
 
   const runSearch = debounce(async () => {
     const q = query.trim()
@@ -138,6 +142,8 @@
   })
 
   function go(p: string) {
+    // Eine noch laufende Projekt- oder Suchanfrage gehört nicht mehr zu diesem Ordner
+    searchSeq++
     if (coll) { coll = null; results = null }
     if (p === path) return
     history.push(path)
@@ -210,7 +216,7 @@
   function context(ev: MouseEvent, e: FileEntry) {
     ev.preventDefault()
     if (!selected.has(e.path)) selected = new Set([e.path])
-    menu = { x: ev.clientX, y: ev.clientY, items: fileMenu(e, [...selected], { onOpen: () => open(e), onChanged: () => load() }) }
+    menu = { x: ev.clientX, y: ev.clientY, items: fileMenu(e, [...selected], { onOpen: () => open(e), onChanged: refresh }) }
   }
 
   function bgContext(ev: MouseEvent) {
@@ -420,7 +426,7 @@
           <strong>{coll.kind === 'tag' ? '#' : ''}{coll.name}</strong>
           <span class="muted">{tn(results.length, '{n} Datei', '{n} Dateien')}{(() => { const sum = results.reduce((a, x) => a + (costFor(x)?.total ?? 0), 0); return sum > 0 ? t(', zusammen etwa {x}', { x: money(sum, app.data.settings.currency) }) : '' })()}</span>
           <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> {t('Umbenennen')}</button>
-          <button class="btn sm ghost" onclick={() => { coll = null; results = null }}>{t('Schließen')}</button>
+          <button class="btn sm ghost" onclick={() => { searchSeq++; coll = null; results = null }}>{t('Schließen')}</button>
         {:else if results}
           <span class="muted">{query ? t('{n} Treffer für „{q}“', { n: results.length, q: query }) : t('{n} Treffer', { n: results.length })}</span>
           <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>{t('Suche beenden')}</button>

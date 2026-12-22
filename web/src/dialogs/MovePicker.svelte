@@ -12,7 +12,9 @@
   let listing = $state<Listing | null>(null)
 
   $effect(() => {
-    if (path) call<Listing>('files.list', { path }).then((l) => (listing = l)).catch((e) => app.error(e))
+    // Nur die Liste des zuletzt gewählten Ordners zeigen, eine langsamere ältere gehört nicht mehr dazu
+    const p = path
+    if (p) call<Listing>('files.list', { path: p }).then((l) => { if (p === path) listing = l }).catch((e) => app.error(e))
     else listing = null
   })
 

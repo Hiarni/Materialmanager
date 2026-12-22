@@ -13,10 +13,16 @@
   const rest = $derived(gross == null ? null : Math.max(0, Math.round((gross - tare) * 10) / 10))
   const diff = $derived(rest == null ? null : s.remaining - rest)
 
+  let busy = false
   async function save() {
-    if (gross == null) return
-    const r = await app.run('spools.weigh', { id, gross, tare }, t('Restmenge: {g}', { g: grams(rest) }))
-    if (r) app.weighDialog = null
+    if (gross == null || busy) return
+    busy = true
+    try {
+      const r = await app.run('spools.weigh', { id, gross, tare }, t('Restmenge: {g}', { g: grams(rest) }))
+      if (r) app.weighDialog = null
+    } finally {
+      busy = false
+    }
   }
 </script>
 

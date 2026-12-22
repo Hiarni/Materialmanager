@@ -12,9 +12,17 @@ function norm(t: string) {
   return t.toUpperCase().replace(/[\s-]/g, '')
 }
 
+// Grundmaterialien, längste zuerst: PETG ist kein PET, PCTG kein PC, PPS kein PP
+const families = ['PETG', 'PCTG', 'PET', 'PLA', 'ABS', 'ASA', 'PAHT', 'PA12', 'PA6', 'PA', 'PC', 'TPU', 'PVA', 'BVOH', 'HIPS', 'PPS', 'PPA', 'PP', 'PVB', 'PE']
+const family = (x: string) => families.find((f) => x.startsWith(f))
+const reinforced = (x: string) => /CF|GF/.test(x)
+
+/** Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ aber nicht (Fasern, andere Düse), „PETG“ nicht zu „PET“. */
 export function sameType(a: string, b: string): boolean {
   const x = norm(a), y = norm(b)
   if (!x || !y) return true
+  const fx = family(x), fy = family(y)
+  if (fx && fy) return fx === fy && reinforced(x) === reinforced(y)
   return x === y || x.startsWith(y) || y.startsWith(x)
 }
 
