@@ -719,3 +719,14 @@ public sealed class HiddenRootTests
         finally { File.SetAttributes(hidden, FileAttributes.Normal); Directory.Delete(root, true); }
     }
 }
+
+public sealed class MediaPathTests
+{
+    [Theory]
+    [InlineData(@"C:\Videos\druck.mp4", true)]
+    [InlineData(@"C:\Videos\zeitraffer.AVI", true)]
+    [InlineData(@"C:\Users\x\.ssh\id_ed25519", false)]
+    [InlineData(@"\\host\share\x.exe", false)]
+    [InlineData(null, false)]
+    public void OnlyVideosCountAsRecordings(string? path, bool ok) => Assert.Equal(ok, Materialmanager.Bridge.AppHost.IsMedia(path));
+}

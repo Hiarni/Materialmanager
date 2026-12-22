@@ -210,7 +210,7 @@
     if (!f) return
     const ok = await app.confirm(t('Sicherung einspielen?'), t('Alle Spulen, Drucke und Einstellungen werden durch den Inhalt der Datei ersetzt. Der jetzige Stand wird vorher im Sicherungsordner abgelegt.'), t('Einspielen'), true)
     if (!ok) return
-    await app.run('data.importJson', { content: f.content }, t('Sicherung eingespielt'))
+    await app.run('data.importJson', { path: f.path }, t('Sicherung eingespielt'))
     await app.reload()
     await app.loadRoots()
   }

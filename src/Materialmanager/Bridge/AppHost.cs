@@ -383,21 +383,62 @@ public sealed class AppHost : IAsyncDisposable
         return _picked.TryRemove(full, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(30);
     }
 
+    /// <summary>
+    /// Pfade, die ein Programm starten oder den erlaubten Bereich erweitern, nimmt das Programm nur aus dem eigenen
+    /// Auswahldialog an (oder unverändert, leer, innerhalb der Bibliothek). Sonst könnte ein einziger Aufruf alle Sperren lösen.
+    /// </summary>
+    private void CheckPaths(Settings s, Settings before)
+    {
+        bool Same(string a, string b) => string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        void Folder(string now, string was)
+        {
+            if (now == "" || Same(now, was) || TakePicked(now) || Library.IsAllowed(now)) return;
+            throw new InvalidOperationException("Ordner bitte über „Ändern“ wählen.");
+        }
+        Folder(s.QueueFolder, before.QueueFolder);
+        Folder(s.ArchiveFolder, before.ArchiveFolder);
+        Folder(s.DownloadsFolder, before.DownloadsFolder);
+        Folder(s.TimelapseFolder, before.TimelapseFolder);
+        Folder(s.RecordFolder, before.RecordFolder);
+        Folder(s.BackupFolder, before.BackupFolder);
+        foreach (var l in s.Libraries.Where(l => !before.Libraries.Any(b => Same(b.Path, l.Path))))
+            Folder(l.Path, "");
+        if (s.SlicerPath != "" && !Same(s.SlicerPath, before.SlicerPath) && !TakePicked(s.SlicerPath))
+            throw new InvalidOperationException("Den Slicer bitte über „Wählen“ auswählen.");
+        if (s.FfmpegPath != "" && !Same(s.FfmpegPath, before.FfmpegPath) && !TakePicked(s.FfmpegPath)
+            && !Ffmpeg.Installed().Any(f => Same(f.Path, s.FfmpegPath)))
+            throw new InvalidOperationException("ffmpeg bitte aus der Liste oder über „Wählen“ auswählen.");
+    }
+
+    /// <summary>Öffnen und „im Slicer öffnen“ nur für Ordner, Modelle und Bilder: kein Programm, keine Verknüpfung, kein Skript.</summary>
+    private static void GuardOpenable(string path)
+    {
+        if (Directory.Exists(path) || ModelReader.IsModelFile(path) || ModelReader.KindOf(path) is "image" or "pdf") return;
+        throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
+    }
+
     private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => Task.Run(() => f(p) ?? Task.FromResult<object?>(null));
     // Synchrone Funktionen laufen im Hintergrund, damit lange Dateiaktionen das Fenster nicht blockieren.
     // Dialoge gehen über _form.Ui() zurück auf den Fenster-Thread.
     private void On(string name, Func<JsonElement, object?> f) => _h[name] = (p, _) => Task.Run(() => f(p));
 
     /// <summary>Pfad zu einer Aufnahme (v = Aufnahme-ID) oder dem Zeitraffer eines Drucks (t = Druck-ID); nur eigene Einträge.</summary>
-    public string? MediaPath(string? video, string? job) =>
-        video != null ? Store.Read(d => d.Videos.FirstOrDefault(v => v.Id == video)?.Path)
-        : job != null ? Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == job)?.Timelapse)
-        : null;
+    public string? MediaPath(string? video, string? job)
+    {
+        var path = video != null ? Store.Read(d => d.Videos.FirstOrDefault(v => v.Id == video)?.Path)
+            : job != null ? Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == job)?.Timelapse)
+            : null;
+        return IsMedia(path) ? path : null;
+    }
+
+    /// <summary>Aufnahmen und Zeitraffer sind Videos. Ein anderer Pfad im Eintrag (eingespielte Sicherung) wird weder gezeigt noch gestartet.</summary>
+    public static bool IsMedia(string? path) =>
+        path != null && Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".avi" or ".mkv" or ".mov" or ".webm";
 
     private string VideoPath(string id)
     {
         var path = Store.Read(d => d.Videos.FirstOrDefault(v => v.Id == id)?.Path);
-        if (path == null || !File.Exists(path)) throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
+        if (!IsMedia(path) || !File.Exists(path)) throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
         return path;
     }
 
@@ -450,6 +491,7 @@ public sealed class AppHost : IAsyncDisposable
                 ? ch.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             s.BrandSpoolWeights = new Dictionary<string, double>(s.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
             var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path)), d.Settings.DownloadsFolder));
+            CheckPaths(s, Store.Snapshot(d => d.Settings));
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             var autostartBefore = Store.Read(d => d.Settings.Autostart);
             Store.Write(d =>
@@ -647,6 +689,7 @@ public sealed class AppHost : IAsyncDisposable
             // Manuell erfasster Druck (z. B. Drucker ohne Verbindung)
             var job = p.Deserialize<PrintJob>(Store.Json)!;
             job.Id = Now.Id();
+            job.Timelapse = null;   // setzt nur das Programm selbst (Abholung vom Drucker)
             var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
             // Bewusst ohne Spule erfasst: nichts offen, sonst wartete der Druck gleich danach auf eine Buchung
             job.Booked = book.Count == 0;
@@ -859,7 +902,7 @@ public sealed class AppHost : IAsyncDisposable
         On("job.openMedia", p =>
         {
             var path = Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == S(p, "id"))?.Timelapse);
-            if (path == null || !File.Exists(path)) throw new InvalidOperationException("Den Zeitraffer gibt es nicht mehr.");
+            if (!IsMedia(path) || !File.Exists(path)) throw new InvalidOperationException("Den Zeitraffer gibt es nicht mehr.");
             if (B(p, "reveal")) Library.Reveal(path); else Library.Open(path);
             return null;
         });
@@ -902,9 +945,9 @@ public sealed class AppHost : IAsyncDisposable
         On("files.delete", p => { Library.Delete(L(p, "paths")); return null; });
         On("files.onNetwork", p => L(p, "paths").Any(Files.Library.IsNetworkPath));
         On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
-        On("files.open", p => { var x = S(p, "path"); Library.Guard(x); Library.Open(x); return null; });
+        On("files.open", p => { var x = S(p, "path"); Library.Guard(x); GuardOpenable(x); Library.Open(x); return null; });
         On("files.reveal", p => { var x = S(p, "path"); Library.Guard(x); Library.Reveal(x); return null; });
-        On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); Library.OpenInSlicer(x); return null; });
+        On("files.slicer", p => { var x = S(p, "path"); Library.Guard(x); GuardOpenable(x); Library.OpenInSlicer(x); return null; });
         On("files.saveThumb", p => Library.SaveRenderedThumb(S(p, "path"), S(p, "data")));
         On("files.note", p => Library.SetNote(S(p, "path"), n =>
         {
@@ -969,7 +1012,9 @@ public sealed class AppHost : IAsyncDisposable
         {
             using var dlg = new FolderBrowserDialog { Description = S(p, "title"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
             if (S(p, "start") is { Length: > 0 } start && Directory.Exists(start)) dlg.InitialDirectory = start;
-            return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.SelectedPath : null;
+            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            _picked[Path.GetFullPath(dlg.SelectedPath)] = DateTime.UtcNow;
+            return dlg.SelectedPath;
         }));
         On("dialog.file", p => _form.Ui(() =>
         {
@@ -998,12 +1043,20 @@ public sealed class AppHost : IAsyncDisposable
         {
             using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") };
             if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+            _picked[Path.GetFullPath(dlg.FileName)] = DateTime.UtcNow;
             return (object?)new { path = dlg.FileName, content = File.ReadAllText(dlg.FileName) };
         }));
         On("data.importJson", p =>
         {
-            if (!Store.LooksLikeBackup(S(p, "content"))) throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
-            var data = JsonSerializer.Deserialize<AppData>(S(p, "content"), Store.Json) ?? throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
+            // Nur eine im Dialog gewählte Datei, gelesen hier: der Inhalt kommt nicht aus der Oberfläche
+            var file = S(p, "path");
+            if (!TakePicked(file) || !File.Exists(file)) throw new InvalidOperationException("Bitte die Sicherung über „Sicherung einspielen“ wählen.");
+            var content = File.ReadAllText(file);
+            if (!Store.LooksLikeBackup(content)) throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
+            var data = JsonSerializer.Deserialize<AppData>(content, Store.Json) ?? throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
+            // Programme gehören zu diesem PC, nicht zur Sicherung (ein fremder Pfad würde sonst gestartet)
+            var here = Store.Read(d => (d.Settings.SlicerPath, d.Settings.FfmpegPath, d.Settings.FfmpegMode));
+            (data.Settings.SlicerPath, data.Settings.FfmpegPath, data.Settings.FfmpegMode) = here;
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))
                 File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
