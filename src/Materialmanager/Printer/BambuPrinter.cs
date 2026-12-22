@@ -198,7 +198,11 @@ public sealed class BambuPrinter : IAsyncDisposable
                     await _client.ConnectAsync(opts, ct);
                     // Bis der Drucker seinen Druckstand neu meldet, gilt der alte nicht: sonst sähe es nach einer Lücke
                     // noch nach „druckt“ aus. AMS-Fächer bleiben, denn P1/A1 schicken danach nur Änderungen.
-                    lock (_gate) _staleStage = true;
+                    lock (_gate)
+                    {
+                        _staleStage = true;
+                        ForgetMapping(_raw["print"] as JsonObject);   // kann vom vorigen Druck sein, neuere Firmware meldet sie gleich neu
+                    }
                     await _client.SubscribeAsync(ReportTopic, MqttQualityOfServiceLevel.AtMostOnce, ct);
                     SetLink("online", null);
                     delay = 2;
@@ -254,8 +258,12 @@ public sealed class BambuPrinter : IAsyncDisposable
             {
                 if (kv.Value is not JsonObject part) continue;
                 if (kv.Key == "print" && part.ContainsKey("gcode_state")) _staleStage = false;
+                var before = (_raw[kv.Key] as JsonObject)?["gcode_state"]?.ToString();
                 if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
                 else _raw[kv.Key] = part.DeepClone();
+                // Druck vorbei: ältere Firmware meldet die Zuordnung nur einmal beim Start, sie gälte sonst auch für den nächsten
+                if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE")
+                    ForgetMapping(_raw["print"] as JsonObject);
             }
         }
         LastSeen = DateTime.Now;
@@ -282,7 +290,7 @@ public sealed class BambuPrinter : IAsyncDisposable
                     {
                         var copy = (JsonObject)old.DeepClone();
                         // Leeres Fach: Drucker schickt nur {"id":"x"}, neuere Firmware mit Zustand -> alte Werte verwerfen
-                        if (kv.Key == "tray" && SlotEmptied(item)) copy = (JsonObject)item.DeepClone();
+                        if (kv.Key is "tray" or "vir_slot" && SlotEmptied(item)) copy = (JsonObject)item.DeepClone();
                         else Merge(copy, item);
                         result.Add(copy);
                     }
@@ -292,6 +300,12 @@ public sealed class BambuPrinter : IAsyncDisposable
             }
             else target[kv.Key] = val?.DeepClone();
         }
+    }
+
+    private static void ForgetMapping(JsonObject? print)
+    {
+        print?.Remove("mapping");
+        print?.Remove("ams_mapping");
     }
 
     /// <summary>Nur die Fachnummer, oder dazu ein Zustand ohne Spule (Bit 0)?</summary>
@@ -517,9 +531,10 @@ public sealed class BambuPrinter : IAsyncDisposable
 
     private static string? SlotOf(int unit, int tray, List<string> slots)
     {
-        if (unit < 254) return slots.FirstOrDefault(x => x == $"ams:{unit}:{tray}");
+        if (unit < 247) return slots.FirstOrDefault(x => x == $"ams:{unit}:{tray}");
         var ext = slots.Where(x => x.StartsWith("ext:", StringComparison.Ordinal)).ToList();
-        return ext.FirstOrDefault(x => x == $"ext:{unit}") ?? (ext.Count == 1 ? ext[0] : null);
+        // 247 bis 253: Fächer für 2,85-mm-Spulen
+        return ext.FirstOrDefault(x => x == $"ext:{unit}") ?? (unit >= 254 && ext.Count == 1 ? ext[0] : null);
     }
 
     public static string CameraKindFor(PrinterConfig cfg, JsonObject? print = null)

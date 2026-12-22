@@ -161,7 +161,9 @@ class AppStore {
     on('job.review', async (d: { id: string }) => {
       // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen
       await this.reload().catch(() => {})
-      if (!this.bookDialog) this.bookDialog = { jobId: d.id }
+      // Schon offen mit den vorläufigen Mengen, inzwischen kam die gedruckte Datei: mit den richtigen neu aufbauen
+      const j = this.data.jobs.find((x) => x.id === d.id)
+      if (!this.bookDialog || (this.bookDialog.jobId === d.id && j?.fileFetched && !j.booked)) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
     on('job.ended', (d: { name: string; result: string; printer: string }) => {

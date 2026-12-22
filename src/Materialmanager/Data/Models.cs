@@ -122,6 +122,8 @@ public sealed class JobFilament
     public double Grams { get; set; }
     public string? SpoolId { get; set; }
     public string? Slot { get; set; }
+    /// <summary>Fach nach Material und Farbe geraten, weil weder wir noch der Drucker es genannt haben.</summary>
+    public bool Guessed { get; set; }
 }
 
 public sealed class PrintJob

@@ -1612,6 +1612,11 @@ public sealed class FollowUpRound18Tests
         var again = next.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.1", "available"), false, false);
         Assert.Empty(again.Show);
         Assert.Empty(again.Push);
+        // War es schon bereit und wird nach dem Neustart erneut geladen: erst „da“, dann „bereit“, beides schon gemeldet
+        var third = new Materialmanager.Util.NoticeOnce();
+        third.Restore(["1.0.1available", "1.0.1ready"], []);
+        foreach (var state in new[] { "available", "ready" })
+            Assert.Empty(third.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.1", state, third.Done().Shown), false, false).Show);
         Assert.Single(next.Take(Materialmanager.Bridge.AppHost.UpdateKeys("1.0.2", "available"), false, false).Push);
     }
 

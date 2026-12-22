@@ -692,12 +692,13 @@ public sealed class TrackPlanTests
     [Fact]
     public void TheActiveSlotComesFromTheActiveNozzle()
     {
-        List<string> slots = ["ams:0:0", "ams:0:1", "ams:32:4", "ext:254", "ext:255"];
+        List<string> slots = ["ams:0:0", "ams:0:1", "ams:32:4", "ext:251", "ext:254", "ext:255"];
         (bool, string?) A(int state, int right, int left) => BambuPrinter.ActiveFromExtruder((JsonObject)JsonNode.Parse(
             $"{{\"device\":{{\"extruder\":{{\"state\":{state},\"info\":[{{\"id\":0,\"snow\":{right}}},{{\"id\":1,\"snow\":{left}}}]}}}}}}")!, slots);
         Assert.Equal((true, "ams:0:1"), A(0x02, 1, 32 << 8 | 4));
         Assert.Equal((true, "ams:32:4"), A(0x12, 1, 32 << 8 | 4));
         Assert.Equal((true, "ext:254"), A(0x12, 1, 254 << 8));
+        Assert.Equal((true, "ext:251"), A(0x12, 1, 251 << 8));   // 2,85-mm-Spule
         Assert.Equal((true, null), A(0x02, 0xFFFF, 1));     // nichts geladen
         Assert.Equal((true, null), A(0xF2, 1, 1));          // Düse wechselt gerade
         Assert.Equal((false, null), A(0x02, 7 << 8, 1));    // unbekanntes Fach: tray_now gilt
@@ -717,15 +718,15 @@ public sealed class TrackPlanTests
     [Fact]
     public void AGuessedSlotGivesWayToTheOneReallyUsed()
     {
-        List<JobFilament> F() => [new() { Index = 1, Slot = "ams:0:0", SpoolId = "alt", Grams = 40 }];
+        List<JobFilament> F(bool guessed = true) => [new() { Index = 1, Slot = "ams:0:0", SpoolId = "alt", Grams = 40, Guessed = guessed }];
         var f = F();
-        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")], []);
+        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")]);
         Assert.Equal(("ams:0:1", "neu"), (f[0].Slot, f[0].SpoolId));
-        f = F();
-        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")], ["ams:0:0"]);   // vom Drucker so gemeldet: echter Wechsel
+        f = F(guessed: false);
+        PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")]);   // genannt, nicht geraten: echter Wechsel
         Assert.Equal("ams:0:0", f[0].Slot);
         f = F();
-        PrinterManager.UseRealSlot(f, [("ams:0:0", "alt"), ("ams:0:1", "neu")], []);
+        PrinterManager.UseRealSlot(f, [("ams:0:0", "alt"), ("ams:0:1", "neu")]);
         Assert.Equal("ams:0:0", f[0].Slot);
     }
 

@@ -214,7 +214,7 @@ public sealed class AppHost : IAsyncDisposable
             var ver = Updater.Latest;
             if (ver == null) return;
             var (quiet, pushQuiet) = QuietNow();
-            var (show, push) = _updateOnce.Take(UpdateKeys(ver, state), quiet, pushQuiet);
+            var (show, push) = _updateOnce.Take(UpdateKeys(ver, state, _updateOnce.Done().Shown), quiet, pushQuiet);
             var done = _updateOnce.Done();
             if (Store.Read(d => !d.UpdateShown.SequenceEqual(done.Shown) || !d.UpdatePushed.SequenceEqual(done.Pushed)))
                 Store.WriteQuiet(d => (d.UpdateShown, d.UpdatePushed) = done);
@@ -227,8 +227,9 @@ public sealed class AppHost : IAsyncDisposable
         }
     }
 
-    /// <summary>„Bereit“ schließt „da“ mit ein: wird ein geladenes Update wieder verworfen, ist die Version nicht noch einmal neu.</summary>
-    public static List<string> UpdateKeys(string ver, string state) => state == "ready" ? [ver + "available", ver + "ready"] : [ver + "available"];
+    /// <summary>„Bereit“ schließt „da“ mit ein: wird ein geladenes Update wieder verworfen, ist die Version nicht noch einmal neu.
+    /// War es schon einmal bereit (<paramref name="shown"/>), bleibt auch das gemeldet: es wird nach einem Neustart erneut geladen.</summary>
+    public static List<string> UpdateKeys(string ver, string state, List<string>? shown = null) => state == "ready" || shown?.Contains(ver + "ready") == true ? [ver + "available", ver + "ready"] : [ver + "available"];
 
     /// <summary>Textdatei lesen: UTF-8 (oder was die Datei am Anfang angibt), sonst Windows-1252. So speichert Excel „CSV (Trennzeichen-getrennt)“.</summary>
     public static string ReadText(string file)
@@ -1126,6 +1127,7 @@ public sealed class AppHost : IAsyncDisposable
         On("files.notes", p =>
         {
             // Mehrere Dateien auf einmal: Projekt setzen, Schlagwort hinzufügen oder entfernen
+            IOException? failed = null;
             foreach (var path in L(p, "paths"))
                 try
                 {
@@ -1136,7 +1138,8 @@ public sealed class AppHost : IAsyncDisposable
                         if (SN(p, "removeTag") is { Length: > 0 } rem) n.Tags.RemoveAll(t => t.Equals(rem, StringComparison.CurrentCultureIgnoreCase));
                     });
                 }
-                catch (FileNotFoundException) { }   // eine inzwischen gelöschte hält die übrigen nicht auf
+                catch (IOException ex) { failed ??= ex; }   // eine inzwischen gelöschte hält die übrigen nicht auf
+            if (failed != null) throw failed;
             return null;
         });
         On("files.collections", _ => Library.Collections());

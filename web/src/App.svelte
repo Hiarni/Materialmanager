@@ -123,7 +123,10 @@
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
       const i = Number(e.key) - 1
-      if (!dialog) app.go(i < nav.length ? target(nav[i]) : 'settings')
+      if (!dialog) {
+        app.palette = false
+        app.go(i < nav.length ? target(nav[i]) : 'settings')
+      }
       e.preventDefault()
       return
     }
@@ -285,7 +288,7 @@
   {#if app.shoppingEditor}<ShoppingEditor />{/if}
   {#if app.emptyEditor}<EmptySpoolEditor />{/if}
   {#if app.printDialog}<PrintDialog />{/if}
-  {#if app.bookDialog}<BookDialog />{/if}
+  {#if app.bookDialog}{#key app.bookDialog}<BookDialog />{/key}{/if}
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}
   {#if app.dryDialog}<DryDialog id={app.dryDialog} />{/if}
   {#if app.labelSpools}<LabelPrint ids={app.labelSpools} />{/if}

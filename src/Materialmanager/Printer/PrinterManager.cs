@@ -61,6 +61,10 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<(string Slot, string? SpoolId), byte>> _usedSlots = new();
+    /// <summary>Je Druck: zuletzt gemeldete Zuordnung Filament → Fach. Die erste Meldung kennt sie oft noch nicht.</summary>
+    private readonly ConcurrentDictionary<string, List<string?>> _mapping = new();
+    /// <summary>Drucke, die dieses Programm ab der Vorbereitung gesehen hat: nur dort sind die benutzten Fächer vollständig.</summary>
+    private readonly ConcurrentDictionary<string, byte> _fromStart = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
 
@@ -416,6 +420,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Meldung, die den Druck anlegt: die Zuordnung der Fächer folgt erst danach, dort steht noch die vorige Spule
                 if (running == runningId && st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
                     _usedSlots.GetOrAdd(running, _ => new()).TryAdd((active, _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == active)?.SpoolId)), 0);
+                if (st.Mapping.Any(x => x != null)) _mapping[running] = st.Mapping;
                 RearmRecording(st, running);
                 RetryJobFile(p, st, running);
                 Progress(st, running);
@@ -502,14 +507,29 @@ public sealed class PrinterManager : IAsyncDisposable
             || all.Any(u => planned.Any(f => string.Equals(f.Slot, u.Slot, StringComparison.OrdinalIgnoreCase) && f.SpoolId != u.SpoolId));
     }
 
-    /// <summary>Fremd gestarteter Druck mit einem Filament, der nur aus einem Fach lief: das geratene Fach durch das wirkliche ersetzen.
-    /// Hat der Drucker die Zuordnung gemeldet, war nichts geraten (dann ist es ein echter Wechsel).</summary>
-    public static void UseRealSlot(List<JobFilament> filaments, IEnumerable<(string Slot, string? SpoolId)> used, List<string?> mapping)
+    /// <summary>Druck mit einem Filament, der nur aus einem Fach lief: ein geratenes Fach durch das wirkliche ersetzen.
+    /// War es genannt (von uns oder vom Drucker), ist die Abweichung ein echter Wechsel.</summary>
+    public static void UseRealSlot(List<JobFilament> filaments, IEnumerable<(string Slot, string? SpoolId)> used)
     {
         var (real, seen) = (filaments.Where(f => f.Grams > 0).ToList(), used.ToList());
-        if (real.Count != 1 || seen.Count != 1 || real[0].Slot == seen[0].Slot) return;
-        if (real[0].Slot is { } slot && mapping.ElementAtOrDefault(real[0].Index - 1) == slot) return;
-        (real[0].Slot, real[0].SpoolId) = seen[0];
+        if (real.Count != 1 || seen.Count != 1 || !real[0].Guessed && real[0].Slot != null) return;
+        (real[0].Slot, real[0].SpoolId, real[0].Guessed) = (seen[0].Slot, seen[0].SpoolId, false);
+    }
+
+    /// <summary>Verbrauchsliste mit den wirklich benutzten Fächern abgleichen. Ergebnis: wurde die Spule gewechselt?</summary>
+    private bool MatchUsed(string jobId, List<JobFilament> filaments)
+    {
+        if (!_usedSlots.TryGetValue(jobId, out var used)) return false;
+        // Erst mittendrin gesehen: davor kann es ein anderes Fach gewesen sein, dann lieber nachfragen
+        if (_fromStart.ContainsKey(jobId)) UseRealSlot(filaments, used.Keys);
+        return SwitchedSlots(used.Keys.Select(u => u.Slot), filaments) || SwitchedSpools(used.Keys, filaments);
+    }
+
+    private void ForgetSlots(string jobId)
+    {
+        _usedSlots.TryRemove(jobId, out _);
+        _mapping.TryRemove(jobId, out _);
+        _fromStart.TryRemove(jobId, out _);
     }
 
     /// <summary>Mengen nur aus einer gleichnamigen Datei auf dem PC: sie kann älter oder anders geslict sein als die gedruckte.</summary>
@@ -775,7 +795,8 @@ public sealed class PrinterManager : IAsyncDisposable
             StartedByApp = pend != null,
             StartSlots = pend?.Slots.ToList(),
         };
-        if (local != null) FillFilaments(job, local, st);
+        if (st.Stage is "PREPARE" or "SLICING" || st.Percent <= 1) _fromStart[job.Id] = 0;
+        if (local != null) FillFilaments(job, local, st, st.Mapping);
         _store.Write(d =>
         {
             d.Jobs.Add(job);
@@ -890,7 +911,7 @@ public sealed class PrinterManager : IAsyncDisposable
         return await CameraStream.SnapshotAsync(p.Config, kind, ff, TimeSpan.FromSeconds(20));
     }
 
-    private void FillFilaments(PrintJob job, string local, PrinterStatus st)
+    private void FillFilaments(PrintJob job, string local, PrinterStatus st, List<string?> mapping)
     {
         try
         {
@@ -906,8 +927,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Beim eigenen Start gelten die gewählten Fächer, auch wenn die Datei erst später vom Drucker kommt
                 if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
                 // Fremd gestartet: das Fach, das der Drucker meldet (der alte Wert eines vorigen Drucks fällt am Material auf), sonst raten
-                if (slot == null && st.Mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
-                slot ??= BestTray(trays, f, used)?.Slot;
+                if (slot == null && mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
+                if (slot == null) jf.Guessed = (slot = BestTray(trays, f, used)?.Slot) != null;
                 if (slot != null)
                 {
                     used.Add(slot);
@@ -982,7 +1003,11 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             try { await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
-            finally { _fetching.TryRemove(jobId, out _); }
+            finally
+            {
+                _fetching.TryRemove(jobId, out _);
+                if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) ForgetSlots(jobId);
+            }
             // Druck vorbei, die Datei war nicht zu bekommen, es gibt nur vorläufige Mengen: nachfragen
             if (_store.Read(d => d.Settings.UsageBooking != "off" && d.Jobs.FirstOrDefault(j => j.Id == jobId) is { Booked: false, Result: not "running" } j && Provisional(j)))
             {
@@ -1000,8 +1025,6 @@ public sealed class PrinterManager : IAsyncDisposable
     private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st, bool shareUnknown)
     {
         var dir = Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName;
-        // Die erste Meldung zum Druck kennt die Fächer oft noch nicht: solange er läuft, gilt die neueste
-        if (_printers.TryGetValue(cfg.Id, out var live) && live.Status() is var cur && Busy(cur) && cur.File == st.File) st.Mapping = cur.Mapping;
         foreach (var remote in await PrinterFileCandidates(cfg, file))
         {
             var local = Path.Combine(dir, jobId + "-" + Path.GetFileName(remote));
@@ -1012,7 +1035,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 var job = _store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId));
                 if (job == null || job.Booked) return;
                 job.Filaments.Clear();
-                FillFilaments(job, local, st);
+                FillFilaments(job, local, st, _mapping.GetValueOrDefault(jobId) ?? []);
                 // Nicht geslict oder nicht lesbar: lieber die nächste Kopie probieren, als die Verbrauchsliste zu leeren
                 if (!job.Filaments.Any(f => f.Grams > 0)) continue;
                 var ended = false;
@@ -1031,14 +1054,13 @@ public sealed class PrinterManager : IAsyncDisposable
                     // Stand erst hier lesen: der Druck kann seit dem Schnappschuss geendet haben.
                     // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
                     ended = j.Result != "running";
+                    // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
+                    if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments);
                     if (ended && j.Result != "finished" && !shareUnknown)
                     {
                         var share = (j.Percent ?? 0) / 100.0;
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
                     }
-                    // Beim Druckende schon auf das wirklich benutzte Fach gesetzt: nicht wieder raten
-                    if (ended && j.Filaments.Where(f => f.Grams > 0).ToList() is [{ Slot: not null } known] && job.Filaments.Where(f => f.Grams > 0).ToList() is [var only])
-                        (only.Slot, only.SpoolId) = (known.Slot, known.SpoolId);
                     j.Filaments = job.Filaments;
                     j.FileFetched = true;
                     if (j.Plate <= 0) j.Plate = 1;
@@ -1067,7 +1089,6 @@ public sealed class PrinterManager : IAsyncDisposable
         _lastPercent.TryRemove(jobId, out _);
         _recLost.TryRemove(jobId, out _);
         _recEmpty.TryRemove(jobId, out _);
-        _usedSlots.TryRemove(jobId, out var usedSlots);
         _seenStored.TryRemove(jobId, out _);
         _fetchTries.TryRemove(jobId, out _);
         var now = DateTime.Now;
@@ -1107,15 +1128,15 @@ public sealed class PrinterManager : IAsyncDisposable
             var end = JobEnd(now, seen, result);
             j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds);
-            if (!j.StartedByApp && usedSlots != null) UseRealSlot(j.Filaments, usedSlots.Keys, st.Mapping);
+            // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
+            // (vor dem Kürzen unten, das auf 0 g gehen kann)
+            j.SpoolSwitched = MatchUsed(jobId, j.Filaments);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
             if (result != "finished")
             {
                 if (!askShare && j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
                 else unknownShare = j.Filaments.Any(f => f.Grams > 0);
             }
-            // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
-            j.SpoolSwitched = usedSlots != null && (SwitchedSlots(usedSlots.Keys.Select(u => u.Slot), j.Filaments) || SwitchedSpools(usedSlots.Keys, j.Filaments));
             if (j.FilePath != null)
             {
                 var n = d.FileNotes.FirstOrDefault(x => x.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase));
@@ -1124,7 +1145,7 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             job = j;
         });
-        if (job == null) return;
+        if (job == null) { ForgetSlots(jobId); return; }
 
         // Zuerst, was nicht scheitern darf: Aufnahme beenden, Foto und Hinweis, Ende melden
         if (_recs.TryGetValue(st.Id, out var rec) && !rec.Manual && rec.JobId == job.Id)
@@ -1161,6 +1182,9 @@ public sealed class PrinterManager : IAsyncDisposable
 
         // Keine Verbrauchsliste bis zum Ende (kurzer Druck, WLAN war weg): ein letzter Versuch, danach wird nachgefragt
         if (mode != "off" && !hasUsage && NeedsPrinterFile(job) && printer != null) FetchJobFile(printer.Config, job.Id, job.Name, st, askShare);
+
+        // Läuft noch ein Abruf, braucht er sie und räumt selbst auf
+        if (!_fetching.ContainsKey(jobId)) ForgetSlots(jobId);
 
         // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
         try
