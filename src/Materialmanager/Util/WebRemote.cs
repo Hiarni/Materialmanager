@@ -384,8 +384,19 @@ public sealed class WebRemote : IDisposable
     // Anmeldungen nacheinander: sonst kommen hundert gleichzeitige Versuche alle vor der ersten gezählten Sperre durch
     private readonly SemaphoreSlim _loginGate = new(1, 1);
 
+    /// <summary>Anmeldung nur von der eigenen Seite: eine fremde Seite im Heimnetz könnte sonst PIN-Versuche schicken und
+    /// mit der Sperre den Besitzer aussperren. JSON verlangt im Browser eine Vorabfrage, die dieser Server nie beantwortet.</summary>
+    public static bool LoginAllowed(IReadOnlyDictionary<string, string> headers)
+    {
+        if (headers.TryGetValue("Origin", out var origin)
+            && (!headers.TryGetValue("Host", out var host) || !origin.Equals("http://" + host, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return headers.TryGetValue("Content-Type", out var type) && type.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task Login(NetworkStream s, Req r, Settings settings)
     {
+        if (!LoginAllowed(r.Headers)) { await Json(s, new { error = "origin" }, 403); return; }
         await _loginGate.WaitAsync();
         try { await LoginOne(s, r, settings); }
         finally { _loginGate.Release(); }

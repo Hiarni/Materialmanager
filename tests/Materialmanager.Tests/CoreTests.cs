@@ -461,3 +461,22 @@ public sealed class StoreFileTests : IDisposable
         Assert.NotNull(s.Colors);
     }
 }
+
+
+public sealed class PhoneLoginTests
+{
+    private static Dictionary<string, string> H(params (string K, string V)[] h) =>
+        h.ToDictionary(x => x.K, x => x.V, StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void TheOwnPageMayLogIn() =>
+        Assert.True(Materialmanager.Util.WebRemote.LoginAllowed(H(("Host", "pc:8080"), ("Origin", "http://pc:8080"), ("Content-Type", "application/json"))));
+
+    [Fact]
+    public void AForeignPageMayNotSendPinGuesses() =>
+        Assert.False(Materialmanager.Util.WebRemote.LoginAllowed(H(("Host", "192.168.1.5:8080"), ("Origin", "https://evil.example"), ("Content-Type", "application/json"))));
+
+    [Fact]
+    public void PlainTextWithoutPreflightIsRefused() =>
+        Assert.False(Materialmanager.Util.WebRemote.LoginAllowed(H(("Host", "pc:8080"), ("Content-Type", "text/plain"))));
+}

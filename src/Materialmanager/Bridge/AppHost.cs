@@ -366,7 +366,8 @@ public sealed class AppHost : IAsyncDisposable
     // ---------------------------------------------------------------- Funktionen
 
     // Eine Lambda mit „return null“ passt auf beide Überladungen; ein null-Task wird hier abgefangen.
-    private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => f(p) ?? Task.FromResult<object?>(null);
+    // Auch asynchrone im Hintergrund: was vor dem ersten Warten läuft (ffmpeg entpacken, 3MF lesen), hielte sonst das Fenster an.
+    private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => Task.Run(() => f(p) ?? Task.FromResult<object?>(null));
     // Synchrone Funktionen laufen im Hintergrund, damit lange Dateiaktionen das Fenster nicht blockieren.
     // Dialoge gehen über _form.Ui() zurück auf den Fenster-Thread.
     private void On(string name, Func<JsonElement, object?> f) => _h[name] = (p, _) => Task.Run(() => f(p));
@@ -444,7 +445,11 @@ public sealed class AppHost : IAsyncDisposable
                 s.PushEvents = s.PushEvents.Where(e => Push.Events.Contains(e)).Distinct().ToList();
                 d.Settings = s;
             });
-            if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
+            // Registry gesperrt: melden, aber Handy-Seite, Sprache und Oberfläche trotzdem anwenden (neue PIN meldet Handys ab)
+            string? autostartError = null;
+            if (s.Autostart != autostartBefore)
+                try { Util.Autostart.Set(s.Autostart); }
+                catch (Exception ex) { Log.Error("Autostart", ex); autostartError = ex.Message; }
             if (Tr.En != (s.Language == "en"))
             {
                 Tr.Set(s.Language);
@@ -461,6 +466,8 @@ public sealed class AppHost : IAsyncDisposable
                 Library.RestartWatchers();
             }
             _form.ApplyTheme(s.Theme);
+            if (autostartError != null)
+                throw new InvalidOperationException(Tr.T("Gespeichert, aber der Autostart ließ sich nicht ändern: ", "Saved, but autostart could not be changed: ") + autostartError);
             return null;
         });
         On("window.theme", p => { _form.ApplyChrome(B(p, "dark"), S(p, "bg"), S(p, "fg")); return null; });
