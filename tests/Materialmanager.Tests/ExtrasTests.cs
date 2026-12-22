@@ -228,6 +228,21 @@ public sealed class PrinterFixTests
     }
 
     [Fact]
+    public void OnlyTheSecondExternalSpoolKeepsItsOwnIdInBothFields()
+    {
+        // H2D/H3C mit zwei externen Spulen, gedruckt wird nur aus der zweiten
+        var (legacy, mapping2) = BambuPrinter.Mapping([(255, 0)], twoExternal: true);
+        Assert.Equal(255, (int)legacy[0]!);
+        Assert.Equal(255, (int)mapping2[0]!["ams_id"]!);
+        // Eine externe Spule wie bisher: 254 im alten Feld
+        var (one, _) = BambuPrinter.Mapping([(255, 0)], twoExternal: false);
+        Assert.Equal(254, (int)one[0]!);
+        // AMS-Fach 2 von Einheit 1
+        var (ams, _) = BambuPrinter.Mapping([(1, 2)], twoExternal: false);
+        Assert.Equal(6, (int)ams[0]!);
+    }
+
+    [Fact]
     public void EmptySlotMayStillFillButOtherMaterialMayNot()
     {
         var sp = new Materialmanager.Data.ScheduledPrint { Slots = ["ams:0:1"], SlotTypes = ["PLA"] };

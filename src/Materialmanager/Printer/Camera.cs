@@ -137,11 +137,23 @@ public sealed class CameraStream : IDisposable
         var header = new byte[16];
         while (!ct.IsCancellationRequested)
         {
-            await ssl.ReadExactlyAsync(header, ct);
+            // Ohne Zeitgrenze wartet das Lesen nach einem WLAN-Aussetzer ewig (die Kamera schickt nur, wir nie):
+            // nach 20 s ohne Bild gilt die Verbindung als weg, dann greift der Neustart über Failed
+            using var frame = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            frame.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                await ssl.ReadExactlyAsync(header, frame.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
             int size = BitConverter.ToInt32(header, 0);
             if (size <= 0 || size > 8_000_000) throw new IOException("Unerwartete Antwort der Kamera.");
             var img = new byte[size];
-            await ssl.ReadExactlyAsync(img, ct);
+            try
+            {
+                await ssl.ReadExactlyAsync(img, frame.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
             if (img.Length > 4 && img[0] == 0xFF && img[1] == 0xD8) Emit(img);
         }
     }

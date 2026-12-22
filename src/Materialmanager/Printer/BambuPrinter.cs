@@ -614,15 +614,13 @@ public sealed class BambuPrinter : IAsyncDisposable
         });
     }
 
-    /// <summary>Startet eine bereits auf den Drucker geladene 3MF-Datei.</summary>
-    public Task StartProject(string remoteName, int plate, List<(int amsId, int slotId)> mapping, bool useAms,
-        bool bedLeveling, bool flowCali, bool vibrationCali, bool timelapse)
+    /// <summary>Zuordnung Filament → Fach in beiden Feldern des Druckauftrags. Zwei externe Spulen (H2D/H3C):
+    /// 254 und 255 sind zwei Fächer und bleiben auch im alten Feld getrennt. Eine externe Spule: wie bisher
+    /// 254 im alten Feld, 255 im neuen.</summary>
+    public static (JsonArray Legacy, JsonArray Mapping2) Mapping(List<(int amsId, int slotId)> mapping, bool twoExternal)
     {
         var legacy = new JsonArray();
         var mapping2 = new JsonArray();
-        // Zwei externe Spulen (H2D/H3C): 254 und 255 sind zwei Fächer und bleiben auch im alten Feld getrennt.
-        // Eine externe Spule: wie bisher 254 im alten Feld, 255 im neuen.
-        var twoExternal = mapping.Any(m => m.amsId == 254);
         foreach (var (amsId, slotId) in mapping)
         {
             if (amsId < 0) { legacy.Add(-1); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 255 }); continue; }
@@ -631,6 +629,14 @@ public sealed class BambuPrinter : IAsyncDisposable
             legacy.Add(amsId >= 128 ? amsId : amsId * 4 + slotId);
             mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = slotId });
         }
+        return (legacy, mapping2);
+    }
+
+    /// <summary>Startet eine bereits auf den Drucker geladene 3MF-Datei.</summary>
+    public Task StartProject(string remoteName, int plate, List<(int amsId, int slotId)> mapping, bool useAms,
+        bool bedLeveling, bool flowCali, bool vibrationCali, bool timelapse, bool twoExternal = false)
+    {
+        var (legacy, mapping2) = Mapping(mapping, twoExternal);
         var name = Path.GetFileName(remoteName);
         return Send(new JsonObject
         {

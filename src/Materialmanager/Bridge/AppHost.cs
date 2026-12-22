@@ -589,7 +589,14 @@ public sealed class AppHost : IAsyncDisposable
             });
             return null;
         });
-        On("jobs.delete", p => { Store.Write(d => d.Jobs.RemoveAll(j => j.Id == S(p, "id"))); return null; });
+        On("jobs.delete", p =>
+        {
+            // Ein laufender Druck würde sofort neu angelegt (doppelte Hinweise, Aufnahme ohne Ende)
+            if (Store.Read(d => d.Jobs.Any(j => j.Id == S(p, "id") && j.Result == "running")))
+                throw new InvalidOperationException("Ein laufender Druck lässt sich nicht löschen.");
+            Store.Write(d => d.Jobs.RemoveAll(j => j.Id == S(p, "id")));
+            return null;
+        });
         On("jobs.note", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Note = S(p, "note"); }); return null; });
         On("jobs.add", p =>
         {

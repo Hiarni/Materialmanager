@@ -37,6 +37,9 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _firstLayerSent = new();
     // Zeitraffer, die beim Druckstart schon auf dem Drucker lagen
     private readonly ConcurrentDictionary<string, HashSet<string>> _timelapseBefore = new();
+    // Schon geholte Zeitraffer (Drucker|Pfad): ein später gerenderter des vorigen Drucks gehört nicht dem nächsten
+    private readonly ConcurrentDictionary<string, byte> _timelapseTaken = new();
+    private readonly ConcurrentDictionary<string, byte> _resumed = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
     private readonly System.Threading.Timer _scheduleTimer;
     private int _scheduleBusy;
@@ -81,6 +84,12 @@ public sealed class PrinterManager : IAsyncDisposable
         foreach (var id in _printers.Keys.Except(cfgs.Select(c => c.Id)).ToList())
             if (_printers.TryRemove(id, out var gone))
             {
+                // Lief gerade ein Druck: als abgebrochen beenden (mit Nachfrage zum Verbrauch), sonst bliebe er ewig „läuft“
+                lock (_jobGate)
+                {
+                    var running = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == id && j.Result == "running")?.Id);
+                    if (running != null) Finish(running, "cancelled", gone.Status());
+                }
                 _ = gone.DisposeAsync();
                 StopRecording(id);
                 StopCamera(id);
@@ -331,6 +340,8 @@ public sealed class PrinterManager : IAsyncDisposable
                     Finish(running, "cancelled", st);
                     running = null;
                 }
+                // Druck lief schon vor dem Programmstart: Aufnahme und Zeitraffer wieder aufnehmen
+                if (running != null && _resumed.TryAdd(running, 0) && !_lastPercent.ContainsKey(running)) Resume(p, st, running);
                 running ??= StartJob(p, st);
                 // Fortschritt am Druck merken (erst nach dem Beenden des vorigen, sonst bekäme der den neuen Wert)
                 if (_lastPercent.GetValueOrDefault(running, -1) != st.Percent)
@@ -396,16 +407,35 @@ public sealed class PrinterManager : IAsyncDisposable
         Notify?.Invoke("job.started", new { id = job.Id, name = job.Name, printer = st.Name });
         PushRequest?.Invoke("started", Tr.T("Druck gestartet", "Print started"), Tr.T($"{Library.StripExt(job.Name)} auf {st.Name}", $"{Library.StripExt(job.Name)} on {st.Name}"), "info", null);
 
-        // Druck wurde z. B. aus Bambu Studio gestartet: 3MF vom Drucker holen, um den Verbrauch zu kennen
-        if (local == null) _ = FetchJobFileFromPrinter(p.Config, job.Id, st);
+        // Druck wurde z. B. aus Bambu Studio gestartet: die 3MF vom Drucker ist die gedruckte. Eine gleichnamige lokale
+        // kann ungeslict oder älter sein; sie gibt nur vorläufige Werte, bis die vom Drucker da ist.
+        if (pend == null) _ = FetchJobFileFromPrinter(p.Config, job.Id, st);
         if (_store.Read(d => d.Settings.FetchTimelapse)) _ = RememberTimelapses(p.Config, job.Id);
-        if (_store.Read(d => d.Settings.RecordVideo) && !_recs.ContainsKey(st.Id))
-            Task.Run(() =>
-            {
-                try { StartRecording(st.Id, job.Id, false); }
-                catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + ex.Message }); }
-            });
+        if (_store.Read(d => d.Settings.RecordVideo)) AutoRecord(st.Id, job.Id);
         return job.Id;
+    }
+
+    /// <summary>Automatische Aufnahme für einen Druck. Eine noch laufende automatische (Nachlauf des vorigen Drucks)
+    /// endet zuerst; eine von Hand gestartete bleibt unangetastet.</summary>
+    private void AutoRecord(string printerId, string jobId) => Task.Run(() =>
+    {
+        try
+        {
+            if (_recs.TryGetValue(printerId, out var old))
+            {
+                if (old.Manual || old.JobId == jobId) return;
+                StopRecording(printerId, old.JobId);
+            }
+            StartRecording(printerId, jobId, false);
+        }
+        catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) }); }
+    });
+
+    private void Resume(BambuPrinter p, PrinterStatus st, string jobId)
+    {
+        var s = _store.Read(d => d.Settings);
+        if (s.RecordVideo && !_recs.ContainsKey(st.Id)) AutoRecord(st.Id, jobId);
+        if (s.FetchTimelapse && !_timelapseBefore.ContainsKey(jobId)) _ = RememberTimelapses(p.Config, jobId);
     }
 
     /// <summary>Während des Drucks: „fast fertig“ und Foto nach der ersten Schicht, je einmal.</summary>
@@ -465,8 +495,7 @@ public sealed class PrinterManager : IAsyncDisposable
         string? ff = null;
         if (kind != "jpeg")
         {
-            var (mode, custom) = _store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
-            ff = Util.Ffmpeg.Resolve(mode, custom, extract: true)?.Path;
+            ff = ResolveFfmpeg();
             if (ff == null) return null;
         }
         return await CameraStream.SnapshotAsync(p.Config, kind, ff, TimeSpan.FromSeconds(20));
@@ -729,7 +758,7 @@ public sealed class PrinterManager : IAsyncDisposable
             try
             {
                 var fresh = (await PrinterStorage.List(cfg, "/timelapse"))
-                    .Where(f => !f.IsDir && IsVideo(f.Name) && !before.Contains(f.Path) && f.Size > 0)
+                    .Where(f => !f.IsDir && IsVideo(f.Name) && !before.Contains(f.Path) && f.Size > 0 && !_timelapseTaken.ContainsKey(cfg.Id + "|" + f.Path))
                     .OrderByDescending(f => f.Modified).FirstOrDefault();
                 if (fresh == null) continue;
                 // Wird die Datei noch geschrieben? Größe kurz vergleichen
@@ -746,6 +775,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     await PrinterStorage.Download(cfg, fresh.Path, part);
                     File.Move(part, target);
+                    _timelapseTaken[cfg.Id + "|" + fresh.Path] = 0;
                 }
                 catch
                 {
@@ -928,7 +958,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         var useAms = slots.Any(s => s != null && s.StartsWith("ams:"));
         _pending[printerId] = new PendingStart { Name = safe, LocalPath = localPath, Plate = plate, Slots = slots };
-        await p.StartProject("/" + safe, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse);
+        await p.StartProject("/" + safe, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse, st.External.Count > 1);
     }
 
     // ---------------------------------------------------------------- Videoaufnahme
@@ -936,10 +966,19 @@ public sealed class PrinterManager : IAsyncDisposable
     public static string RecordDir(Settings s) => s.RecordFolder is { Length: > 0 } f ? f
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Materialmanager Aufnahmen");
 
+    private (string Key, string? Path, DateTime At) _ffCache;
+
+    /// <summary>ffmpeg nur alle paar Minuten neu suchen: die Suche startet jedes installierte ffmpeg einmal
+    /// (die Handy-Seite holt alle 4 Sekunden ein Bild).</summary>
     private string? ResolveFfmpeg()
     {
         var (mode, custom) = _store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
-        return Util.Ffmpeg.Resolve(mode, custom, extract: true)?.Path;
+        var key = mode + "|" + custom;
+        var c = _ffCache;
+        if (c.Key == key && c.Path != null && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(5) && File.Exists(c.Path)) return c.Path;
+        var path = Util.Ffmpeg.Resolve(mode, custom, extract: true)?.Path;
+        _ffCache = (key, path, DateTime.UtcNow);
+        return path;
     }
 
     /// <summary>Startet eine Aufnahme. Läuft die Liveansicht, bekommt sie ihre Bilder danach aus der Aufnahme.</summary>
@@ -963,7 +1002,9 @@ public sealed class PrinterManager : IAsyncDisposable
             CameraStream cam;
             try { cam = new CameraStream(p.Config, kind, ResolveFfmpeg(), path); }
             catch { try { File.Delete(path); } catch { } throw; }
-            var wasLive = _cams.TryRemove(printerId, out var live);
+            bool wasLive;
+            CameraStream? live;
+            lock (_camGate) { wasLive = _cams.TryRemove(printerId, out live); _liveViaRec.TryRemove(printerId, out _); }
             live?.Dispose();
             var video = new VideoFile { Path = path, PrinterId = printerId, JobId = jobId, Manual = manual, Part = part };
             var session = new RecSession { Stream = cam, VideoId = video.Id, JobId = jobId, Manual = manual, Part = part };
@@ -1099,35 +1140,47 @@ public sealed class PrinterManager : IAsyncDisposable
 
     // ---------------------------------------------------------------- Kamera
 
+    // Start und Stopp der Liveansicht nie gleichzeitig: sonst bleibt ein unsichtbarer Strom bis zum Beenden offen
+    private readonly object _camGate = new();
+    private volatile bool _disposing;
+
     public void StartCamera(string printerId)
     {
+        if (_disposing) return;
         var p = Get(printerId);
-        // Läuft eine Aufnahme, kommen die Bilder von dort (eine Verbindung zur Kamera genügt)
-        if (_recs.ContainsKey(printerId))
+        lock (_camGate)
         {
-            _liveViaRec[printerId] = 0;
-            return;
+            // Läuft eine Aufnahme, kommen die Bilder von dort (eine Verbindung zur Kamera genügt)
+            if (_recs.ContainsKey(printerId))
+            {
+                _liveViaRec[printerId] = 0;
+                return;
+            }
+            StopCamera(printerId);
+            var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
+            if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
+            var ff = kind != "jpeg" ? ResolveFfmpeg() : null;
+            var cam = new CameraStream(p.Config, kind, ff);
+            cam.Frame += f => CameraFrame?.Invoke(printerId, f);
+            cam.Failed += e => { CameraFailed?.Invoke(printerId, e); StopCamera(printerId, cam); };
+            _cams[printerId] = cam;
+            cam.Start();
         }
-        StopCamera(printerId);
-        var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
-        if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
-        string? ff = null;
-        if (kind != "jpeg")
-        {
-            var (mode, custom) = _store.Read(d => (d.Settings.FfmpegMode, d.Settings.FfmpegPath));
-            ff = Util.Ffmpeg.Resolve(mode, custom, extract: true)?.Path;
-        }
-        var cam = new CameraStream(p.Config, kind, ff);
-        cam.Frame += f => CameraFrame?.Invoke(printerId, f);
-        cam.Failed += e => { CameraFailed?.Invoke(printerId, e); StopCamera(printerId); };
-        _cams[printerId] = cam;
-        cam.Start();
     }
 
-    public void StopCamera(string printerId)
+    public void StopCamera(string printerId) => StopCamera(printerId, null);
+
+    /// <summary>only: nur genau diesen Strom beenden (ein Fehler des alten darf keinen neuen beenden).</summary>
+    private void StopCamera(string printerId, CameraStream? only)
     {
-        _liveViaRec.TryRemove(printerId, out _);
-        if (_cams.TryRemove(printerId, out var c)) c.Dispose();
+        CameraStream? c;
+        lock (_camGate)
+        {
+            if (only != null && (!_cams.TryGetValue(printerId, out var cur) || cur != only)) return;
+            _liveViaRec.TryRemove(printerId, out _);
+            _cams.TryRemove(printerId, out c);
+        }
+        c?.Dispose();
     }
 
     public void StopAllCameras()
@@ -1137,6 +1190,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _disposing = true;   // eine endende Aufnahme startet sonst die Liveansicht neu
         await _scheduleTimer.DisposeAsync();
         StopAllCameras();
         foreach (var id in _recs.Keys.ToList()) StopRecording(id);
