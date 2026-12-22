@@ -109,8 +109,11 @@
   }
 
   async function deleteRemote(f: RemoteFile) {
+    // Der Drucker, zu dem die Liste gehört; ein Wechsel während der Rückfrage löscht nicht auf dem neuen
+    const forId = id
     const ok = await app.confirm(t('Vom Drucker löschen?'), t('„{name}“ wird vom Speicher des Druckers gelöscht.', { name: f.name }), t('Löschen'), true)
-    if (ok && (await app.run('printer.fileDelete', { id, path: f.path }, t('Gelöscht'))) !== undefined) loadStorage()
+    if (!ok || forId !== id) return
+    if ((await app.run('printer.fileDelete', { id: forId, path: f.path }, t('Gelöscht'))) !== undefined) loadStorage()
   }
 
   function humidityText(a: { humidity: number | null; humidityLevel: number | null }) {
