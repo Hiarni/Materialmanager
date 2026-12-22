@@ -319,9 +319,26 @@ public sealed class PrinterGapTests
     {
         var now = new DateTime(2026, 12, 23, 8, 0, 0);
         var seen = new DateTime(2026, 12, 22, 23, 0, 0);
-        Assert.Equal(seen, PrinterManager.JobEnd(now, seen));
-        Assert.Equal(now, PrinterManager.JobEnd(now, now.AddMinutes(-1)));
-        Assert.Equal(now, PrinterManager.JobEnd(now, default));   // Programm war zu: Ende unbekannt
+        // PC schlief um 23:00 ein, der Drucker kündigte noch 7,5 Stunden an: Ende 06:30, nicht 23:00
+        Assert.Equal(seen.AddMinutes(450), PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 450)));
+        // Restzeit länger als die Lücke: höchstens jetzt
+        Assert.Equal(now, PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 900)));
+        // Keine Restzeit bekannt: die letzte Meldung
+        Assert.Equal(seen, PrinterManager.JobEnd(now, new PrinterManager.Sighting(seen, 0)));
+        Assert.Equal(now, PrinterManager.JobEnd(now, new PrinterManager.Sighting(now.AddMinutes(-1), 0)));
+        Assert.Equal(now, PrinterManager.JobEnd(now, null));   // Programm war zu: Ende unbekannt
+    }
+
+    [Fact]
+    public void APrintThatRanOutDuringTheGapCountsAsFinished()
+    {
+        var now = new DateTime(2026, 12, 23, 8, 0, 0);
+        var seen = new PrinterManager.Sighting(new DateTime(2026, 12, 22, 23, 0, 0), 450);
+        Assert.Equal("finished", PrinterManager.ResultAfterGap("cancelled", seen, now));
+        Assert.Equal("failed", PrinterManager.ResultAfterGap("failed", seen, now));
+        Assert.Equal("cancelled", PrinterManager.ResultAfterGap("cancelled", seen with { RemainingMin = 900 }, now));
+        Assert.Equal("cancelled", PrinterManager.ResultAfterGap("cancelled", seen with { At = now.AddMinutes(-2) }, now));
+        Assert.Equal("cancelled", PrinterManager.ResultAfterGap("cancelled", null, now));
     }
 
     [Fact]

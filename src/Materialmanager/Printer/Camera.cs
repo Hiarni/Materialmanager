@@ -124,7 +124,7 @@ public sealed class CameraStream : IDisposable
         cto.CancelAfter(8000);
         await tcp.ConnectAsync(_cfg.Host.Trim(), 6000, cto.Token);
         await using var ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
-        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = _cfg.Host.Trim() }, ct);
+        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = _cfg.Host.Trim() }, cto.Token);
 
         var auth = new byte[80];
         BitConverter.GetBytes(0x40u).CopyTo(auth, 0);
@@ -132,7 +132,7 @@ public sealed class CameraStream : IDisposable
         Encoding.ASCII.GetBytes("bblp").CopyTo(auth, 16);
         var code = Encoding.ASCII.GetBytes(_cfg.AccessCode.Trim());
         Array.Copy(code, 0, auth, 48, Math.Min(32, code.Length));
-        await ssl.WriteAsync(auth, ct);
+        await ssl.WriteAsync(auth, cto.Token);
 
         var header = new byte[16];
         while (!ct.IsCancellationRequested)
@@ -184,9 +184,19 @@ public sealed class CameraStream : IDisposable
         var frame = new MemoryStream();
         bool inFrame = false;
         byte prev = 0;
+        var first = true;
         while (!ct.IsCancellationRequested)
         {
-            int n = await stream.ReadAsync(buf, ct);
+            // RTSP über TCP schickt von sich aus nichts: nach Ruhezustand oder WLAN-Aussetzer wartete ffmpeg sonst ewig.
+            // Kommt nichts mehr, gilt die Verbindung als weg, dann greift der Neustart über Failed.
+            int n;
+            using (var rd = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                rd.CancelAfter(TimeSpan.FromSeconds(first ? 30 : 20));
+                try { n = await stream.ReadAsync(buf, rd.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
+            }
+            first = false;
             if (n <= 0) break;
             for (int i = 0; i < n; i++)
             {

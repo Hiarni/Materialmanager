@@ -39,7 +39,9 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _timelapseTaken = new();
     private readonly ConcurrentDictionary<string, byte> _resumed = new();
     // Letzte Statusmeldung je Druck während des Drucks (für das Ende nach einer Verbindungslücke)
-    private readonly ConcurrentDictionary<string, DateTime> _seen = new();
+    private readonly ConcurrentDictionary<string, Sighting> _seen = new();
+    /// <summary>Letzte Meldung eines laufenden Drucks: wann, und wie viele Minuten der Drucker noch angab.</summary>
+    public readonly record struct Sighting(DateTime At, int RemainingMin);
     // Automatische Aufnahme, die ungewollt geendet hat (Drucker weg, Daten geändert): Druck-ID → nächster Teil.
     // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
@@ -342,6 +344,7 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             var (running, runningName, runningPct) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
                 ? (rj.Id, rj.Name, rj.Percent) : ((string?)null, (string?)null, (int?)null));
+            var runningId = running;
 
             if (printing && !string.IsNullOrWhiteSpace(st.File))
             {
@@ -360,9 +363,12 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Druck lief schon vor dem Programmstart: Aufnahme und Zeitraffer wieder aufnehmen
                 if (running != null && _resumed.TryAdd(running, 0) && !_lastPercent.ContainsKey(running)) Resume(p, st, running);
                 running ??= StartJob(p, st);
-                _seen[running] = DateTime.Now;
-                // Fortschritt am Druck merken (erst nach dem Beenden des vorigen, sonst bekäme der den neuen Wert)
-                if (_lastPercent.GetValueOrDefault(running, -1) != st.Percent)
+                _seen[running] = new Sighting(DateTime.Now, st.RemainingMin);
+                // Fortschritt am Druck merken (erst nach dem Beenden des vorigen, sonst bekäme der den neuen Wert).
+                // Ein niedrigerer Wert vor dem eigentlichen Drucken (Vorbereitung meldet 0 %) bleibt ungespeichert,
+                // sonst erkennt das Drucken danach einen Neustart derselben Datei nicht mehr.
+                var lowerBeforeRunning = st.Stage != "RUNNING" && running == runningId && st.Percent < (runningPct ?? 0);
+                if (!lowerBeforeRunning && _lastPercent.GetValueOrDefault(running, -1) != st.Percent)
                 {
                     _lastPercent[running] = st.Percent;
                     var (jid, pct) = (running, st.Percent);
@@ -418,8 +424,19 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Ende eines Drucks: jetzt, außer das Programm hat den Drucker länger als 10 Minuten nicht mehr gesehen
     /// (PC im Ruhezustand, WLAN weg). Dann die letzte Meldung, sonst zählen die Stunden ohne Verbindung mit.
     /// War das Programm selbst zu, ist das Ende unbekannt: dann wie bisher jetzt.</summary>
-    public static DateTime JobEnd(DateTime now, DateTime seen) =>
-        seen != default && now - seen > TimeSpan.FromMinutes(10) ? seen : now;
+    public static DateTime JobEnd(DateTime now, Sighting? seen)
+    {
+        if (seen is not { } s || now - s.At <= TimeSpan.FromMinutes(10)) return now;
+        // Der Drucker druckte in der Lücke weiter: Ende, wie er es zuletzt angekündigt hat, höchstens jetzt
+        var planned = s.At.AddMinutes(Math.Max(0, s.RemainingMin));
+        return planned < now ? planned : now;
+    }
+
+    /// <summary>„Abgebrochen“ nur geraten (Drucker meldet nach einer Lücke „bereit“ oder eine andere Datei):
+    /// war die angekündigte Restzeit bis dahin um, gilt der Druck als fertig.</summary>
+    public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
+        result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0
+            && s.At.AddMinutes(s.RemainingMin) <= now ? "finished" : result;
 
     /// <summary>Derselbe Dateiname, aber ein neuer Durchlauf: Fortschritt um mehr als 20 Punkte gesunken.</summary>
     public static bool NewRunOfSameFile(int? storedPercent, PrinterStatus st) =>
@@ -513,6 +530,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 StopRecording(printerId, old.JobId);
             }
             StartRecording(printerId, jobId, false);
+            // Druck schon während des Startens zu Ende (gleich abgebrochen): keine Aufnahme ohne Druck
+            if (!_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) StopRecording(printerId, jobId);
         }
         catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) }); }
     });
@@ -647,6 +666,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (job == null || job.Booked) return;
                 job.Filaments.Clear();
                 FillFilaments(job, local, st, null);
+                // Nicht geslict oder nicht lesbar: lieber die nächste Kopie probieren, als die Verbrauchsliste zu leeren
+                if (!job.Filaments.Any(f => f.Grams > 0)) continue;
                 var ended = false;
                 var thumb = ModelReader.Thumbnail(local, job.Plate) ?? ModelReader.Thumbnail(local);
                 string? thumbUrl = null;
@@ -694,7 +715,12 @@ public sealed class PrinterManager : IAsyncDisposable
         _firstLayerSent.TryRemove(jobId, out _);
         _lastPercent.TryRemove(jobId, out _);
         _recLost.TryRemove(jobId, out _);
-        _seen.TryRemove(jobId, out var seen);
+        var now = DateTime.Now;
+        // Nach einer Lücke (Ruhezustand): ist die gemeldete Restzeit inzwischen um, war der Druck fertig,
+        // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
+        _seen.TryRemove(jobId, out var seenEntry);
+        Sighting? seen = seenEntry == default ? null : seenEntry;
+        result = ResultAfterGap(result, seen, now);
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
@@ -706,7 +732,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 j.ErrorCode = st.PrintErrorCode ?? hms?.Code;
                 j.ErrorText = st.PrintErrorText ?? hms?.Text;
             }
-            var end = JobEnd(DateTime.Now, seen);
+            var end = JobEnd(now, seen);
             j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, (end - started).TotalSeconds);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
@@ -1075,6 +1101,8 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Startet eine Aufnahme. Läuft die Liveansicht, bekommt sie ihre Bilder danach aus der Aufnahme.</summary>
     public VideoFile StartRecording(string printerId, string? jobId, bool manual, int part = 1)
     {
+        // Beim Beenden keine neue Aufnahme mehr: ffmpeg liefe sonst nach dem Programm weiter
+        if (_disposing) throw new InvalidOperationException("Das Programm wird gerade beendet.");
         var p = Get(printerId);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
@@ -1093,17 +1121,20 @@ public sealed class PrinterManager : IAsyncDisposable
             CameraStream cam;
             try { cam = new CameraStream(p.Config, kind, ResolveFfmpeg(), path); }
             catch { try { File.Delete(path); } catch { } throw; }
-            bool wasLive;
-            CameraStream? live;
-            // Lief die Liveansicht schon über die vorige Aufnahme (neuer Teil nach Aussetzer), bleibt sie dabei
-            lock (_camGate) { wasLive = _cams.TryRemove(printerId, out live) | _liveViaRec.TryRemove(printerId, out _); }
-            live?.Dispose();
             var video = new VideoFile { Path = path, PrinterId = printerId, JobId = jobId, Manual = manual, Part = part };
             var session = new RecSession { Stream = cam, VideoId = video.Id, JobId = jobId, Manual = manual, Part = part };
             cam.Frame += f => { if (_liveViaRec.ContainsKey(printerId)) CameraFrame?.Invoke(printerId, f); };
             cam.Failed += e => OnRecordingFailed(printerId, session, e);
-            _recs[printerId] = session;
-            if (wasLive) _liveViaRec[printerId] = 0;
+            CameraStream? live;
+            // Im Kamera-Lock eintragen: eine gleichzeitig geöffnete Liveansicht sieht die Aufnahme und öffnet keine zweite Verbindung.
+            // Lief die Liveansicht schon über die vorige Aufnahme (neuer Teil nach Aussetzer), bleibt sie dabei.
+            lock (_camGate)
+            {
+                var wasLive = _cams.TryRemove(printerId, out live) | _liveViaRec.TryRemove(printerId, out _);
+                _recs[printerId] = session;
+                if (wasLive) _liveViaRec[printerId] = 0;
+            }
+            live?.Dispose();
             _store.Write(d => d.Videos.Add(video));
             cam.Start();
             Log.Info("Aufnahme", $"Start {path}");
