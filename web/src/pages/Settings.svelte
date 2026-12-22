@@ -54,7 +54,7 @@
     await app.loadRoots()
   }
 
-  async function pickFolder(key: 'queueFolder' | 'archiveFolder', title: string) {
+  async function pickFolder(key: 'queueFolder' | 'archiveFolder' | 'downloadsFolder', title: string) {
     const path = await app.run<string | null>('dialog.folder', { title, start: s[key] })
     if (path) {
       await save({ [key]: path })
@@ -292,6 +292,35 @@
             <input type="range" min="120" max="300" step="10" value={s.thumbSize} onchange={(e) => save({ thumbSize: +(e.currentTarget as HTMLInputElement).value })} />
             <span class="num muted val">{s.thumbSize} px</span>
           </div>
+          <div class="line">
+            <div class="grow"><strong>Größe der Oberfläche</strong><span class="muted small">Alles größer oder kleiner, auch mit Strg + Plus, Strg + Minus und Strg + 0.</span></div>
+            <input type="range" min="0.8" max="1.5" step="0.1" value={s.uiZoom || 1} onchange={(e) => save({ uiZoom: +(e.currentTarget as HTMLInputElement).value })} />
+            <span class="num muted val">{Math.round((s.uiZoom || 1) * 100)} %</span>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>Zeilenhöhe in Tabellen</strong><span class="muted small">Für Spulen, Dateien, Düsen und den Verlauf.</span></div>
+            <div class="seg">
+              <button class:on={s.rowHeight === 'compact'} onclick={() => save({ rowHeight: 'compact' })}>Eng</button>
+              <button class:on={(s.rowHeight ?? 'normal') === 'normal'} onclick={() => save({ rowHeight: 'normal' })}>Normal</button>
+              <button class:on={s.rowHeight === 'roomy'} onclick={() => save({ rowHeight: 'roomy' })}>Weit</button>
+            </div>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>Größe der Spulenkarten</strong><span class="muted small">Im Regal und bei den Marken; auch direkt über den Regler auf der Seite „Spulen“.</span></div>
+            <input type="range" min="150" max="280" step="10" value={s.spoolCardSize || 184} onchange={(e) => save({ spoolCardSize: +(e.currentTarget as HTMLInputElement).value })} />
+            <span class="num muted val">{s.spoolCardSize || 184} px</span>
+          </div>
+          <div class="line">
+            <div class="grow">
+              <strong>Tabellen</strong>
+              <span class="muted small">Spalten wählst du über das Spalten-Symbol rechts im Tabellenkopf, die Breite ziehst du am Spaltenrand, ein Klick auf den Kopf sortiert. {Object.keys(s.tables ?? {}).length ? `${Object.keys(s.tables).length} angepasst.` : 'Noch keine angepasst.'}</span>
+            </div>
+            <button class="btn sm" disabled={!Object.keys(s.tables ?? {}).length} onclick={() => save({ tables: {} })}>Alle zurücksetzen</button>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>Darstellung zurücksetzen</strong><span class="muted small">Größen, Dichte, Zeilenhöhe und Tabellen wieder wie am Anfang. Farben bleiben.</span></div>
+            <button class="btn sm" onclick={() => save({ uiZoom: 1, rowHeight: 'normal', spoolCardSize: 184, thumbSize: 180, density: 'comfortable', tables: {} })}>Zurücksetzen</button>
+          </div>
         </div>
       </section>
 
@@ -361,8 +390,14 @@
           </div>
           <div class="line">
             <Icon name="archive" size={17} />
-            <div class="grow"><strong>Archiv</strong><span class="muted small ellipsis">{s.archiveFolder || 'nicht gesetzt'}</span></div>
-            <button class="btn sm" onclick={() => pickFolder('archiveFolder', 'Ordner für das Archiv wählen')}>Ändern</button>
+            <div class="grow"><strong>Gedruckt</strong><span class="muted small ellipsis">{s.archiveFolder || 'nicht gesetzt'}</span></div>
+            <button class="btn sm" onclick={() => pickFolder('archiveFolder', 'Ordner für gedruckte Dateien wählen')}>Ändern</button>
+          </div>
+          <div class="line">
+            <Icon name="download" size={17} />
+            <div class="grow"><strong>Downloads</strong><span class="muted small ellipsis">{s.downloadsFolder || 'Download-Ordner von Windows'}</span></div>
+            {#if s.downloadsFolder}<button class="btn sm ghost" onclick={() => save({ downloadsFolder: '' })}>Standard</button>{/if}
+            <button class="btn sm" onclick={() => pickFolder('downloadsFolder', 'Download-Ordner wählen')}>Ändern</button>
           </div>
           <div class="line">
             <div class="grow"><strong>Beim Einreihen</strong><span class="muted small">Verschieben hält die Bibliothek aufgeräumt, Kopieren lässt das Original liegen.</span></div>
@@ -517,7 +552,7 @@
       <section id="set-notify" class="group">
         <h2>Hinweise</h2>
         <div class="panel box">
-          {#snippet note(key: 'notifyPrintDone' | 'notifyPrintError' | 'notifyLowStock' | 'notifyUpdate' | 'notifyMaintenance', title: string, desc: string)}
+          {#snippet note(key: 'notifyPrintDone' | 'notifyPrintError' | 'notifyLowStock' | 'notifyUpdate' | 'notifyMaintenance' | 'notifyDownloads', title: string, desc: string)}
             <label class="line check-line">
               <div class="grow"><strong>{title}</strong><span class="muted small">{desc}</span></div>
               <input type="checkbox" class="toggle" checked={s[key]} onchange={(e) => save({ [key]: (e.currentTarget as HTMLInputElement).checked })} />
@@ -527,6 +562,7 @@
           {@render note('notifyPrintError', 'Druck abgebrochen oder fehlgeschlagen', 'Auch wenn der Drucker den Druck wegen eines Fehlers stoppt.')}
           {@render note('notifyLowStock', 'Spule wird knapp', `Einmal je Spule, sobald sie unter die Warngrenze fällt (Standard ${s.lowStockGrams} g).`)}
           {@render note('notifyMaintenance', 'Wartung fällig', 'Einmal je Aufgabe, bis sie als erledigt markiert ist.')}
+          {@render note('notifyDownloads', 'Neue Druckdatei in den Downloads', 'Sobald der Browser eine 3MF-, STL- oder STEP-Datei fertig geladen hat.')}
           {@render note('notifyUpdate', 'Neue Programmversion', 'Nur wenn unter „Programm-Update“ nicht „Aus“ gewählt ist.')}
           <label class="line check-line">
             <div class="grow"><strong>Ruhezeit</strong><span class="muted small">In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben.</span></div>

@@ -155,7 +155,29 @@ export function shopUrlFor(s: Pick<Spool, 'brand' | 'material' | 'variant' | 'co
   }
   const b = BRANDS[s.brand] ?? Object.values(BRANDS).find((x) => x.name.toLowerCase() === s.brand.trim().toLowerCase())
   const q = [s.material, s.variant, s.colorName].filter(Boolean).join(' ')
-  if (b?.search) return { url: fill(b.search, q), label: `${b.name}-Shop` }
+  if (b?.search && q) return { url: fill(b.search, q), label: `${b.name}-Shop` }
   if (b) return { url: b.home, label: `${b.name}-Shop` }
   return { url: compareUrl([s.brand, q].filter(Boolean).join(' ') + ' Filament'), label: 'Preisvergleich' }
+}
+
+/** Gängige Varianten (Sorten-Zusatz hinter dem Material). */
+export const VARIANTS = ['Basic', 'Matte', 'Silk', 'Silk+', 'HF', 'Tough', 'Translucent', 'Galaxy', 'Sparkle', 'Metal', 'Marble', 'Wood', 'Glow', 'CF', 'GF', 'Pro', 'Gradient', 'Lite', 'Aero']
+
+/** Sorten (Material + Variante) einer Marke aus der eingebauten Filament-Liste. */
+export function catalogSorts(brand: string): { material: string; variant: string }[] {
+  const seen = new Set<string>()
+  const out: { material: string; variant: string }[] = []
+  for (const c of CATALOG) {
+    if (c.brand.toLowerCase() !== brand.trim().toLowerCase()) continue
+    const k = `${c.material}|${c.variant}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push({ material: c.material, variant: c.variant })
+  }
+  return out
+}
+
+/** Shop der Marke: eigener Link aus der Markenliste, sonst Hersteller-Shop, sonst Preisvergleich. */
+export function brandShop(name: string, own?: string): { url: string; label: string } {
+  return shopUrlFor({ brand: name, material: '', variant: '', colorName: '', shopUrl: own ?? '' })
 }

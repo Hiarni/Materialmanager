@@ -3,9 +3,11 @@
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
-  import type { Spool } from '../lib/types'
-  import { grams, pct, spoolTitle, colorFamily, FAMILY_SWATCH, relative, money, pricePerKg, toCsv, today, lowLimit } from '../lib/util'
-  import { call } from '../lib/api'
+  import DataTable, { type Column } from '../lib/components/DataTable.svelte'
+  import BrandEditor from '../dialogs/BrandEditor.svelte'
+  import type { BrandInfo, Spool } from '../lib/types'
+  import { grams, pct, spoolTitle, colorFamily, FAMILY_SWATCH, relative, money, pricePerKg, toCsv, today, lowLimit, date, kg } from '../lib/util'
+  import { brandShop, catalogSorts } from '../lib/filaments'
 
   let query = $state('')
   let material = $state<string | null>(app.spoolFilter?.material ?? null)
@@ -14,90 +16,191 @@
   let location = $state<string>(app.spoolFilter?.location ?? '')
   let lowOnly = $state(app.spoolFilter?.low ?? false)
   let sort = $state<'used' | 'remaining' | 'brand' | 'material' | 'color' | 'number' | 'added'>('material')
+  let brandSort = $state<'count' | 'name' | 'weight'>('count')
   let selected = $state<Set<string>>(new Set())
   let lastClicked: string | null = null
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  let brandEdit = $state<{ brand: BrandInfo | null } | null>(null)
+  // Ein Filter von der Übersicht (z. B. „knapp“) zeigt alle Spulen, nicht die Marken
+  let forceAll = $state(!!app.spoolFilter)
   app.spoolFilter = null
 
-  const view = $derived(app.data.settings.spoolView)
-  const isLowSpool = (s: Spool) => s.status === 'active' && s.remaining < lowLimit(s, app.data.settings)
+  const s = $derived(app.data.settings)
+  const view = $derived(s.spoolView)
+  const cardSize = $derived(s.spoolCardSize || 184)
+  const browse = $derived(forceAll || query.trim() ? 'all' : s.spoolBrowse)
+  const isLowSpool = (x: Spool) => x.status === 'active' && x.remaining < lowLimit(x, s)
+  const NO_BRAND = '\u0000'
+  const sortKey = (m: string, v: string) => `${m}|${v}`
+  const sortName = (m: string, v: string) => [m, v].filter(Boolean).join(' ')
+  const sameBrand = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-  const byStatus = $derived(app.data.spools.filter((s) => status === 'all' || s.status === status))
+  const byStatus = $derived(app.data.spools.filter((x) => (status === 'all' || x.status === status) && (!lowOnly || isLowSpool(x))))
+
+  // ------------------------------------------------------------ Marken → Sorten → Spulen
+
+  const brandTiles = $derived.by(() => {
+    const names: string[] = []
+    for (const b of app.data.brands) if (!names.some((n) => sameBrand(n, b.name))) names.push(b.name)
+    for (const x of app.data.spools) if (x.brand.trim() && !names.some((n) => sameBrand(n, x.brand.trim()))) names.push(x.brand.trim())
+    if (app.data.spools.some((x) => !x.brand.trim())) names.push(NO_BRAND)
+    const tiles = names.map((name) => {
+      const all = app.data.spools.filter((x) => (name === NO_BRAND ? !x.brand.trim() : sameBrand(x.brand.trim(), name)))
+      const list = byStatus.filter((x) => all.includes(x))
+      const info = app.data.brands.find((b) => sameBrand(b.name, name))
+      const sorts = new Set([...all.map((x) => sortKey(x.material, x.variant)), ...(info?.sorts ?? []).map((y) => sortKey(y.material, y.variant))])
+      const colors: string[] = []
+      for (const x of [...list].sort((a, b) => b.remaining - a.remaining)) if (!colors.includes(x.colors[0])) colors.push(x.colors[0])
+      return { name, info, list, total: list.reduce((a, x) => a + x.remaining, 0), low: list.filter(isLowSpool).length, sorts: sorts.size, colors: colors.slice(0, 7) }
+    })
+    type T = (typeof tiles)[number]
+    // Bei Filtern (leer, knapp …) nur Marken mit Treffern zeigen
+    const shown = status === 'active' && !lowOnly ? tiles : tiles.filter((t) => t.list.length)
+    const cmp = {
+      count: (a: T, b: T) => b.list.length - a.list.length || a.name.localeCompare(b.name),
+      name: (a: T, b: T) => a.name.localeCompare(b.name),
+      weight: (a: T, b: T) => b.total - a.total || a.name.localeCompare(b.name),
+    }[brandSort]
+    return shown.sort((a, b) => (a.name === NO_BRAND ? 1 : b.name === NO_BRAND ? -1 : cmp(a, b)))
+  })
+
+  const brand = $derived(app.spoolBrand)
+  const brandInfo = $derived(brand && brand !== NO_BRAND ? app.data.brands.find((b) => sameBrand(b.name, brand)) : undefined)
+  const brandLabel = (n: string) => (n === NO_BRAND ? 'Ohne Marke' : n)
+  const inBrand = $derived(brand == null ? [] : byStatus.filter((x) => (brand === NO_BRAND ? !x.brand.trim() : sameBrand(x.brand.trim(), brand))))
+
+  const sortTiles = $derived.by(() => {
+    if (brand == null) return []
+    const all = app.data.spools.filter((x) => (brand === NO_BRAND ? !x.brand.trim() : sameBrand(x.brand.trim(), brand)))
+    const keys: { m: string; v: string }[] = []
+    const add = (m: string, v: string) => {
+      if (!keys.some((k) => sameBrand(k.m, m) && sameBrand(k.v, v))) keys.push({ m, v })
+    }
+    for (const x of all) add(x.material, x.variant)
+    for (const y of brandInfo?.sorts ?? []) add(y.material, y.variant)
+    const tiles = keys.map(({ m, v }) => {
+      const list = inBrand.filter((x) => sameBrand(x.material, m) && sameBrand(x.variant, v))
+      const colors: string[] = []
+      for (const x of list) if (!colors.includes(x.colors[0])) colors.push(x.colors[0])
+      return { key: sortKey(m, v), m, v, list, total: list.reduce((a, x) => a + x.remaining, 0), low: list.filter(isLowSpool).length, colors }
+    })
+    const shown = status === 'active' && !lowOnly ? tiles : tiles.filter((t) => t.list.length)
+    return shown.sort((a, b) => Number(b.list.length > 0) - Number(a.list.length > 0) || a.m.localeCompare(b.m) || a.v.localeCompare(b.v))
+  })
+  // Sorten der Marke aus der Filament-Liste, die weder im Bestand noch angelegt sind
+  const moreSorts = $derived(brand && brand !== NO_BRAND ? catalogSorts(brand).filter((c) => !sortTiles.some((t) => sameBrand(t.m, c.material) && sameBrand(t.v, c.variant))) : [])
+
+  const sortSel = $derived(app.spoolSort)
+  const sortParts = $derived(sortSel ? { m: sortSel.split('|')[0], v: sortSel.split('|').slice(1).join('|') } : null)
+  const inSort = $derived(sortParts ? inBrand.filter((x) => sameBrand(x.material, sortParts.m) && sameBrand(x.variant, sortParts.v)) : [])
+
+  function openBrand(name: string | null) {
+    app.spoolBrand = name
+    app.spoolSort = null
+    selected = new Set()
+  }
+  function openSort(key: string | null) {
+    app.spoolSort = key
+    selected = new Set()
+  }
+  // Gelöschte oder umbenannte Marke: zurück zur Übersicht
+  $effect(() => {
+    if (brand && brand !== NO_BRAND && !brandTiles.some((t) => sameBrand(t.name, brand)) && !app.data.brands.some((b) => sameBrand(b.name, brand))) openBrand(null)
+  })
+
+  function newInContext(extra: Partial<Spool> = {}) {
+    const base: Partial<Spool> = {}
+    if (browse === 'brands' && brand && brand !== NO_BRAND) base.brand = brandInfo?.name ?? brand
+    if (browse === 'brands' && sortParts) {
+      base.material = sortParts.m
+      base.variant = sortParts.v
+    }
+    const b = extra.brand ?? base.brand
+    if (b && s.brandSpoolWeights[b]) base.spoolWeight = s.brandSpoolWeights[b]
+    app.newSpool({ ...base, ...extra })
+  }
+
+  // ------------------------------------------------------------ Alle Spulen (Filter)
 
   const materials = $derived.by(() => {
     const m = new Map<string, number>()
-    for (const s of byStatus) m.set(s.material, (m.get(s.material) ?? 0) + 1)
+    for (const x of byStatus) m.set(x.material, (m.get(x.material) ?? 0) + 1)
     return [...m.entries()].sort((a, b) => b[1] - a[1])
   })
 
   const families = $derived.by(() => {
     const m = new Map<string, number>()
-    for (const s of byStatus) {
-      const f = colorFamily(s.colors[0])
+    for (const x of byStatus) {
+      const f = colorFamily(x.colors[0])
       m.set(f, (m.get(f) ?? 0) + 1)
     }
     return Object.keys(FAMILY_SWATCH).filter((f) => m.has(f)).map((f) => [f, m.get(f)!] as const)
   })
 
-  const locations = $derived([...new Set(app.data.spools.map((s) => s.location).filter(Boolean))].sort())
+  const locations = $derived([...new Set(app.data.spools.map((x) => x.location).filter(Boolean))].sort())
+
+  function hue(x: Spool) {
+    const fam = Object.keys(FAMILY_SWATCH).indexOf(colorFamily(x.colors[0]))
+    return fam * 1000 - x.remaining / 10
+  }
+
+  const cmp: Record<string, (a: Spool, b: Spool) => number> = {
+    used: (a, b) => (b.lastUsedAt ?? b.updatedAt).localeCompare(a.lastUsedAt ?? a.updatedAt),
+    remaining: (a, b) => a.remaining - b.remaining,
+    brand: (a, b) => a.brand.localeCompare(b.brand) || a.material.localeCompare(b.material),
+    material: (a, b) => a.material.localeCompare(b.material) || a.variant.localeCompare(b.variant) || hue(a) - hue(b),
+    color: (a, b) => hue(a) - hue(b),
+    number: (a, b) => a.number - b.number,
+    added: (a, b) => b.createdAt.localeCompare(a.createdAt),
+  }
 
   const filtered = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    let list = byStatus.filter((s) => {
-      if (material && s.material !== material) return false
-      if (family && colorFamily(s.colors[0]) !== family) return false
-      if (location && s.location !== location) return false
-      if (lowOnly && !isLowSpool(s)) return false
+    const list = byStatus.filter((x) => {
+      if (material && x.material !== material) return false
+      if (family && colorFamily(x.colors[0]) !== family) return false
+      if (location && x.location !== location) return false
       if (words.length) {
-        const hay = `#${s.number} ${s.brand} ${s.material} ${s.variant} ${s.colorName} ${s.colors.join(' ')} ${s.location} ${s.shop} ${s.lot} ${s.notes} ${s.tags.join(' ')}`.toLowerCase()
+        const hay = `#${x.number} ${x.brand} ${x.material} ${x.variant} ${x.colorName} ${x.colors.join(' ')} ${x.location} ${x.shop} ${x.lot} ${x.notes} ${x.tags.join(' ')}`.toLowerCase()
         if (!words.every((w) => hay.includes(w))) return false
       }
       return true
     })
-    const cmp: Record<string, (a: Spool, b: Spool) => number> = {
-      used: (a, b) => (b.lastUsedAt ?? b.updatedAt).localeCompare(a.lastUsedAt ?? a.updatedAt),
-      remaining: (a, b) => a.remaining - b.remaining,
-      brand: (a, b) => a.brand.localeCompare(b.brand) || a.material.localeCompare(b.material),
-      material: (a, b) => a.material.localeCompare(b.material) || a.variant.localeCompare(b.variant) || hue(a) - hue(b),
-      color: (a, b) => hue(a) - hue(b),
-      number: (a, b) => a.number - b.number,
-      added: (a, b) => b.createdAt.localeCompare(a.createdAt),
-    }
     return [...list].sort(cmp[sort])
   })
 
-  function hue(s: Spool) {
-    const fam = Object.keys(FAMILY_SWATCH).indexOf(colorFamily(s.colors[0]))
-    return fam * 1000 - s.remaining / 10
-  }
+  // Was gerade als Spulen gezeigt wird (Liste oder Sorte)
+  const shownSpools = $derived(browse === 'all' ? filtered : [...inSort].sort(cmp.color))
 
-  // Im Regal nach Material gruppieren
+  // Im Regal nach Material gruppieren (nur „Alle Spulen“)
   const groups = $derived.by(() => {
-    if (sort !== 'material') return [{ name: '', items: filtered, total: filtered.reduce((a, s) => a + s.remaining, 0) }]
+    if (browse !== 'all' || sort !== 'material') return [{ name: '', items: shownSpools, total: shownSpools.reduce((a, x) => a + x.remaining, 0) }]
     const m = new Map<string, Spool[]>()
-    for (const s of filtered) {
-      const k = s.material || 'Ohne Material'
+    for (const x of shownSpools) {
+      const k = x.material || 'Ohne Material'
       if (!m.has(k)) m.set(k, [])
-      m.get(k)!.push(s)
+      m.get(k)!.push(x)
     }
-    return [...m.entries()].map(([name, items]) => ({ name, items, total: items.reduce((a, s) => a + s.remaining, 0) }))
+    return [...m.entries()].map(([name, items]) => ({ name, items, total: items.reduce((a, x) => a + x.remaining, 0) }))
   })
 
-  function click(e: MouseEvent, s: Spool) {
+  // ------------------------------------------------------------ Auswahl und Menü
+
+  function click(e: MouseEvent, x: Spool) {
     if (e.ctrlKey || e.metaKey) {
-      toggle(s.id)
+      toggle(x.id)
     } else if (e.shiftKey && lastClicked) {
-      const ids = filtered.map((x) => x.id)
-      const a = ids.indexOf(lastClicked), b = ids.indexOf(s.id)
+      const ids = shownSpools.map((y) => y.id)
+      const a = ids.indexOf(lastClicked), b = ids.indexOf(x.id)
       const next = new Set(selected)
       for (const id of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(id)
       selected = next
     } else if (selected.size > 0) {
-      toggle(s.id)
+      toggle(x.id)
     } else {
-      app.openSpool(s.id)
+      app.openSpool(x.id)
     }
-    lastClicked = s.id
+    lastClicked = x.id
   }
 
   function toggle(id: string) {
@@ -107,22 +210,28 @@
     selected = next
   }
 
-  function context(e: MouseEvent, s: Spool) {
+  function shopFor(x: Spool) {
+    const info = app.data.brands.find((b) => sameBrand(b.name, x.brand))
+    return brandShop(x.brand, x.shopUrl || info?.url).url
+  }
+
+  function context(e: MouseEvent, x: Spool) {
     e.preventDefault()
-    const ids = selected.has(s.id) ? [...selected] : [s.id]
+    const ids = selected.has(x.id) ? [...selected] : [x.id]
     const many = ids.length > 1
     menu = {
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: 'Öffnen', icon: 'eye', run: () => app.openSpool(s.id), disabled: many },
-        { label: 'Bearbeiten', icon: 'edit', run: () => app.editSpool(s.id), disabled: many },
-        { label: 'Wiegen', icon: 'scale', run: () => (app.weighDialog = s.id), disabled: many },
-        { label: 'Duplizieren', icon: 'copy', run: () => app.run('spools.duplicate', { id: s.id, count: 1 }, 'Spule dupliziert'), disabled: many },
+        { label: 'Öffnen', icon: 'eye', run: () => app.openSpool(x.id), disabled: many },
+        { label: 'Bearbeiten', icon: 'edit', run: () => app.editSpool(x.id), disabled: many },
+        { label: 'Wiegen', icon: 'scale', run: () => (app.weighDialog = x.id), disabled: many },
+        { label: 'Duplizieren', icon: 'copy', run: () => app.run('spools.duplicate', { id: x.id, count: 1 }, 'Spule dupliziert'), disabled: many },
+        { label: 'Nachkaufen', icon: 'cart', run: () => window.open(shopFor(x), '_blank'), disabled: many },
         { sep: true },
         { label: many ? `Etiketten drucken (${ids.length})` : 'Etikett drucken', icon: 'qr', run: () => (app.labelSpools = ids) },
         { label: 'Ort festlegen …', icon: 'pin', run: () => setLocation(ids) },
-        s.status === 'archived'
+        x.status === 'archived'
           ? { label: 'Zurück in den Bestand', icon: 'inbox', run: () => app.run('spools.status', { ids, status: 'active' }) }
           : { label: 'Archivieren', icon: 'archive', run: () => app.run('spools.status', { ids, status: 'archived' }, many ? `${ids.length} Spulen archiviert` : 'Spule archiviert') },
         { sep: true },
@@ -152,38 +261,79 @@
   async function exportCsv() {
     const rows: (string | number | null)[][] = [
       ['Nummer', 'Marke', 'Material', 'Variante', 'Farbname', 'Farben', 'Durchmesser', 'Netto (g)', 'Leerspule (g)', 'Rest (g)', 'Preis', 'Kaufdatum', 'Shop', 'Shop-Link', 'Ort', 'Charge', 'Düse min', 'Düse max', 'Bett', 'Status', 'Notizen'],
-      ...app.data.spools.map((s) => [s.number, s.brand, s.material, s.variant, s.colorName, s.colors.join(' '), s.diameter, s.netWeight, s.spoolWeight, s.remaining, s.price, s.purchaseDate, s.shop, s.shopUrl, s.location, s.lot, s.nozzleMin, s.nozzleMax, s.bedTemp, s.status, s.notes]),
+      ...app.data.spools.map((x) => [x.number, x.brand, x.material, x.variant, x.colorName, x.colors.join(' '), x.diameter, x.netWeight, x.spoolWeight, x.remaining, x.price, x.purchaseDate, x.shop, x.shopUrl, x.location, x.lot, x.nozzleMin, x.nozzleMax, x.bedTemp, x.status, x.notes]),
     ]
     const f = await app.run<string>('data.saveText', { title: 'Spulen als CSV speichern', filter: 'CSV|*.csv', name: `Spulen-${today()}.csv`, content: toCsv(rows) })
     if (f) app.toast('CSV gespeichert', 'ok')
   }
 
   function onKey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return
-    if (e.key === 'Escape') selected = new Set()
+    const t = e.target as HTMLElement | null
+    if (t?.closest('input, textarea, select, .modal')) return
+    if (e.key === 'Escape') {
+      if (selected.size) selected = new Set()
+      else if (browse === 'brands' && sortSel) openSort(null)
+      else if (browse === 'brands' && brand != null) openBrand(null)
+    }
+    if (e.key === 'Backspace' && browse === 'brands') {
+      if (sortSel) openSort(null)
+      else if (brand != null) openBrand(null)
+    }
     if (e.key === 'a' && e.ctrlKey) {
-      selected = new Set(filtered.map((s) => s.id))
+      selected = new Set(shownSpools.map((x) => x.id))
       e.preventDefault()
     }
     if (e.key === 'Delete' && selected.size) remove([...selected])
     if (e.key === 'n' && e.ctrlKey) {
-      app.newSpool()
+      newInContext()
       e.preventDefault()
     }
   }
 
   const statusCounts = $derived({
-    active: app.data.spools.filter((s) => s.status === 'active').length,
-    empty: app.data.spools.filter((s) => s.status === 'empty').length,
-    archived: app.data.spools.filter((s) => s.status === 'archived').length,
+    active: app.data.spools.filter((x) => x.status === 'active').length,
+    empty: app.data.spools.filter((x) => x.status === 'empty').length,
+    archived: app.data.spools.filter((x) => x.status === 'archived').length,
   })
+
+  // Tabelle: Spalten zum Ein- und Ausblenden
+  const spoolCols: Column<Spool>[] = [
+    { id: 'graphic', label: '', width: 52, fixed: true },
+    { id: 'number', label: 'Nr.', width: 64, sort: (a, b) => a.number - b.number },
+    { id: 'color', label: 'Farbe', fixed: true, sort: (a, b) => a.colorName.localeCompare(b.colorName) },
+    { id: 'material', label: 'Sorte', width: 150, sort: (a, b) => spoolTitle(a).localeCompare(spoolTitle(b)) },
+    { id: 'brand', label: 'Marke', width: 130, sort: (a, b) => a.brand.localeCompare(b.brand) },
+    { id: 'remaining', label: 'Rest', width: 90, align: 'right', sort: (a, b) => a.remaining - b.remaining },
+    { id: 'bar', label: 'Füllstand', width: 120, sort: (a, b) => pct(a) - pct(b) },
+    { id: 'pct', label: 'Prozent', width: 80, align: 'right', hidden: true, sort: (a, b) => pct(a) - pct(b) },
+    { id: 'net', label: 'Netto', width: 80, align: 'right', hidden: true, sort: (a, b) => a.netWeight - b.netWeight },
+    { id: 'location', label: 'Ort', width: 130, sort: (a, b) => a.location.localeCompare(b.location) },
+    { id: 'pricekg', label: 'Preis/kg', width: 90, align: 'right', sort: (a, b) => (pricePerKg(a) ?? 0) - (pricePerKg(b) ?? 0) },
+    { id: 'price', label: 'Preis', width: 80, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
+    { id: 'bought', label: 'Gekauft', width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
+    { id: 'shop', label: 'Shop', width: 120, hidden: true },
+    { id: 'used', label: 'Zuletzt benutzt', width: 130, sort: (a, b) => (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') },
+    { id: 'added', label: 'Angelegt', width: 110, hidden: true, sort: (a, b) => a.createdAt.localeCompare(b.createdAt) },
+    { id: 'opened', label: 'Geöffnet', width: 110, hidden: true, sort: (a, b) => (a.openedAt ?? '').localeCompare(b.openedAt ?? '') },
+    { id: 'dried', label: 'Getrocknet', width: 110, hidden: true, sort: (a, b) => (a.driedAt ?? '').localeCompare(b.driedAt ?? '') },
+    { id: 'temps', label: 'Düse / Bett', width: 120, hidden: true },
+    { id: 'diameter', label: 'Ø', width: 64, align: 'right', hidden: true },
+    { id: 'lot', label: 'Charge', width: 100, hidden: true },
+    { id: 'status', label: 'Zustand', width: 100, hidden: true },
+    { id: 'notes', label: 'Notizen', width: 200, hidden: true },
+  ]
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<section class="page">
+<section class="page" style:--card="{cardSize}px">
   <header class="page-head">
     <h1>Spulen</h1>
+    <div class="seg" role="group" aria-label="Gliederung">
+      <button class:on={browse === 'brands'} onclick={() => { forceAll = false; query = ''; app.saveSettings({ spoolBrowse: 'brands' }) }}>Nach Marke</button>
+      <button class:on={browse === 'all'} onclick={() => app.saveSettings({ spoolBrowse: 'all' })}>Alle Spulen</button>
+    </div>
+    <span class="grow"></span>
     <div class="search">
       <Icon name="search" size={16} />
       <input class="input" placeholder="Suchen: Farbe, Marke, Ort, #12 …" bind:value={query} />
@@ -192,8 +342,11 @@
       <button class:on={view === 'shelf'} onclick={() => app.saveSettings({ spoolView: 'shelf' })} title="Regal"><Icon name="shelf" size={16} /></button>
       <button class:on={view === 'table'} onclick={() => app.saveSettings({ spoolView: 'table' })} title="Tabelle"><Icon name="list" size={16} /></button>
     </div>
+    {#if view === 'shelf'}
+      <input class="zoom" type="range" min="150" max="280" step="10" value={cardSize} onchange={(e) => app.saveSettings({ spoolCardSize: Number((e.target as HTMLInputElement).value) })} aria-label="Kartengröße" title="Kartengröße" />
+    {/if}
     <button class="btn icon" title="Als CSV exportieren" onclick={exportCsv}><Icon name="download" size={17} /></button>
-    <button class="btn primary" onclick={() => app.newSpool()}><Icon name="plus" size={17} /> Spule anlegen</button>
+    <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={17} /> Spule anlegen</button>
   </header>
 
   <div class="page-tools">
@@ -205,36 +358,60 @@
     </div>
     <span class="divider"></span>
     <button class="chip" class:on={lowOnly} onclick={() => (lowOnly = !lowOnly)}><Icon name="alert" size={14} /> Wird knapp</button>
-    {#each materials as [m, n]}
-      <button class="chip" class:on={material === m} onclick={() => (material = material === m ? null : m)}>{m} <span class="count">{n}</span></button>
-    {/each}
-  </div>
-  <div class="page-tools second">
-    {#each families as [f, n]}
-      <button class="chip fam" class:on={family === f} onclick={() => (family = family === f ? null : f)} title="{f} ({n})">
-        <span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}
-      </button>
-    {/each}
-    <span class="grow"></span>
-    {#if locations.length}
-      <select class="input sel" bind:value={location} aria-label="Ort">
-        <option value="">Alle Orte</option>
-        {#each locations as l}<option value={l}>{l}</option>{/each}
-      </select>
+    {#if browse === 'all'}
+      {#each materials as [m, n]}
+        <button class="chip" class:on={material === m} onclick={() => (material = material === m ? null : m)}>{m} <span class="count">{n}</span></button>
+      {/each}
+    {:else}
+      <nav class="crumbs" aria-label="Pfad">
+        <button class="crumb" class:on={brand == null} onclick={() => openBrand(null)}>Alle Marken</button>
+        {#if brand != null}
+          <Icon name="right" size={13} class="faint" />
+          <button class="crumb" class:on={!sortSel} onclick={() => openSort(null)}>{brandLabel(brand)}</button>
+        {/if}
+        {#if sortParts}
+          <Icon name="right" size={13} class="faint" />
+          <span class="crumb on">{sortName(sortParts.m, sortParts.v) || 'Ohne Material'}</span>
+        {/if}
+      </nav>
+      <span class="grow"></span>
+      {#if brand == null}
+        <select class="input narrow" bind:value={brandSort} aria-label="Marken sortieren">
+          <option value="count">Meiste Spulen zuerst</option>
+          <option value="weight">Meiste Menge zuerst</option>
+          <option value="name">Nach Name</option>
+        </select>
+      {/if}
     {/if}
-    <select class="input sel" bind:value={sort} aria-label="Sortierung">
-      <option value="material">Nach Material</option>
-      <option value="color">Nach Farbe</option>
-      <option value="remaining">Wenigste Restmenge</option>
-      <option value="used">Zuletzt benutzt</option>
-      <option value="added">Zuletzt angelegt</option>
-      <option value="brand">Nach Marke</option>
-      <option value="number">Nach Nummer</option>
-    </select>
   </div>
+  {#if browse === 'all'}
+    <div class="page-tools second">
+      {#each families as [f, n]}
+        <button class="chip fam" class:on={family === f} onclick={() => (family = family === f ? null : f)} title="{f} ({n})">
+          <span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}
+        </button>
+      {/each}
+      <span class="grow"></span>
+      {#if locations.length}
+        <select class="input narrow" bind:value={location} aria-label="Ort">
+          <option value="">Alle Orte</option>
+          {#each locations as l}<option value={l}>{l}</option>{/each}
+        </select>
+      {/if}
+      <select class="input narrow" bind:value={sort} aria-label="Sortierung">
+        <option value="material">Nach Material</option>
+        <option value="color">Nach Farbe</option>
+        <option value="remaining">Wenigste Restmenge</option>
+        <option value="used">Zuletzt benutzt</option>
+        <option value="added">Zuletzt angelegt</option>
+        <option value="brand">Nach Marke</option>
+        <option value="number">Nach Nummer</option>
+      </select>
+    </div>
+  {/if}
 
   <div class="page-body">
-    {#if app.data.spools.length === 0}
+    {#if app.data.spools.length === 0 && app.data.brands.length === 0}
       <div class="empty first">
         <SpoolGraphic colors={['#2E3643']} pct={0} size={110} empty />
         <h3>Noch keine Spulen im Regal</h3>
@@ -246,10 +423,88 @@
           {/if}
         </div>
       </div>
-    {:else if filtered.length === 0}
+    {:else if browse === 'brands' && brand == null}
+      <!-- Ebene 1: Marken -->
+      <div class="tiles">
+        {#each brandTiles as t (t.name)}
+          <button class="tile" onclick={() => openBrand(t.name)} class:dim={t.list.length === 0}>
+            <div class="stack" aria-hidden="true">
+              {#each t.colors as c, i}
+                <span class="mini" style:z-index={10 - i}><SpoolGraphic colors={[c]} pct={1} size={44} /></span>
+              {:else}
+                <span class="mini"><SpoolGraphic colors={['#3A4250']} pct={0} size={44} empty /></span>
+              {/each}
+            </div>
+            <strong class="bname ellipsis">{brandLabel(t.name)}</strong>
+            <span class="muted small num">
+              {t.list.length} {t.list.length === 1 ? 'Spule' : 'Spulen'}{#if t.total}, {kg(t.total)} kg{/if}
+            </span>
+            <span class="tfoot">
+              <span class="faint small">{t.sorts} {t.sorts === 1 ? 'Sorte' : 'Sorten'}</span>
+              {#if t.low}<span class="badge warn">{t.low} knapp</span>{/if}
+            </span>
+          </button>
+        {/each}
+        <button class="tile add" onclick={() => (brandEdit = { brand: null })}>
+          <Icon name="plus" size={22} />
+          <strong>Marke anlegen</strong>
+          <span class="faint small">Entsteht auch von selbst mit der ersten Spule</span>
+        </button>
+      </div>
+    {:else if browse === 'brands' && !sortSel}
+      <!-- Ebene 2: Sorten einer Marke -->
+      {@const shop = brand !== NO_BRAND ? brandShop(brandInfo?.name ?? brand!, brandInfo?.url) : null}
+      <div class="bhead">
+        <div class="grow">
+          <h2>{brandLabel(brand!)}</h2>
+          <p class="muted small num">
+            {inBrand.length} {inBrand.length === 1 ? 'Spule' : 'Spulen'}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if s.brandSpoolWeights[brand!]}, leere Spule {s.brandSpoolWeights[brand!]} g{/if}
+          </p>
+          {#if brandInfo?.notes}<p class="note small">{brandInfo.notes}</p>{/if}
+        </div>
+        {#if shop}<a class="btn" href={shop.url} target="_blank" rel="noreferrer"><Icon name="cart" size={16} /> {shop.label}</a>{/if}
+        {#if brand !== NO_BRAND}
+          <button class="btn" onclick={() => (brandEdit = { brand: brandInfo ?? { name: brand!, url: '', notes: '', sorts: [] } })}><Icon name="edit" size={16} /> Marke bearbeiten</button>
+        {/if}
+      </div>
+      <div class="tiles">
+        {#each sortTiles as t (t.key)}
+          <button class="tile" onclick={() => openSort(t.key)} class:dim={t.list.length === 0}>
+            <div class="swatches" aria-hidden="true">
+              {#each t.colors.slice(0, 12) as c}<span class="dot" style:background={c}></span>{:else}<span class="faint small">nicht im Bestand</span>{/each}
+            </div>
+            <strong class="sname">{sortName(t.m, t.v) || 'Ohne Material'}</strong>
+            <span class="muted small num">{t.list.length} {t.list.length === 1 ? 'Spule' : 'Spulen'}{#if t.total}, {grams(t.total)}{/if}</span>
+            {#if t.low}<span class="badge warn">{t.low} knapp</span>{/if}
+          </button>
+        {/each}
+        <button class="tile add" onclick={() => newInContext()}>
+          <Icon name="plus" size={22} />
+          <strong>Spule anlegen</strong>
+          <span class="faint small">für {brandLabel(brand!)}</span>
+        </button>
+      </div>
+      {#if moreSorts.length}
+        <div class="more">
+          <h3 class="small muted">Weitere Sorten von {brand} in der Filament-Liste</h3>
+          <div class="chips">
+            {#each moreSorts as c}
+              <button class="chip" onclick={() => newInContext({ material: c.material, variant: c.variant })} title="Spule dieser Sorte anlegen">
+                <Icon name="plus" size={12} /> {sortName(c.material, c.variant)}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    {:else if shownSpools.length === 0}
       <div class="empty">
-        <h3>Keine Spule passt zu diesem Filter</h3>
-        <button class="btn" onclick={() => { query = ''; material = null; family = null; location = ''; lowOnly = false }}>Filter zurücksetzen</button>
+        {#if browse === 'brands'}
+          <h3>Von dieser Sorte ist nichts {status === 'active' ? 'im Bestand' : 'in dieser Auswahl'}</h3>
+          <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={16} /> Spule anlegen</button>
+        {:else}
+          <h3>Keine Spule passt zu diesem Filter</h3>
+          <button class="btn" onclick={() => { query = ''; material = null; family = null; location = ''; lowOnly = false; forceAll = false }}>Filter zurücksetzen</button>
+        {/if}
       </div>
     {:else if view === 'shelf'}
       {#each groups as g (g.name)}
@@ -261,37 +516,37 @@
             </div>
           {/if}
           <div class="cards">
-            {#each g.items as s (s.id)}
-              {@const slot = app.slotOf(s.id)}
-              {@const isLow = isLowSpool(s)}
+            {#each g.items as x (x.id)}
+              {@const slot = app.slotOf(x.id)}
+              {@const isLow = isLowSpool(x)}
               <button
                 class="card"
-                class:sel={selected.has(s.id)}
-                class:dim={s.status !== 'active'}
-                onclick={(e) => click(e, s)}
-                oncontextmenu={(e) => context(e, s)}
+                class:picked={selected.has(x.id)}
+                class:dim={x.status !== 'active'}
+                onclick={(e) => click(e, x)}
+                oncontextmenu={(e) => context(e, x)}
               >
-                <span class="tick" class:on={selected.has(s.id)} role="checkbox" aria-checked={selected.has(s.id)} tabindex="-1"
-                  onclick={(e) => { e.stopPropagation(); toggle(s.id) }} onkeydown={() => {}}>
+                <span class="tick" class:on={selected.has(x.id)} role="checkbox" aria-checked={selected.has(x.id)} tabindex="-1"
+                  onclick={(e) => { e.stopPropagation(); toggle(x.id) }} onkeydown={() => {}}>
                   <Icon name="check" size={13} stroke={2.6} />
                 </span>
-                <span class="no num">#{s.number}</span>
-                <div class="art"><SpoolGraphic colors={s.colors} pct={pct(s)} size={112} variant={s.variant} active={!!slot} /></div>
+                <span class="no num">#{x.number}</span>
+                <div class="art"><SpoolGraphic colors={x.colors} pct={pct(x)} size={Math.round(cardSize * 0.61)} variant={x.variant} active={!!slot} /></div>
                 <div class="txt">
-                  <strong class="ellipsis">{s.colorName || 'Ohne Farbname'}</strong>
-                  <span class="muted ellipsis small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span>
+                  <strong class="ellipsis">{x.colorName || 'Ohne Farbname'}</strong>
+                  <span class="muted ellipsis small">{[browse === 'all' ? x.brand : '', spoolTitle(x)].filter(Boolean).join(' ')}</span>
                 </div>
                 <div class="amount">
-                  <span class="display-num" class:low={isLow}>{grams(s.remaining)}</span>
-                  <span class="faint small num">von {grams(s.netWeight)}</span>
+                  <span class="display-num" class:low={isLow}>{grams(x.remaining)}</span>
+                  <span class="faint small num">von {grams(x.netWeight)}</span>
                 </div>
-                <div class="bar"><i style:width="{pct(s) * 100}%" style:background={isLow ? 'var(--warn)' : s.colors[0]}></i></div>
+                <div class="bar"><i style:width="{pct(x) * 100}%" style:background={isLow ? 'var(--warn)' : x.colors[0]}></i></div>
                 <div class="foot">
-                  {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.slot.replace('AMS ', 'AMS ')}</span>
-                  {:else if s.location}<span class="badge"><Icon name="pin" size={11} /> {s.location}</span>{/if}
-                  {#if s.rfidUuid}<span class="badge" title="Bambu-Spule mit RFID">RFID</span>{/if}
-                  {#if s.status === 'empty'}<span class="badge bad">leer</span>{/if}
-                  {#if s.status === 'archived'}<span class="badge">archiviert</span>{/if}
+                  {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.slot}</span>
+                  {:else if x.location}<span class="badge"><Icon name="pin" size={11} /> {x.location}</span>{/if}
+                  {#if x.rfidUuid}<span class="badge" title="Bambu-Spule mit RFID">RFID</span>{/if}
+                  {#if x.status === 'empty'}<span class="badge bad">leer</span>{/if}
+                  {#if x.status === 'archived'}<span class="badge">archiviert</span>{/if}
                 </div>
               </button>
             {/each}
@@ -299,46 +554,40 @@
         </div>
       {/each}
     {:else}
-      <table class="table">
-        <thead>
-          <tr>
-            <th style="width:48px"></th>
-            <th>Nr.</th>
-            <th>Farbe</th>
-            <th>Material</th>
-            <th>Marke</th>
-            <th style="text-align:right">Rest</th>
-            <th style="width:120px"></th>
-            <th>Ort</th>
-            <th style="text-align:right">Preis/kg</th>
-            <th>Zuletzt benutzt</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each filtered as s (s.id)}
-            {@const slot = app.slotOf(s.id)}
-            <tr class:sel={selected.has(s.id)} onclick={(e) => click(e, s)} oncontextmenu={(e) => context(e, s)}>
-              <td><SpoolGraphic colors={s.colors} pct={pct(s)} size={30} variant={s.variant} /></td>
-              <td class="num muted">#{s.number}</td>
-              <td><strong>{s.colorName || '–'}</strong></td>
-              <td>{spoolTitle(s)}</td>
-              <td class="muted">{s.brand || '–'}</td>
-              <td class="num" style="text-align:right" class:low={isLowSpool(s)}>{grams(s.remaining)}</td>
-              <td><div class="bar"><i style:width="{pct(s) * 100}%" style:background={s.colors[0]}></i></div></td>
-              <td>{slot ? slot.slot : s.location || '–'}</td>
-              <td class="num" style="text-align:right">{money(pricePerKg(s), app.data.settings.currency)}</td>
-              <td class="muted">{relative(s.lastUsedAt)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+      <DataTable id="spools" columns={spoolCols} rows={shownSpools} key={(x) => x.id} {selected} onrowclick={click} onrowcontext={context}>
+        {#snippet cell(x, c)}
+          {#if c === 'graphic'}<SpoolGraphic colors={x.colors} pct={pct(x)} size={30} variant={x.variant} />
+          {:else if c === 'number'}<span class="num muted">#{x.number}</span>
+          {:else if c === 'color'}<strong>{x.colorName || '–'}</strong>
+          {:else if c === 'material'}{spoolTitle(x)}
+          {:else if c === 'brand'}<span class="muted">{x.brand || '–'}</span>
+          {:else if c === 'remaining'}<span class="num" class:low={isLowSpool(x)}>{grams(x.remaining)}</span>
+          {:else if c === 'bar'}<div class="bar"><i style:width="{pct(x) * 100}%" style:background={x.colors[0]}></i></div>
+          {:else if c === 'pct'}<span class="num">{Math.round(pct(x) * 100)} %</span>
+          {:else if c === 'net'}<span class="num muted">{grams(x.netWeight)}</span>
+          {:else if c === 'location'}{app.slotOf(x.id)?.slot ?? (x.location || '–')}
+          {:else if c === 'pricekg'}<span class="num">{money(pricePerKg(x), s.currency)}</span>
+          {:else if c === 'price'}<span class="num">{money(x.price, s.currency)}</span>
+          {:else if c === 'bought'}<span class="muted">{date(x.purchaseDate)}</span>
+          {:else if c === 'shop'}<span class="muted">{x.shop || '–'}</span>
+          {:else if c === 'used'}<span class="muted">{relative(x.lastUsedAt)}</span>
+          {:else if c === 'added'}<span class="muted">{date(x.createdAt)}</span>
+          {:else if c === 'opened'}<span class="muted">{date(x.openedAt)}</span>
+          {:else if c === 'dried'}<span class="muted">{date(x.driedAt)}</span>
+          {:else if c === 'temps'}<span class="num muted">{x.nozzleMin && x.nozzleMax ? `${x.nozzleMin}–${x.nozzleMax} °C` : '–'}{x.bedTemp ? ` / ${x.bedTemp} °C` : ''}</span>
+          {:else if c === 'diameter'}<span class="num muted">{x.diameter}</span>
+          {:else if c === 'lot'}<span class="muted">{x.lot || '–'}</span>
+          {:else if c === 'status'}<span class="muted">{x.status === 'active' ? 'im Bestand' : x.status === 'empty' ? 'leer' : 'archiviert'}</span>
+          {:else if c === 'notes'}<span class="muted">{x.notes}</span>{/if}
+        {/snippet}
+      </DataTable>
     {/if}
   </div>
 
   {#if selected.size > 0}
     <div class="bulk">
       <strong>{selected.size} ausgewählt</strong>
-      <button class="btn sm ghost" onclick={() => (selected = new Set(filtered.map((s) => s.id)))}>Alle</button>
+      <button class="btn sm ghost" onclick={() => (selected = new Set(shownSpools.map((x) => x.id)))}>Alle</button>
       <span class="grow"></span>
       <button class="btn sm" onclick={() => setLocation([...selected])}><Icon name="pin" size={15} /> Ort</button>
       <button class="btn sm" onclick={() => (app.labelSpools = [...selected])}><Icon name="qr" size={15} /> Etiketten</button>
@@ -350,8 +599,14 @@
 </section>
 
 {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
+{#if brandEdit}
+  <BrandEditor brand={brandEdit.brand} onclose={() => (brandEdit = null)} onsaved={(n) => { if (brand && brand !== NO_BRAND) openBrand(n || null) }} />
+{/if}
 
 <style>
+  .page {
+    position: relative;
+  }
   .page-tools.second {
     margin-top: -6px;
   }
@@ -364,13 +619,157 @@
   .chip.fam {
     padding: 0 10px 0 7px;
   }
-  .sel {
+  .narrow {
     width: auto;
     height: 30px;
+  }
+  .zoom {
+    width: 96px;
+    accent-color: var(--accent);
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 4px;
+  }
+  .crumb {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.crumb:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .crumb.on {
+    color: var(--text);
   }
   .first {
     padding-top: 80px;
   }
+
+  /* Kacheln für Marken und Sorten */
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--card) + 40px), 1fr));
+    gap: 14px;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-height: 150px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    text-align: left;
+    transition: border-color 0.12s;
+  }
+  .tile:hover {
+    border-color: var(--line-2);
+  }
+  .tile.dim {
+    background: transparent;
+  }
+  .tile.dim .stack,
+  .tile.dim .sname {
+    opacity: 0.6;
+  }
+  .stack {
+    display: flex;
+    margin-bottom: 8px;
+    padding-left: 14px;
+  }
+  .mini {
+    margin-left: -14px;
+    filter: drop-shadow(2px 0 3px rgb(0 0 0 / 0.35));
+    transition: transform 0.25s var(--ease);
+  }
+  .tile:hover .mini:nth-child(2) { transform: translateX(3px); }
+  .tile:hover .mini:nth-child(3) { transform: translateX(6px); }
+  .tile:hover .mini:nth-child(4) { transform: translateX(9px); }
+  .tile:hover .mini:nth-child(5) { transform: translateX(12px); }
+  .tile:hover .mini:nth-child(6) { transform: translateX(15px); }
+  .tile:hover .mini:nth-child(7) { transform: translateX(18px); }
+  .bname {
+    font-family: var(--font-display);
+    font-size: 19px;
+    max-width: 100%;
+  }
+  .tfoot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+  }
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-height: 22px;
+    margin-bottom: 8px;
+  }
+  .dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25) inset, 0 0 0 1px var(--line);
+  }
+  .sname {
+    font-size: 16px;
+  }
+  .tile.add {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    border-style: dashed;
+    background: transparent;
+    color: var(--muted);
+  }
+  .tile.add:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .bhead {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .bhead h2 {
+    font-family: var(--font-display);
+    font-size: 26px;
+    margin: 0 0 2px;
+  }
+  .note {
+    margin: 6px 0 0;
+    color: var(--text-2);
+    max-width: 70ch;
+  }
+  .more {
+    margin-top: 26px;
+  }
+  .more h3 {
+    margin: 0 0 10px;
+    font-weight: 600;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Spulenkarten */
   .shelf {
     margin-bottom: 28px;
   }
@@ -384,7 +783,7 @@
   }
   .cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--card), 1fr));
     gap: 14px;
   }
   .card {
@@ -398,7 +797,7 @@
     background: var(--panel);
     text-align: left;
     cursor: pointer;
-    transition: border-color 0.12s, transform 0.12s var(--ease);
+    transition: border-color 0.12s;
   }
   .card:hover {
     border-color: var(--line-2);
@@ -409,7 +808,7 @@
   .art :global(svg) {
     transition: transform 0.5s var(--ease);
   }
-  .card.sel {
+  .card.picked {
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent) inset;
   }
@@ -476,9 +875,6 @@
     gap: 5px;
     flex-wrap: wrap;
     min-height: 20px;
-  }
-  .table tr {
-    cursor: pointer;
   }
   .bulk {
     position: absolute;

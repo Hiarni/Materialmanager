@@ -1,8 +1,12 @@
 import { call, on, inApp } from './api'
 import { dryState, lowLimit } from './util'
-import type { AppInfo, AppState, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
+import type { AppInfo, AppState, Nozzle, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
-export type Page = 'home' | 'spools' | 'files' | 'queue' | 'printers' | 'history' | 'settings'
+export type Page = 'home' | 'spools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
+
+/** Seiten, die unter einem Eintrag der Seitenleiste als Reiter liegen. */
+export const PRINT_PAGES: Page[] = ['files', 'queue', 'downloads']
+export const PRINTER_PAGES: Page[] = ['printers', 'nozzles']
 
 export interface Toast {
   id: number
@@ -32,13 +36,14 @@ const emptyState: AppState = {
   settings: {
     theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200,
     defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
-    queueFolder: '', archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
+    queueFolder: '', downloadsFolder: '', notifyDownloads: true, archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
     useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: false, confirmDelete: true, slicerPath: '',
-    ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true, printFlowCali: true,
+    ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, spoolBrowse: 'brands', spoolCardSize: 184, nozzleView: 'cards', uiZoom: 1, rowHeight: 'normal', tables: {},
+    printBedLeveling: true, printFlowCali: true,
     printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: false,
     sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
   },
-  spools: [], usage: [], jobs: [], printers: [], slotLinks: [],
+  spools: [], usage: [], jobs: [], printers: [], slotLinks: [], brands: [], nozzles: [],
 }
 
 class AppStore {
@@ -67,6 +72,14 @@ class AppStore {
   filesPath = $state<string | null>(null)
   spoolFilter = $state<{ material?: string; location?: string; low?: boolean } | null>(null)
   printerTab = $state<string | null>(null)
+  /** Zuletzt offener Reiter unter „Druckdateien“ und „Drucker“. */
+  lastPrints = $state<Page>('files')
+  lastPrinter = $state<Page>('printers')
+  /** Spulen: geöffnete Marke und Sorte (Schlüssel „Material|Variante“). */
+  spoolBrand = $state<string | null>(null)
+  spoolSort = $state<string | null>(null)
+  nozzleEditor = $state<{ nozzle: Nozzle; isNew: boolean; count: number } | null>(null)
+  newDownloads = $state(0)
 
   settings = $derived(this.data.settings)
   spoolsById = $derived(new Map(this.data.spools.map((s) => [s.id, s])))
@@ -104,6 +117,10 @@ class AppStore {
     on('toast', (t: { kind: Toast['kind']; text: string }) => this.toast(t.text, t.kind === ('error' as any) ? 'bad' : t.kind))
     on('update.changed', (u: UpdateInfo) => (this.update = u))
     on('app.navigate', (p: Page) => this.go(p))
+    on('downloads.added', (d: { name: string }) => {
+      if (this.page !== 'downloads') this.newDownloads++
+      this.toast(`Neue Druckdatei: ${d.name}`, 'info', this.page === 'downloads' ? undefined : { label: 'Ansehen', run: () => this.go('downloads') })
+    })
     on('job.review', (d: { id: string }) => {
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
     })
@@ -182,7 +199,23 @@ class AppStore {
   }
 
   go(page: Page) {
+    if (PRINT_PAGES.includes(page)) this.lastPrints = page
+    if (PRINTER_PAGES.includes(page)) this.lastPrinter = page
+    if (page === 'downloads') this.newDownloads = 0
     this.page = page
+  }
+
+  newNozzle(base?: Partial<Nozzle>) {
+    this.nozzleEditor = {
+      isNew: true,
+      count: 1,
+      nozzle: {
+        id: Math.random().toString(16).slice(2, 14), number: 0, kind: 'hotend', brand: 'Bambu Lab', diameter: 0.4, material: 'Gehärteter Stahl',
+        flow: 'Standard', fits: this.data.printers[0]?.model ?? '', state: 'new', printerId: null, position: '', installedAt: null, hours: 0,
+        price: null, purchaseDate: new Date().toISOString().slice(0, 10), shopUrl: '', location: '', notes: '',
+        createdAt: '', updatedAt: '', log: [], ...base,
+      },
+    }
   }
 
   openSpool(id: string) {

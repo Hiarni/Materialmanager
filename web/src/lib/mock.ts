@@ -1,6 +1,6 @@
 // Attrappe für die Entwicklung im Browser (ohne WebView2). Liefert Beispieldaten,
 // damit sich die Oberfläche ohne Windows-App und ohne Drucker ansehen lässt.
-import type { AppInfo, AppState, FileEntry, Listing, ModelInfo, PrinterStatus, PrintJob, RootInfo, Spool, TrayState, UpdateInfo, UsageEntry } from './types'
+import type { AppInfo, AppState, DownloadsInfo, FileEntry, Nozzle, Listing, ModelInfo, PrinterStatus, PrintJob, RootInfo, Spool, TrayState, UpdateInfo, UsageEntry } from './types'
 
 type Dispatch = (ev: string, data: any) => void
 
@@ -86,6 +86,8 @@ const MODELS: [string, string, number, number, number][] = [
   ['Topfuntersetzer Hexagon.stl', '3d Druck', 2, 0, 0],
   ['Figur Ritter.3mf', '3d Druck', 3, 74, 260],
 ]
+const DOWNLOADS = ['Spiralvase Welle.3mf', 'Wandhalter Akkuschrauber.3mf', 'Figur Ritter.3mf', 'Topfuntersetzer Hexagon.stl']
+const DLDIR = 'C:\\Users\\Benutzer\\Downloads'
 const QUEUE = ['Drache v2.3mf', 'Gridfinity Box 2x3.3mf', 'Fräsen-Absaugung Schuh.3mf', 'Kabelclips 10er.3mf']
 const LIB = 'C:\\Users\\Benutzer\\Documents\\3D-Druck'
 const QDIR = LIB + '\\Warteschlange'
@@ -125,6 +127,28 @@ function entry(name: string, dir: string, location: FileEntry['location']): File
 
 function folder(name: string, dir: string, count: number): FileEntry {
   return { path: dir + '\\' + name, name, ext: '', kind: 'folder', isDir: true, size: 0, modified: iso(DAY), count, thumb: null, needsRender: false, location: 'library', info: null, note: null }
+}
+
+// ---------------------------------------------------------------- Düsen
+
+function makeNozzles(): Nozzle[] {
+  const rows: [Nozzle['kind'], number, string, string, Nozzle['state'], string, number, string][] = [
+    // Bauart, Durchmesser, Material, Fluss, Zustand, Position, Stunden, Ablage
+    ['hotend', 0.4, 'Gehärteter Stahl', 'Standard', 'installed', 'links', 212, ''],
+    ['hotend', 0.4, 'Gehärteter Stahl', 'Hochfluss', 'installed', 'rechts', 96, ''],
+    ['hotend', 0.4, 'Gehärteter Stahl', 'Standard', 'new', '', 0, 'Ersatzteilbox'],
+    ['hotend', 0.6, 'Gehärteter Stahl', 'Hochfluss', 'new', '', 0, 'Ersatzteilbox'],
+    ['hotend', 0.2, 'Edelstahl', 'Standard', 'used', '', 38.5, 'Ersatzteilbox'],
+    ['hotend', 0.8, 'Gehärteter Stahl', 'Standard', 'used', '', 61, 'Schublade Werkbank'],
+    ['nozzle', 0.4, 'Edelstahl', 'Standard', 'retired', '', 640, 'Schrott'],
+  ]
+  return rows.map(([kind, diameter, material, flow, state, position, hours, location], i) => ({
+    id: 'nz' + i, number: i + 1, kind, brand: 'Bambu Lab', diameter, material, flow, fits: 'H3C', state,
+    printerId: state === 'installed' ? 'pr1' : null, position, installedAt: state === 'installed' ? iso(DAY * (20 + i * 9)) : null,
+    hours, price: kind === 'hotend' ? (flow === 'Hochfluss' ? 34.99 : 25.99) : 8.99, purchaseDate: iso(DAY * (60 + i * 15)).slice(0, 10),
+    shopUrl: '', location, notes: i === 4 ? 'Für feine Details, nicht für CF' : '', createdAt: iso(DAY * 90), updatedAt: iso(DAY * 3),
+    log: [{ at: iso(DAY * 90), text: 'Angelegt' }, ...(state === 'installed' ? [{ at: iso(DAY * 20), text: `Eingebaut in H3C Werkstatt (${position})` }] : [])],
+  }))
 }
 
 // ---------------------------------------------------------------- Drucker
@@ -199,13 +223,20 @@ export function createMock(dispatch: Dispatch) {
     settings: {
       theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200, defaultNetWeight: 1000, defaultSpoolWeight: 250,
       brandSpoolWeights: { 'Bambu Lab': 250, Sunlu: 165, Polymaker: 220, eSun: 224 }, locations: ['AMS', 'Trockenbox 1', 'Trockenbox 2', 'Regal oben', 'Regal unten', 'Archiv'],
-      libraries: [{ id: 'lib1', name: '3D-Druck', path: LIB }], queueFolder: QDIR, archiveFolder: ADIR, archiveByMonth: true, queueMode: 'move',
+      libraries: [{ id: 'lib1', name: '3D-Druck', path: LIB }], queueFolder: QDIR, downloadsFolder: '', notifyDownloads: true, archiveFolder: ADIR, archiveByMonth: true, queueMode: 'move',
       queueOrder: QUEUE.map((n) => QDIR + '\\' + n), usageBooking: 'ask', useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: true,
-      confirmDelete: true, slicerPath: '', ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180, printBedLeveling: true,
+      confirmDelete: true, slicerPath: '', ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180,
+      spoolBrowse: 'brands', spoolCardSize: 184, nozzleView: 'cards', uiZoom: 1, rowHeight: 'normal', tables: {}, printBedLeveling: true,
       printFlowCali: true, printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: true,
       sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
     },
     spools, usage, jobs,
+    brands: [
+      { name: 'Bambu Lab', url: '', notes: '', sorts: [{ material: 'PLA', variant: 'Silk+' }] },
+      ...['Sunlu', 'Polymaker', 'eSun', 'Elegoo', 'Prusament', 'Geeetech', 'Extrudr'].map((name) => ({ name, url: '', notes: '', sorts: [] })),
+      { name: 'Fiberlogy', url: 'https://fiberlogy.com/en/', notes: 'Noch nichts im Regal, nur gemerkt', sorts: [{ material: 'PETG', variant: 'Easy PET-G' }] },
+    ],
+    nozzles: makeNozzles(),
     printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', camera: 'auto', enabled: true }],
     slotLinks: Array.from({ length: 9 }, (_, t) => ({ printerId: 'pr1', slot: `ams:0:${t}`, spoolId: 'sp' + t, fingerprint: '' })),
     maintenance: [
@@ -247,7 +278,7 @@ export function createMock(dispatch: Dispatch) {
   const roots = (): RootInfo[] => [
     { id: 'lib1', name: '3D-Druck', path: LIB, kind: 'library', exists: true, count: MODELS.length },
     { id: 'queue', name: 'Warteschlange', path: QDIR, kind: 'queue', exists: true, count: QUEUE.length },
-    { id: 'archive', name: 'Archiv', path: ADIR, kind: 'archive', exists: true, count: 14 },
+    { id: 'archive', name: 'Gedruckt', path: ADIR, kind: 'archive', exists: true, count: 14 },
   ]
 
   function list(path: string): Listing {
@@ -280,6 +311,55 @@ export function createMock(dispatch: Dispatch) {
       return { entry: e, info: e.info, jobs: jobs.filter((j) => j.name === name.replace(/\.3mf$/, '')).slice(0, 5), plateUrl: e.thumb }
     },
     'queue.list': () => QUEUE.map((n) => entry(n, QDIR, 'queue')),
+    'downloads.list': (): DownloadsInfo => ({ folder: DLDIR, system: DLDIR, files: DOWNLOADS.map((n, i) => ({ ...entry(n, DLDIR, 'downloads'), modified: iso(3600000 * (i * 7 + 1)) })) }),
+    'downloads.take': (p) => {
+      for (const x of p.paths) {
+        const i = DOWNLOADS.findIndex((n) => DLDIR + '\\' + n === x)
+        if (i >= 0) DOWNLOADS.splice(i, 1)
+      }
+      setTimeout(() => dispatch('files.changed', [DLDIR]), 10)
+      return p.paths
+    },
+    'brands.save': (p) => {
+      const i = state.brands.findIndex((b) => b.name.toLowerCase() === String(p.oldName ?? '').toLowerCase())
+      if (i >= 0) {
+        for (const s of state.spools) if (s.brand === state.brands[i].name) s.brand = p.brand.name
+        state.brands[i] = p.brand
+      } else state.brands.push(p.brand)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return p.brand
+    },
+    'brands.delete': (p) => {
+      state.brands = state.brands.filter((b) => b.name !== p.name)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'nozzles.save': (p) => {
+      const n: Nozzle = p.nozzle
+      const i = state.nozzles.findIndex((x) => x.id === n.id)
+      if (i >= 0) state.nozzles[i] = n
+      else for (let k = 0; k < (p.count || 1); k++) state.nozzles.push({ ...n, id: n.id + k, number: Math.max(0, ...state.nozzles.map((x) => x.number)) + 1 })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return [n]
+    },
+    'nozzles.install': (p) => {
+      for (const x of state.nozzles) if (x.state === 'installed' && x.printerId === p.printerId && x.position.toLowerCase() === String(p.position).toLowerCase()) Object.assign(x, { state: 'used', printerId: null, installedAt: null })
+      const n = state.nozzles.find((x) => x.id === p.id)!
+      Object.assign(n, { state: 'installed', printerId: p.printerId, position: p.position, installedAt: new Date().toISOString() })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return n
+    },
+    'nozzles.remove': (p) => {
+      const n = state.nozzles.find((x) => x.id === p.id)!
+      Object.assign(n, { state: p.state, printerId: null, installedAt: null })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return n
+    },
+    'nozzles.delete': (p) => {
+      state.nozzles = state.nozzles.filter((x) => !p.ids.includes(x.id))
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
     'printer.files': () => [
       { path: '/cache', name: 'cache', isDir: true, size: 0, modified: null },
       { path: '/timelapse', name: 'timelapse', isDir: true, size: 0, modified: null },
@@ -294,6 +374,7 @@ export function createMock(dispatch: Dispatch) {
       const i = state.spools.findIndex((s) => s.id === p.id)
       if (i >= 0) state.spools[i] = p
       else state.spools.push({ ...p, number: Math.max(0, ...state.spools.map((s) => s.number)) + 1 })
+      if (p.brand.trim() && !state.brands.some((b) => b.name.toLowerCase() === p.brand.trim().toLowerCase())) state.brands.push({ name: p.brand.trim(), url: '', notes: '', sorts: [] })
       setTimeout(() => dispatch('store.changed', null), 10)
       return p
     },

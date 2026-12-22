@@ -7,6 +7,8 @@
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import FileDrawer from '../dialogs/FileDrawer.svelte'
   import MovePicker from '../dialogs/MovePicker.svelte'
+  import PageTabs from '../lib/components/PageTabs.svelte'
+  import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import type { FileEntry, Listing } from '../lib/types'
   import { fileMenu, rename, remove, newFolder, enqueue, picker, displayName, moveTo } from '../lib/fileActions.svelte'
   import { renderThumb } from '../lib/render3d'
@@ -252,6 +254,24 @@
   }
 
   const rootIcon: Record<string, string> = { queue: 'queue', archive: 'archive', library: 'folder' }
+  // Spalten der Listenansicht (wählbar, Breite ziehbar, Sortierung per Klick auf den Kopf)
+  const dirsFirst = (f: (a: FileEntry, b: FileEntry) => number) => (a: FileEntry, b: FileEntry) => Number(b.isDir) - Number(a.isDir) || f(a, b)
+  const fileCols: Column<FileEntry>[] = [
+    { id: 'thumb', label: '', width: 54, fixed: true },
+    { id: 'name', label: 'Name', fixed: true, sort: dirsFirst((a, b) => a.name.localeCompare(b.name)) },
+    { id: 'filament', label: 'Filament', width: 120 },
+    { id: 'types', label: 'Material', width: 120, hidden: true },
+    { id: 'time', label: 'Druckzeit', width: 100, align: 'right', sort: dirsFirst((a, b) => (a.info?.printSec ?? 0) - (b.info?.printSec ?? 0)) },
+    { id: 'grams', label: 'Gewicht', width: 90, align: 'right', sort: dirsFirst((a, b) => (a.info?.grams ?? 0) - (b.info?.grams ?? 0)) },
+    { id: 'plates', label: 'Platten', width: 80, align: 'right', hidden: true },
+    { id: 'printer', label: 'Drucker', width: 100, hidden: true },
+    { id: 'printed', label: 'Gedruckt', width: 90, align: 'right', hidden: true, sort: dirsFirst((a, b) => (a.note?.printed ?? 0) - (b.note?.printed ?? 0)) },
+    { id: 'note', label: 'Notiz und Schlagworte', width: 200, hidden: true },
+    { id: 'ext', label: 'Typ', width: 80, hidden: true },
+    { id: 'modified', label: 'Geändert', width: 150, sort: dirsFirst((a, b) => a.modified.localeCompare(b.modified)) },
+    { id: 'size', label: 'Größe', width: 100, align: 'right', sort: dirsFirst((a, b) => a.size - b.size) },
+  ]
+
   const currentRoot = $derived(app.roots.filter((r) => path.toLowerCase().startsWith(r.path.toLowerCase())).sort((a, b) => b.path.length - a.path.length)[0])
 </script>
 
@@ -259,12 +279,22 @@
 
 <section class="page files" style:--tile="{tsize}px" style:--page-w="1760px">
   <header class="page-head">
-    <h1>Dateien</h1>
+    <PageTabs group="prints" />
+    <span class="grow"></span>
+    <div class="seg">
+      <button class:on={view === 'grid'} onclick={() => app.saveSettings({ fileView: 'grid' })} title="Kacheln"><Icon name="grid" size={16} /></button>
+      <button class:on={view === 'list'} onclick={() => app.saveSettings({ fileView: 'list' })} title="Liste"><Icon name="list" size={16} /></button>
+    </div>
+    {#if view === 'grid'}
+      <input class="zoom" type="range" min="120" max="320" step="10" value={tsize} onchange={(e) => app.saveSettings({ thumbSize: Number((e.target as HTMLInputElement).value) })} aria-label="Größe der Vorschaubilder" title="Größe der Vorschaubilder" />
+    {/if}
+  </header>
+  <div class="page-tools">
     <div class="search">
       <Icon name="search" size={16} />
       <input class="input" placeholder="In allen Ordnern suchen" bind:value={query} />
     </div>
-    <select class="input sel" bind:value={kind} aria-label="Dateityp">
+    <select class="input narrow" bind:value={kind} aria-label="Dateityp">
       <option value="">Alle Typen</option>
       <option value="3mf">3MF</option>
       <option value="stl">STL</option>
@@ -272,20 +302,13 @@
       <option value="step">STEP</option>
       <option value="gcode">G-Code</option>
     </select>
-    <select class="input sel" bind:value={sort} aria-label="Sortierung">
+    <select class="input narrow" bind:value={sort} aria-label="Sortierung">
       <option value="date">Neueste zuerst</option>
       <option value="name">Name</option>
       <option value="time">Längste Druckzeit</option>
       <option value="size">Größe</option>
     </select>
-    <div class="seg">
-      <button class:on={view === 'grid'} onclick={() => app.saveSettings({ fileView: 'grid' })} title="Kacheln"><Icon name="grid" size={16} /></button>
-      <button class:on={view === 'list'} onclick={() => app.saveSettings({ fileView: 'list' })} title="Liste"><Icon name="list" size={16} /></button>
-    </div>
-    {#if view === 'grid'}
-      <input class="zoom" type="range" min="120" max="320" step="10" value={tsize} onchange={(e) => app.saveSettings({ thumbSize: Number((e.target as HTMLInputElement).value) })} aria-label="Größe der Vorschaubilder" />
-    {/if}
-  </header>
+  </div>
 
   <div class="split">
     <aside class="places">
@@ -418,23 +441,33 @@
             {/each}
           </div>
         {:else}
-          <table class="table">
-            <thead><tr><th style="width:54px"></th><th>Name</th><th>Filament</th><th style="text-align:right">Druckzeit</th><th style="text-align:right">Gewicht</th><th>Geändert</th><th style="text-align:right">Größe</th></tr></thead>
-            <tbody>
-              {#each all as e (e.path)}
-                <tr class:sel={selected.has(e.path)} draggable="true" ondragstart={(ev) => dragStart(ev, e)} onclick={(ev) => click(ev, e)} ondblclick={() => open(e)} oncontextmenu={(ev) => context(ev, e)}
-                  ondragover={(ev) => e.isDir && dragOverTarget(ev, e.path)} ondrop={(ev) => e.isDir && dropOn(ev, e.path)}>
-                  <td><div class="lthumb">{#if e.isDir}<Icon name="folder" size={22} />{:else}<FileThumb entry={e} />{/if}</div></td>
-                  <td><strong>{displayName(e)}</strong>{#if !e.isDir}<span class="faint small"> .{e.ext}</span>{/if}</td>
-                  <td>{#each (e.info?.filaments ?? []).slice(0, 8) as f}<span class="swatch" style:background={f.color} style="margin-right:3px" title={f.type}></span>{/each}</td>
-                  <td class="num" style="text-align:right">{e.isDir ? '' : shortDuration(e.info?.printSec)}</td>
-                  <td class="num" style="text-align:right">{e.isDir ? '' : grams(e.info?.grams)}</td>
-                  <td class="muted">{date(e.modified, true)}</td>
-                  <td class="num muted" style="text-align:right">{e.isDir ? `${e.count ?? 0} Einträge` : bytes(e.size)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+          <DataTable
+            id="files"
+            columns={fileCols}
+            rows={all}
+            key={(e) => e.path}
+            {selected}
+            onrowclick={click}
+            ondblclick={open}
+            onrowcontext={context}
+            rowdrag={{ start: dragStart, over: (ev, e) => e.isDir && dragOverTarget(ev, e.path), drop: (ev, e) => e.isDir && dropOn(ev, e.path) }}
+          >
+            {#snippet cell(e, c)}
+              {#if c === 'thumb'}<div class="lthumb">{#if e.isDir}<Icon name="folder" size={22} />{:else}<FileThumb entry={e} />{/if}</div>
+              {:else if c === 'name'}<strong>{displayName(e)}</strong>{#if !e.isDir}<span class="faint small"> .{e.ext}</span>{/if}
+              {:else if c === 'filament'}{#each (e.info?.filaments ?? []).slice(0, 8) as f}<span class="swatch" style:background={f.color} style="margin-right:3px" title={f.type}></span>{/each}
+              {:else if c === 'types'}<span class="muted">{[...new Set((e.info?.filaments ?? []).map((f) => f.type))].join(', ')}</span>
+              {:else if c === 'time'}<span class="num">{e.isDir ? '' : shortDuration(e.info?.printSec)}</span>
+              {:else if c === 'grams'}<span class="num">{e.isDir ? '' : grams(e.info?.grams)}</span>
+              {:else if c === 'plates'}<span class="num muted">{e.info?.plates?.length || ''}</span>
+              {:else if c === 'printer'}<span class="muted">{e.info?.printerModel ?? ''}</span>
+              {:else if c === 'printed'}<span class="num muted">{e.note?.printed ? `${e.note.printed}×` : ''}</span>
+              {:else if c === 'note'}<span class="muted">{[...(e.note?.tags ?? []), e.note?.note].filter(Boolean).join(' · ')}</span>
+              {:else if c === 'modified'}<span class="muted">{date(e.modified, true)}</span>
+              {:else if c === 'ext'}<span class="muted">{e.isDir ? 'Ordner' : e.ext.toUpperCase()}</span>
+              {:else if c === 'size'}<span class="num muted">{e.isDir ? `${e.count ?? 0} Einträge` : bytes(e.size)}</span>{/if}
+            {/snippet}
+          </DataTable>
         {/if}
       </div>
     </div>
@@ -447,7 +480,7 @@
 {#if picker.open}<MovePicker onmoved={() => load()} />{/if}
 
 <style>
-  .sel {
+  .narrow {
     width: auto;
     height: 34px;
   }
@@ -700,10 +733,8 @@
     place-items: center;
     color: var(--accent);
   }
-  .table tr {
-    cursor: default;
-  }
-  .table th {
+  /* Kopf der Listenansicht auf dem Hintergrund des Inhaltsbereichs */
+  .content :global(.table th) {
     background: var(--bg-2);
   }
 </style>

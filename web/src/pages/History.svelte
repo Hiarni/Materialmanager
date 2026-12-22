@@ -110,7 +110,7 @@
       <button class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>Statistik</button>
       <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>Buchungen</button>
     </div>
-    <select class="input sel" bind:value={range}>
+    <select class="input narrow" bind:value={range}>
       <option value={30}>30 Tage</option>
       <option value={90}>90 Tage</option>
       <option value={365}>12 Monate</option>
@@ -283,7 +283,7 @@
   .kpi .faint {
     display: block;
   }
-  .sel {
+  .narrow {
     width: auto;
   }
   .jobs {

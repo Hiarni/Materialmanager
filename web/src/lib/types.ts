@@ -116,6 +116,51 @@ export interface LibraryFolder {
   path: string
 }
 
+export interface BrandSort {
+  material: string
+  variant: string
+}
+
+export interface BrandInfo {
+  name: string
+  url: string
+  notes: string
+  sorts: BrandSort[]
+}
+
+export type NozzleState = 'new' | 'used' | 'installed' | 'retired'
+
+export interface Nozzle {
+  id: string
+  number: number
+  kind: 'hotend' | 'nozzle'
+  brand: string
+  diameter: number
+  material: string
+  flow: string
+  fits: string
+  state: NozzleState
+  printerId: string | null
+  position: string
+  installedAt: string | null
+  hours: number
+  price: number | null
+  purchaseDate: string | null
+  shopUrl: string
+  location: string
+  notes: string
+  createdAt: string
+  updatedAt: string
+  log: { at: string; text: string }[]
+}
+
+export interface TableLayout {
+  columns: string[]
+  widths: Record<string, number>
+  sort: string | null
+  desc: boolean
+}
+
 export interface Settings {
   theme: 'dark' | 'light' | 'system'
   accent: string
@@ -128,6 +173,8 @@ export interface Settings {
   locations: string[]
   libraries: LibraryFolder[]
   queueFolder: string
+  downloadsFolder: string
+  notifyDownloads: boolean
   archiveFolder: string
   archiveByMonth: boolean
   queueMode: 'move' | 'copy'
@@ -143,6 +190,12 @@ export interface Settings {
   fileView: 'grid' | 'list'
   spoolView: 'shelf' | 'table'
   thumbSize: number
+  spoolBrowse: 'brands' | 'all'
+  spoolCardSize: number
+  nozzleView: 'cards' | 'table'
+  uiZoom: number
+  rowHeight: 'compact' | 'normal' | 'roomy'
+  tables: Record<string, TableLayout>
   printBedLeveling: boolean
   printFlowCali: boolean
   printVibrationCali: boolean
@@ -226,6 +279,8 @@ export interface AppState {
   printers: PrinterConfig[]
   slotLinks: SlotLink[]
   maintenance?: MaintView[]
+  brands: BrandInfo[]
+  nozzles: Nozzle[]
 }
 
 export interface MaterialInfo {
@@ -309,9 +364,15 @@ export interface FileEntry {
   count: number | null
   thumb: string | null
   needsRender: boolean
-  location: 'library' | 'queue' | 'archive' | null
+  location: 'library' | 'queue' | 'archive' | 'downloads' | null
   info: ModelInfo | null
   note: FileNote | null
+}
+
+export interface DownloadsInfo {
+  folder: string
+  system: string
+  files: FileEntry[]
 }
 
 export interface RootInfo {

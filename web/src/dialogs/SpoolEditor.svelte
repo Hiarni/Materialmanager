@@ -5,7 +5,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
-  import { shopUrlFor, BRAND_NAMES, type CatalogEntry } from '../lib/filaments'
+  import { shopUrlFor, BRAND_NAMES, VARIANTS, type CatalogEntry } from '../lib/filaments'
   import type { Spool } from '../lib/types'
   import { NAMED_COLORS, colorName, grams, meters } from '../lib/util'
 
@@ -38,8 +38,8 @@
   const catalog = $derived(app.info?.catalog)
   const mat = $derived(catalog?.materials.find((m) => m.name.toLowerCase() === s.material.trim().toLowerCase())
     ?? catalog?.materials.find((m) => s.material.toUpperCase().replace(/[\s-]/g, '').startsWith(m.name.toUpperCase().replace(/[\s-]/g, ''))))
-  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.spools.map((x) => x.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
-  const variants = $derived([...new Set(['Basic', 'Matte', 'Silk', 'Silk+', 'HF', 'Tough', 'Translucent', 'Galaxy', 'Sparkle', 'Metal', 'Marble', 'Wood', 'Glow', 'CF', 'GF', 'Pro', ...app.data.spools.map((x) => x.variant).filter(Boolean)])])
+  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name), ...app.data.spools.map((x) => x.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
+  const variants = $derived([...new Set([...VARIANTS, ...app.data.spools.map((x) => x.variant).filter(Boolean)])])
   const locations = $derived([...new Set([...app.data.settings.locations, ...app.data.spools.map((x) => x.location).filter(Boolean)])])
 
   $effect(() => {

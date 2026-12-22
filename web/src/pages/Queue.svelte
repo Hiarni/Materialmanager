@@ -11,6 +11,8 @@
   import { matchStock } from '../lib/match'
   import { duration, shortDuration, grams, colorDistance } from '../lib/util'
   import { canPrint, startPrint, fileMenu, picker, displayName } from '../lib/fileActions.svelte'
+  import PageTabs from '../lib/components/PageTabs.svelte'
+  import FolderBar from '../lib/components/FolderBar.svelte'
 
   let items = $state<FileEntry[]>([])
   let loaded = $state(false)
@@ -53,6 +55,26 @@
     }
     return { sec, g, agg: agg.sort((a, b) => b.grams - a.grams) }
   })
+  // Nur nennen, was bekannt ist: ungeslicte Dateien haben weder Zeit noch Gewicht
+  const summary = $derived.by(() => {
+    const parts = [`${items.length} ${items.length === 1 ? 'Datei' : 'Dateien'}`]
+    if (totals.sec > 0) parts.push(`zusammen ${duration(totals.sec)}`)
+    if (totals.g > 0) parts.push(grams(totals.g))
+    const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced).length
+    if (raw) parts.push(`${raw} nicht geslict`)
+    return parts.join(', ')
+  })
+
+  async function pickFiles() {
+    const paths = await app.run<string[] | null>('dialog.file', { title: 'Dateien in die Warteschlange legen', filter: 'Druckdateien|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|Alle Dateien|*.*', multi: true })
+    if (!paths?.length) return
+    const r = await app.run<string[]>('files.import', { queue: true, paths })
+    if (r) {
+      app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} eingereiht`, 'ok')
+      load()
+    }
+  }
+
   const stock = $derived(matchStock(totals.agg, app.data.spools))
   const missing = $derived(stock.filter((s) => !s.enough))
 
@@ -127,13 +149,20 @@
 
 <section class="page">
   <header class="page-head">
-    <h1>Warteschlange</h1>
-    {#if items.length}
-      <span class="muted num">{items.length} {items.length === 1 ? 'Datei' : 'Dateien'}, zusammen {duration(totals.sec)} und {grams(totals.g)}</span>
-    {/if}
+    <PageTabs group="prints" />
     <span class="grow"></span>
-    <button class="btn" onclick={() => app.run('files.reveal', { path: app.data.settings.queueFolder })}><Icon name="external" size={16} /> Ordner öffnen</button>
+    <button class="btn" onclick={pickFiles}><Icon name="plus" size={16} /> Dateien hinzufügen</button>
   </header>
+  <div class="page-tools">
+    <FolderBar
+      label="Ordner der Warteschlange"
+      path={app.data.settings.queueFolder}
+      onchange={async (p) => { await app.saveSettings({ queueFolder: p }); await app.loadRoots(); load() }}
+    />
+    {#if items.length}
+      <span class="muted num sum">{summary}</span>
+    {/if}
+  </div>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="page-body" class:dropping ondragover={zoneOver} ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropping = false }} ondrop={zoneDrop}>
@@ -141,8 +170,12 @@
       <div class="empty big">
         <Icon name="queue" size={34} />
         <h3>Die Warteschlange ist leer</h3>
-        <p>Ziehe 3MF-Dateien hierher oder reihe sie unter „Dateien“ ein. Was gedruckt ist, wandert mit einem Klick ins Archiv und der Verbrauch wird von den Spulen abgezogen.</p>
-        <button class="btn" onclick={() => app.go('files')}><Icon name="folder" size={16} /> Zu den Dateien</button>
+        <p>Ziehe 3MF-Dateien hierher, wähle sie aus oder hole sie aus den Downloads. Was gedruckt ist, wandert mit einem Klick ins Archiv und der Verbrauch wird von den Spulen abgezogen.</p>
+        <div class="row">
+          <button class="btn primary" onclick={pickFiles}><Icon name="plus" size={16} /> Dateien auswählen</button>
+          <button class="btn" onclick={() => app.go('downloads')}><Icon name="download" size={16} /> Aus den Downloads</button>
+          <button class="btn" onclick={() => app.go('files')}><Icon name="folder" size={16} /> Aus dem Archiv</button>
+        </div>
       </div>
     {:else}
       {#if missing.length}
@@ -206,6 +239,11 @@
           </li>
         {/each}
       </ol>
+      <button class="dropbox" onclick={pickFiles}>
+        <Icon name="upload" size={20} />
+        <span><strong>Dateien hier ablegen</strong> oder klicken zum Auswählen</span>
+        <span class="faint small">3MF, STL, OBJ, STEP und G-Code; sie kommen ans Ende der Warteschlange</span>
+      </button>
     {/if}
     {#if dropping}<div class="dz"><Icon name="inbox" size={28} /> Loslassen zum Einreihen</div>{/if}
   </div>
@@ -353,6 +391,29 @@
   .dropping {
     outline: 2px dashed var(--accent);
     outline-offset: -10px;
+  }
+  .sum {
+    margin-left: auto;
+  }
+  .dropbox {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    margin-top: 12px;
+    padding: 20px;
+    border: 1.5px dashed var(--line-2);
+    border-radius: var(--r-md);
+    color: var(--muted);
+    text-align: center;
+    transition: border-color 0.12s, background 0.12s, color 0.12s;
+  }
+  .dropbox:hover,
+  .dropping .dropbox {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text);
   }
   .dz {
     position: absolute;

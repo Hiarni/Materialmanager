@@ -72,6 +72,17 @@
   --sp: 0.78;
 }
 
+/* Zeilenhöhe der Tabellen (Einstellungen → Darstellung) */
+:root {
+  --row: 9px;
+}
+[data-rows='compact'] {
+  --row: 4px;
+}
+[data-rows='roomy'] {
+  --row: 15px;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -105,6 +116,13 @@ select,
 button {
   font: inherit;
   color: inherit;
+}
+
+/* Knöpfe ohne eigene Klasse sehen nicht wie Windows-Knöpfe aus; jede Klasse überschreibt das */
+button {
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
 input,
@@ -549,7 +567,7 @@ table.table {
 }
 
 .table td {
-  padding: calc(9px * var(--sp)) 10px;
+  padding: calc(var(--row) * var(--sp)) 10px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }

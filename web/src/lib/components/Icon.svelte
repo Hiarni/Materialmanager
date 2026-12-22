@@ -2,6 +2,8 @@
   // Eigene Strich-Symbole, 24er Raster
   const P: Record<string, string> = {
     sidebar: 'M4 5h16v14H4zM9.5 5v14M6 9h1.5M6 12h1.5',
+    columns: 'M4 5h16v14H4zM9.5 5v14M14.5 5v14',
+    dots: 'M12 5h.01M12 12h.01M12 19h.01',
     power: 'M12 3.5v8M7.2 6.6a7 7 0 1 0 9.6 0',
     home: 'M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z',
     spool: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0 2.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM12 3v2M21 12h-2M12 21v-2M3 12h2',
