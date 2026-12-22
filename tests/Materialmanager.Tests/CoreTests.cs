@@ -766,8 +766,23 @@ public sealed class AfterGapTests
     [InlineData(@"C:\Lib\a.txt:evil.exe", false)]
     public void OpenRefusesProgramsAndScripts(string path, bool ok)
     {
-        var ex = Record.Exception(() => Materialmanager.Bridge.AppHost.GuardOpenable(path));
+        var ex = Record.Exception(() => Materialmanager.Bridge.AppHost.GuardOpenable(path, mustExist: false));
         Assert.Equal(ok, ex == null);
+    }
+
+    [Fact]
+    public void OpenRefusesAMissingFileWithoutExtension()
+    {
+        // Windows hinge beim Öffnen .exe/.cmd an und startete das gleichnamige Programm
+        var dir = Directory.CreateTempSubdirectory("mm-open-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "setup.cmd"), "echo x");
+            Assert.ThrowsAny<IOException>(() => Materialmanager.Bridge.AppHost.GuardOpenable(Path.Combine(dir, "setup")));
+            File.WriteAllText(Path.Combine(dir, "teil.stl"), "solid x");
+            Assert.Equal(Path.Combine(dir, "teil.stl"), Materialmanager.Bridge.AppHost.GuardOpenable(Path.Combine(dir, "teil.stl")));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]

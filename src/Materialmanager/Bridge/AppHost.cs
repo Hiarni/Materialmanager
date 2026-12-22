@@ -434,10 +434,12 @@ public sealed class AppHost : IAsyncDisposable
 
     /// <summary>Öffnen und „im Slicer öffnen“: alles außer Programmen, Verknüpfungen und Skripten (die würde Windows ausführen).</summary>
     /// <returns>Der volle Pfad, der geöffnet werden darf (so, wie Windows ihn auflöst).</returns>
-    public static string GuardOpenable(string path)
+    public static string GuardOpenable(string path, bool mustExist = true)
     {
         var full = Path.GetFullPath(path);
         if (Directory.Exists(full)) return full;
+        // Ohne Endung hängt Windows beim Öffnen selbst .exe/.cmd an, wenn es die Datei so nicht gibt
+        if (mustExist && !File.Exists(full)) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
         // Punkt oder Leerzeichen am Ende und Datenströme („a.txt:x.exe“): .NET sieht keine Endung, Windows startet trotzdem
         var name = Path.GetFileName(path);
         if (name.EndsWith('.') || name.EndsWith(' ') || full.IndexOf(':', 2) >= 0)
@@ -451,6 +453,15 @@ public sealed class AppHost : IAsyncDisposable
             or ".dll" or ".sys" or ".inf" || (ext.Length > 1 && AssocIsDangerous(ext)))
             throw new InvalidOperationException("Diese Dateiart öffnet das Programm nicht.");
         return full;
+    }
+
+    private string? FolderDialog(string title, string? start)
+    {
+        using var dlg = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true, ShowNewFolderButton = true };
+        if (start != null) dlg.InitialDirectory = start;
+        if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
+        _picked[Path.GetFullPath(dlg.SelectedPath)] = DateTime.UtcNow;
+        return dlg.SelectedPath;
     }
 
     // Windows' eigene Liste gefährlicher Dateiarten (auch die von installierten Programmen)
@@ -730,7 +741,8 @@ public sealed class AppHost : IAsyncDisposable
             var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
             // Bewusst ohne Spule erfasst: nichts offen, sonst wartete der Druck gleich danach auf eine Buchung
             job.Booked = book.Count == 0;
-            if (job.FilePath != null && File.Exists(job.FilePath)) job.Thumb ??= Library.ThumbUrlFor(job.FilePath);
+            // Vorschau nur aus den eigenen Ordnern: sonst ließe sich jedes Bild der Platte (oder ein Netzwerkpfad) abrufen
+            if (job.FilePath != null && Library.IsAllowed(job.FilePath) && File.Exists(job.FilePath)) job.Thumb ??= Library.ThumbUrlFor(job.FilePath);
             Store.Write(d => d.Jobs.Add(job));
             if (book.Count > 0) Printers.Book(job.Id, job.Filaments);
             return job;
@@ -1038,21 +1050,27 @@ public sealed class AppHost : IAsyncDisposable
                 if (!Library.IsAllowed(x) && !TakePicked(x)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
             return Library.Enqueue(paths);
         });
-        On("files.duplicates", p => Library.FindDuplicates(L(p, "paths")).Select(kv => new { path = kv.Key, existing = kv.Value }).ToList());
-        On("queue.reorder", p => { Library.Reorder(L(p, "paths")); return null; });
+        // Nur Pfade aus den eigenen Ordnern anfassen (ein fremder Netzwerkpfad schickte sonst die Windows-Anmeldung mit)
+        On("files.duplicates", p => Library.FindDuplicates(L(p, "paths").Where(Library.IsAllowed)).Select(kv => new { path = kv.Key, existing = kv.Value }).ToList());
+        On("queue.reorder", p => { Library.Reorder(L(p, "paths").Where(Library.IsAllowed).ToList()); return null; });
         On("queue.remove", p => Library.Dequeue(S(p, "path"), SN(p, "target")));
         On("queue.archive", p => Library.Archive(S(p, "path")));
         On("cache.clear", _ => { Library.ClearThumbCache(); return null; });
 
         // ---- Dialoge und System
-        On("dialog.folder", p => _form.Ui(() =>
+        On("dialog.folder", p =>
         {
-            using var dlg = new FolderBrowserDialog { Description = S(p, "title"), UseDescriptionForTitle = true, ShowNewFolderButton = true };
-            if (S(p, "start") is { Length: > 0 } start && Directory.Exists(start)) dlg.InitialDirectory = start;
-            if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
-            _picked[Path.GetFullPath(dlg.SelectedPath)] = DateTime.UtcNow;
-            return dlg.SelectedPath;
-        }));
+            // Startordner vorher im Hintergrund prüfen: ein ausgeschaltetes NAS hielte sonst das Fenster bis zu einer Minute fest.
+            // Fremde Netzwerkpfade gar nicht anfassen.
+            var start = S(p, "start") is { Length: > 0 } s0 && (!s0.StartsWith(@"\\") || Library.IsAllowed(s0)) ? s0 : null;
+            if (start != null)
+            {
+                var dir = start;
+                var probe = Task.Run(() => Directory.Exists(dir));
+                if (!probe.Wait(TimeSpan.FromSeconds(3)) || !probe.Result) start = null;
+            }
+            return _form.Ui(() => FolderDialog(S(p, "title"), start));
+        });
         On("dialog.file", p => _form.Ui(() =>
         {
             using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") is { Length: > 0 } f ? f : "Alle Dateien|*.*", Multiselect = B(p, "multi") };
