@@ -39,8 +39,14 @@ public sealed class Inventory
             if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
             AutoStatus(input);
             d.Spools[idx] = input;
-            // Nur ein im Editor geändertes Gewicht (oder eine andere Marke) sagt etwas über die Spulen der Marke
-            if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05 || !string.Equals(existing.Brand, input.Brand, StringComparison.OrdinalIgnoreCase))
+            // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da
+            if (existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
+            {
+                back.Count++;
+                back.UpdatedAt = Now.Iso();
+            }
+            // Nur ein im Editor geändertes Gewicht sagt etwas über die Spulen der Marke
+            if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05)
                 LearnBrandWeight(d, input);
             SyncBrands(d);
             return input;
@@ -70,6 +76,7 @@ public sealed class Inventory
         if (s.Mount != "refill" || s.EmptyFrom != null || s.Remaining < s.NetWeight) return false;
         if (Shopping.TakeEmpty(d, s.Brand) is not { } empty) return false;
         s.EmptyFrom = empty.Id;
+        s.SpoolWeight = empty.Weight;
         return true;
     }
 
@@ -306,7 +313,7 @@ public sealed class Inventory
                 var s = d.Spools.FirstOrDefault(x => x.Id == u.SpoolId);
                 // Danach gewogen (oder vom AMS gemessen): der Rest stimmt schon. Nur die Differenz jener Messung ändert sich,
                 // denn sie enthielt den Fehler der Buchung (die Liste wird nur angehängt)
-                if (d.Usage.FindIndex(at + 1, x => x.SpoolId == u.SpoolId && x.Kind is "weigh" or "rfid") is >= 0 and var later)
+                if (d.Usage.FindIndex(at + 1, x => x.SpoolId == u.SpoolId && x.Kind is ("weigh" or "rfid")) is >= 0 and var later)
                     d.Usage[later].Grams = Math.Round(d.Usage[later].Grams + u.Grams, 1);
                 else if (s != null)
                 {

@@ -1501,6 +1501,51 @@ public sealed class ProgramRound18Tests
 public sealed class FollowUpRound18Tests
 {
     [Fact]
+    public void BookingAgainAfterAWeighingLeavesTheWeighedAmount()
+    {
+        var d = new AppData();
+        var s = new Spool { NetWeight = 1000, Remaining = 1000 };
+        d.Spools.Add(s);
+        var job = new PrintJob { Name = "a", Result = "finished", EndedAt = "2026-12-22T10:00:00" };
+        d.Jobs.Add(job);
+        PrinterManager.BookIn(d, job.Id, [new JobFilament { SpoolId = s.Id, Grams = 100 }]);
+        d.Usage[0].At = "2026-12-22T10:01:00";
+        s.Remaining = 880;
+        d.Usage.Add(new UsageEntry { SpoolId = s.Id, At = "2026-12-22T11:00:00", Grams = 20, Kind = "weigh" });
+        Inventory.DeleteUsageIn(d, d.Usage[0].Id, true);
+        Assert.False(job.Booked);
+        PrinterManager.BookIn(d, job.Id, [new JobFilament { SpoolId = s.Id, Grams = 90 }]);
+        Assert.Equal(880, s.Remaining);
+        Assert.Equal([("print", 90.0), ("weigh", 30.0)], d.Usage.Select(u => (u.Kind, u.Grams)));
+        // Vor dem Druck gewogen: wird abgezogen wie immer
+        var next = new PrintJob { Name = "b", Result = "finished", EndedAt = "2026-12-22T12:00:00" };
+        d.Jobs.Add(next);
+        PrinterManager.BookIn(d, next.Id, [new JobFilament { SpoolId = s.Id, Grams = 80 }]);
+        Assert.Equal(800, s.Remaining);
+    }
+
+    [Fact]
+    public void EachRefillGetsTheWeightOfTheSpoolItSitsOn()
+    {
+        var d = new AppData();
+        d.EmptySpools.Add(new EmptySpool { Brand = "Sunlu", Reusable = true, Count = 1, Weight = 165 });
+        d.EmptySpools.Add(new EmptySpool { Brand = "Bambu Lab", Reusable = true, Count = 5, Weight = 250 });
+        var s = new Spool { Brand = "Sunlu", Mount = "refill", SpoolWeight = 165 };
+        Assert.True(Inventory.TakeEmptyFor(d, s));
+        d.Spools.Add(s);
+        Inventory.DuplicateIn(d, s.Id, 2, asEntered: true);
+        Assert.Equal([165, 250, 250], d.Spools.Select(x => x.SpoolWeight));
+    }
+
+    [Fact]
+    public void AlmostFinishedBeforeAnotherFileCountsAsFinished()
+    {
+        var other = new PrinterStatus { Id = "p", Stage = "FINISH", File = "b" };
+        Assert.Equal("finished", PrinterManager.Plan(true, "a", 99, other).FinishAs);
+        Assert.Equal("cancelled", PrinterManager.Plan(true, "a", 60, other).FinishAs);
+    }
+
+    [Fact]
     public void AHeldBackLowSpoolIsReportedAfterARestart()
     {
         var once = new Materialmanager.Util.NoticeOnce();

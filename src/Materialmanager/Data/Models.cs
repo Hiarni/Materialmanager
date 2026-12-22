@@ -163,6 +163,8 @@ public sealed class PrintJob
     public int? SeenRemainingMin { get; set; }
     /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
     public bool StartedByApp { get; set; }
+    /// <summary>Beim Start aus dem Programm gewählte Fächer je Projektfilament</summary>
+    public List<string?>? StartSlots { get; set; }
     /// <summary>Verbrauchsliste stammt aus der Datei vom Drucker (die gedruckte): nicht noch einmal holen.</summary>
     public bool FileFetched { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
@@ -192,6 +194,8 @@ public sealed class ScheduledPrint
     public string? SentAt { get; set; }
     public string? Error { get; set; }
     public string CreatedAt { get; set; } = Now.Iso();
+    /// <summary>„Liegt noch etwas auf der Platte?“ schon gemeldet</summary>
+    public bool PlateTold { get; set; }
     /// <summary>„Platte ist frei“: Druckenden davor blockieren den Plan nicht mehr.</summary>
     public string? ClearedAt { get; set; }
 }

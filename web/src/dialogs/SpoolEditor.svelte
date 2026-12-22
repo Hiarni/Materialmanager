@@ -57,6 +57,8 @@
   })
 
   function brandChanged() {
+    // Ein Refill sitzt auf einer Mehrwegspule: deren Gewicht gilt, nicht das der Marke
+    if (s.mount === 'refill') return setRefill()
     const w = brandWeight(s.brand)
     if (w && ed.isNew) s.spoolWeight = w
   }

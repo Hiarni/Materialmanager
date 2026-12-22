@@ -508,7 +508,8 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         if (printing || !hasRunning) return (null, false);
         // Ende einer anderen Datei (in der Lücke am Drucker oder per Handy gedruckt): deren Ergebnis gilt nicht für unseren Druck
-        return (OtherFile(runningName, st) ? "cancelled" : EndResult(st.Stage, st.PrintErrorCode), false);
+        // (kurz vor Schluss zuletzt gesehen: fertig, wie bei einem neuen Durchlauf derselben Datei)
+        return (OtherFile(runningName, st) ? runningPct >= 95 ? "finished" : "cancelled" : EndResult(st.Stage, st.PrintErrorCode), false);
     }
 
     /// <summary>Meldet der Drucker eine andere Datei als die des laufenden Drucks? Ohne Dateinamen gilt es als dieselbe.</summary>
@@ -741,8 +742,9 @@ public sealed class PrinterManager : IAsyncDisposable
             Percent = st.Stage is "PREPARE" or "SLICING" ? 0 : null,
             Thumb = local != null ? _lib.ThumbUrlFor(local) : null,
             StartedByApp = pend != null,
+            StartSlots = pend?.Slots.ToList(),
         };
-        if (local != null) FillFilaments(job, local, st, pend);
+        if (local != null) FillFilaments(job, local, st);
         _store.Write(d =>
         {
             d.Jobs.Add(job);
@@ -857,7 +859,7 @@ public sealed class PrinterManager : IAsyncDisposable
         return await CameraStream.SnapshotAsync(p.Config, kind, ff, TimeSpan.FromSeconds(20));
     }
 
-    private void FillFilaments(PrintJob job, string local, PrinterStatus st, PendingStart? pend)
+    private void FillFilaments(PrintJob job, string local, PrinterStatus st)
     {
         try
         {
@@ -870,7 +872,8 @@ public sealed class PrinterManager : IAsyncDisposable
             {
                 var jf = new JobFilament { Index = f.Id, Type = f.Type, Color = f.Color, Grams = Math.Round(f.Grams, 2) };
                 string? slot = null;
-                if (pend != null && f.Id - 1 >= 0 && f.Id - 1 < pend.Slots.Count) slot = pend.Slots[f.Id - 1];
+                // Beim eigenen Start gelten die gewählten Fächer, auch wenn die Datei erst später vom Drucker kommt
+                if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
                 slot ??= BestTray(trays, f, used)?.Slot;
                 if (slot != null)
                 {
@@ -930,7 +933,8 @@ public sealed class PrinterManager : IAsyncDisposable
         else _fetchTries[jobId] = (int.MaxValue, DateTime.Now);
     }
 
-    private void FetchJobFile(PrinterConfig cfg, string jobId, string file, PrinterStatus st)
+    /// <param name="shareUnknown">Abgebrochen, aber wie viel gedruckt wurde, ist offen: volle Menge vorschlagen statt 0 g.</param>
+    private void FetchJobFile(PrinterConfig cfg, string jobId, string file, PrinterStatus st, bool shareUnknown = false)
     {
         if (!_fetching.TryAdd(jobId, 0)) return;
         // Nur während des Drucks zählen: nach dem Ende gibt es keinen weiteren Versuch, der Eintrag bliebe liegen
@@ -938,13 +942,13 @@ public sealed class PrinterManager : IAsyncDisposable
             _fetchTries[jobId] = (_fetchTries.GetValueOrDefault(jobId).Count + 1, DateTime.Now);
         Task.Run(async () =>
         {
-            try { await FetchJobFileFromPrinter(cfg, jobId, file, st); }
+            try { await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally { _fetching.TryRemove(jobId, out _); }
         });
     }
 
-    private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st)
+    private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st, bool shareUnknown)
     {
         var dir = Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName;
         foreach (var remote in await PrinterFileCandidates(cfg, file))
@@ -957,7 +961,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 var job = _store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId));
                 if (job == null || job.Booked) return;
                 job.Filaments.Clear();
-                FillFilaments(job, local, st, null);
+                FillFilaments(job, local, st);
                 // Nicht geslict oder nicht lesbar: lieber die nächste Kopie probieren, als die Verbrauchsliste zu leeren
                 if (!job.Filaments.Any(f => f.Grams > 0)) continue;
                 var ended = false;
@@ -976,7 +980,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     // Stand erst hier lesen: der Druck kann seit dem Schnappschuss geendet haben.
                     // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
                     ended = j.Result != "running";
-                    if (ended && j.Result != "finished")
+                    if (ended && j.Result != "finished" && !shareUnknown)
                     {
                         var share = (j.Percent ?? 0) / 100.0;
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
@@ -1098,7 +1102,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
 
         // Keine Verbrauchsliste bis zum Ende (kurzer Druck, WLAN war weg): ein letzter Versuch, danach wird nachgefragt
-        if (mode != "off" && !hasUsage && NeedsPrinterFile(job) && printer != null) FetchJobFile(printer.Config, job.Id, job.Name, st);
+        if (mode != "off" && !hasUsage && NeedsPrinterFile(job) && printer != null) FetchJobFile(printer.Config, job.Id, job.Name, st, askShare);
 
         // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
         try
@@ -1266,7 +1270,7 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>„Platte ist frei“: der wartende Plan darf trotz eines Druckendes seit dem Planen starten.</summary>
     public void PlateCleared(string id)
     {
-        _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == id && x.State == "waiting") is { } x) { x.ClearedAt = Now.Iso(); x.Error = null; } });
+        _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == id && x.State == "waiting") is { } x) { x.ClearedAt = Now.Iso(); x.Error = null; x.PlateTold = false; } });
         Notify?.Invoke("schedule.changed", new { });
     }
 
@@ -1358,8 +1362,8 @@ public sealed class PrinterManager : IAsyncDisposable
                         var plateError = Tr.Message("Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und neu planen.");
                         if (sp.Error != plateError)
                         {
-                            var first = sp.Error == null;
-                            _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id && x.State == "waiting") is { } x) x.Error = plateError; });
+                            var first = !sp.PlateTold;
+                            _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id && x.State == "waiting") is { } x) { x.Error = plateError; x.PlateTold = true; } });
                             Notify?.Invoke("schedule.changed", new { });
                             // Einmal melden (nicht nach einem Sprachwechsel): wer nicht vor der Warteschlange sitzt, soll es erfahren
                             if (first)
@@ -1554,7 +1558,14 @@ public sealed class PrinterManager : IAsyncDisposable
         var book = filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
         if (book.Any(f => d.Spools.All(s => s.Id != f.SpoolId)))
             throw new InvalidOperationException("Eine der gewählten Spulen gibt es nicht mehr. Bitte neu zuordnen.");
-        foreach (var f in book) Inventory.ConsumeIn(d, f.SpoolId!, f.Grams, "print", j.Name, jobId);
+        foreach (var f in book)
+        {
+            // Seit dem Druckende gewogen: der Rest stimmt schon, die Buchung erklärt nur einen Teil der gewogenen Differenz
+            var later = j.EndedAt == null ? -1 : d.Usage.FindIndex(u => u.SpoolId == f.SpoolId && u.Kind is ("weigh" or "rfid") && string.CompareOrdinal(u.At, j.EndedAt) > 0);
+            if (later < 0) { Inventory.ConsumeIn(d, f.SpoolId!, f.Grams, "print", j.Name, jobId); continue; }
+            d.Usage[later].Grams = Math.Round(d.Usage[later].Grams - f.Grams, 1);
+            d.Usage.Insert(later, new UsageEntry { SpoolId = f.SpoolId!, At = j.EndedAt!, Grams = Math.Round(f.Grams, 1), Kind = "print", Note = j.Name, JobId = jobId });
+        }
         j.Filaments = filaments;
         j.Booked = true;
     }
