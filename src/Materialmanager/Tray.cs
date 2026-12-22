@@ -21,6 +21,7 @@ internal sealed class Tray : IDisposable
             new TrayMenu.Entry("\uE790", "Spulen", () => PageRequested?.Invoke("spools")),
             new TrayMenu.Entry("\uE8FD", "Warteschlange", () => PageRequested?.Invoke("queue")),
             new TrayMenu.Entry("\uE749", "Drucker", () => PageRequested?.Invoke("printers")),
+            new TrayMenu.Entry("\uE90F", "Düsen", () => PageRequested?.Invoke("nozzles")),
             new TrayMenu.Entry("\uE713", "Einstellungen", () => PageRequested?.Invoke("settings")),
             _update,
             new TrayMenu.Entry("\uE7E8", "Beenden", () => QuitRequested?.Invoke()) { SeparatorBefore = true },
@@ -69,6 +70,7 @@ internal sealed class Tray : IDisposable
         {
             "printers" => "Zu den Druckern",
             "spools" => "Spulen ansehen",
+            "downloads" => "Zu den Downloads",
             "settings" => "Ansehen",
             _ => "Öffnen",
         });

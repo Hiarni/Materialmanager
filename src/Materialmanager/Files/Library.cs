@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -54,6 +55,9 @@ public sealed class Library : IDisposable
     private readonly HashSet<string> _changedDirs = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action<string[]>? Changed;
+    /// <summary>Im Download-Ordner ist eine neue Druckdatei fertig geladen.</summary>
+    public event Action<string>? DownloadAdded;
+    private readonly ConcurrentDictionary<string, System.Threading.Timer> _pendingDownloads = new(StringComparer.OrdinalIgnoreCase);
 
     public Library(Store store)
     {
@@ -84,7 +88,7 @@ public sealed class Library : IDisposable
         var s = S;
         var list = s.Libraries.Select(l => new RootInfo { Id = l.Id, Name = l.Name, Path = l.Path, Kind = "library" }).ToList();
         list.Add(new() { Id = "queue", Name = "Warteschlange", Path = s.QueueFolder, Kind = "queue" });
-        list.Add(new() { Id = "archive", Name = "Archiv", Path = s.ArchiveFolder, Kind = "archive" });
+        list.Add(new() { Id = "archive", Name = "Gedruckt", Path = s.ArchiveFolder, Kind = "archive" });
         foreach (var r in list)
         {
             r.Exists = Directory.Exists(r.Path);
@@ -114,9 +118,88 @@ public sealed class Library : IDisposable
         try
         {
             var f = Full(path);
-            return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
+            return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+                || InDownloads(f) || f.Equals(Full(DownloadsDir), StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
+    }
+
+    // ------------------------------------------------------------ Downloads
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint flags, IntPtr token, out string path);
+
+    /// <summary>Der Download-Ordner von Windows (kann der Nutzer verschoben haben, darum über die Shell).</summary>
+    public static string SystemDownloads()
+    {
+        try
+        {
+            if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out var p) == 0 && p.Length > 0) return p;
+        }
+        catch { }
+        return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    }
+
+    public string DownloadsDir => S.DownloadsFolder is { Length: > 0 } d ? d : SystemDownloads();
+
+    /// <summary>Nur Dateien direkt im Download-Ordner, keine Unterordner: dort liegt oft alles Mögliche.</summary>
+    public bool InDownloads(string path)
+    {
+        try
+        {
+            var dir = System.IO.Path.GetDirectoryName(Full(path));
+            return dir != null && dir.Equals(Full(DownloadsDir), StringComparison.OrdinalIgnoreCase) && !Directory.Exists(path);
+        }
+        catch { return false; }
+    }
+
+    public List<FileEntry> Downloads()
+    {
+        var dir = DownloadsDir;
+        if (!Directory.Exists(dir)) return [];
+        var files = new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { IgnoreInaccessible = true })
+            .Where(f => ModelReader.IsModelFile(f.Name))
+            .OrderByDescending(f => f.LastWriteTime)
+            .Take(300)
+            .ToList();
+        return Describe(files);
+    }
+
+    /// <summary>Verschiebt Dateien aus dem Download-Ordner in die Warteschlange (target "queue") oder einen Bibliotheksordner.</summary>
+    public List<string> TakeDownloads(IEnumerable<string> paths, string target)
+    {
+        var list = paths.ToList();
+        foreach (var p in list)
+            if (!InDownloads(p)) throw new InvalidOperationException("Diese Datei liegt nicht (mehr) im Download-Ordner.");
+        if (target != "queue") return Move(list, target);
+        var moved = Move(list, S.QueueFolder);
+        _store.Write(d =>
+        {
+            foreach (var m in moved)
+                if (!d.Settings.QueueOrder.Contains(m, StringComparer.OrdinalIgnoreCase)) d.Settings.QueueOrder.Add(m);
+        });
+        return moved;
+    }
+
+    private void DownloadSeen(string path)
+    {
+        if (!ModelReader.IsModelFile(path)) return;
+        // Browser schreiben erst eine Zwischendatei und benennen sie am Ende um; trotzdem kurz warten, bis die Datei ruht
+        var t = _pendingDownloads.GetOrAdd(path, p => new System.Threading.Timer(_ => DownloadSettled(p), null, Timeout.Infinite, Timeout.Infinite));
+        t.Change(2000, Timeout.Infinite);
+    }
+
+    private void DownloadSettled(string path)
+    {
+        if (_pendingDownloads.TryRemove(path, out var t)) t.Dispose();
+        try
+        {
+            if (!File.Exists(path)) return;
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) { }
+            DownloadAdded?.Invoke(path);
+        }
+        catch (IOException) { DownloadSeen(path); }
+        catch (UnauthorizedAccessException) { }
     }
 
     public void Guard(string path)
@@ -130,6 +213,7 @@ public sealed class Library : IDisposable
         var s = S;
         if (Under(f, s.QueueFolder)) return "queue";
         if (Under(f, s.ArchiveFolder)) return "archive";
+        if (InDownloads(f)) return "downloads";
         return "library";
     }
 
@@ -641,6 +725,27 @@ public sealed class Library : IDisposable
             }
             catch (Exception ex) { Log.Error("Watcher", ex); }
         }
+        // Download-Ordner nur oberste Ebene, ohne Unterordner
+        try
+        {
+            var dl = DownloadsDir;
+            if (Directory.Exists(dl) && !IsUnderRoots(dl))
+            {
+                var w = new FileSystemWatcher(dl) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+                w.Created += (_, e) => { Touch(e.FullPath); DownloadSeen(e.FullPath); };
+                w.Deleted += (_, e) => Touch(e.FullPath);
+                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); DownloadSeen(e.FullPath); };
+                w.EnableRaisingEvents = true;
+                _watchers.Add(w);
+            }
+        }
+        catch (Exception ex) { Log.Error("Watcher", ex); }
+    }
+
+    private bool IsUnderRoots(string dir)
+    {
+        var f = Full(dir);
+        return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
     private void Touch(string path)
@@ -682,6 +787,7 @@ public sealed class Library : IDisposable
     public void Dispose()
     {
         foreach (var w in _watchers) w.Dispose();
+        foreach (var t in _pendingDownloads.Values) t.Dispose();
         _changeTimer.Dispose();
         _saveTimer.Dispose();
         SaveCache();

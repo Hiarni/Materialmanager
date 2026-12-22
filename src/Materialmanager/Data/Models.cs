@@ -173,6 +173,9 @@ public sealed class Settings
     public List<string> Locations { get; set; } = ["Regal", "Trockenbox", "AMS"];
     public List<LibraryFolder> Libraries { get; set; } = [];
     public string QueueFolder { get; set; } = "";
+    /// <summary>Ordner, in dem der Browser Downloads ablegt; leer = Windows-Downloads.</summary>
+    public string DownloadsFolder { get; set; } = "";
+    public bool NotifyDownloads { get; set; } = true;
     public string ArchiveFolder { get; set; } = "";
     public bool ArchiveByMonth { get; set; } = true;
     /// <summary>move | copy</summary>
@@ -192,6 +195,15 @@ public sealed class Settings
     public string FileView { get; set; } = "grid";
     public string SpoolView { get; set; } = "shelf";
     public int ThumbSize { get; set; } = 180;
+    /// <summary>brands (Marke → Sorte → Spulen) | all (alle Spulen mit Filtern)</summary>
+    public string SpoolBrowse { get; set; } = "brands";
+    public int SpoolCardSize { get; set; } = 184;
+    public string NozzleView { get; set; } = "cards";
+    /// <summary>Größe der ganzen Oberfläche, 0.8 bis 1.5.</summary>
+    public double UiZoom { get; set; } = 1.0;
+    /// <summary>compact | normal | roomy</summary>
+    public string RowHeight { get; set; } = "normal";
+    public Dictionary<string, TableLayout> Tables { get; set; } = [];
     public bool PrintBedLeveling { get; set; } = true;
     public bool PrintFlowCali { get; set; } = true;
     public bool PrintVibrationCali { get; set; } = true;
@@ -236,6 +248,62 @@ public sealed class Settings
     public DateTime? UpdateCheckedAt { get; set; }
 }
 
+/// <summary>Eine Filamentmarke. Wird beim Anlegen einer Spule mit neuer Marke selbst ergänzt.</summary>
+public sealed class BrandInfo
+{
+    public string Name { get; set; } = "";
+    /// <summary>Eigener Shop-Link der Marke; leer = Hersteller-Shop aus der eingebauten Liste.</summary>
+    public string Url { get; set; } = "";
+    public string Notes { get; set; } = "";
+    /// <summary>Selbst angelegte Sorten (Material + Variante), auch ohne Spule im Bestand.</summary>
+    public List<BrandSort> Sorts { get; set; } = [];
+}
+
+public sealed class BrandSort
+{
+    public string Material { get; set; } = "PLA";
+    public string Variant { get; set; } = "";
+}
+
+/// <summary>Düse oder komplettes Hotend, eingebaut oder als Ersatz im Regal.</summary>
+public sealed class Nozzle
+{
+    public string Id { get; set; } = Now.Id();
+    public int Number { get; set; }
+    /// <summary>hotend | nozzle</summary>
+    public string Kind { get; set; } = "hotend";
+    public string Brand { get; set; } = "Bambu Lab";
+    public double Diameter { get; set; } = 0.4;
+    public string Material { get; set; } = "Gehärteter Stahl";
+    public string Flow { get; set; } = "Standard";
+    /// <summary>Passend für (Druckermodell), frei wählbar.</summary>
+    public string Fits { get; set; } = "";
+    /// <summary>new | used | installed | retired</summary>
+    public string State { get; set; } = "new";
+    public string? PrinterId { get; set; }
+    public string Position { get; set; } = "";
+    public string? InstalledAt { get; set; }
+    /// <summary>Druckstunden aus früheren Einbauten; die laufenden kommen aus dem Druckverlauf dazu.</summary>
+    public double Hours { get; set; }
+    public double? Price { get; set; }
+    public string? PurchaseDate { get; set; }
+    public string ShopUrl { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public string CreatedAt { get; set; } = Now.Iso();
+    public string UpdatedAt { get; set; } = Now.Iso();
+    public List<SpoolEvent> Log { get; set; } = [];
+}
+
+/// <summary>Gewählte Spalten, Breiten und Sortierung einer Tabelle.</summary>
+public sealed class TableLayout
+{
+    public List<string> Columns { get; set; } = [];
+    public Dictionary<string, int> Widths { get; set; } = [];
+    public string? Sort { get; set; }
+    public bool Desc { get; set; }
+}
+
 public sealed class AppData
 {
     public int Version { get; set; } = 1;
@@ -248,4 +316,7 @@ public sealed class AppData
     public List<FileNote> FileNotes { get; set; } = [];
     public List<MaintTask> Maintenance { get; set; } = [];
     public int NextSpoolNumber { get; set; } = 1;
+    public List<BrandInfo> Brands { get; set; } = [];
+    public List<Nozzle> Nozzles { get; set; } = [];
+    public int NextNozzleNumber { get; set; } = 1;
 }

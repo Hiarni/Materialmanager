@@ -161,6 +161,16 @@ public sealed class MainForm : Form
     }
 
     /// <summary>Nach dem Speichern der Einstellungen: Symbol im Infobereich ein- oder ausblenden.</summary>
+    /// <summary>Größe der ganzen Oberfläche wie beim Zoomen im Browser.</summary>
+    public void ApplyZoom(double zoom)
+    {
+        if (!IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            if (_web?.CoreWebView2 != null) _web.ZoomFactor = Math.Clamp(zoom is > 0 ? zoom : 1, 0.7, 1.6);
+        });
+    }
+
     public void ApplyShellSettings()
     {
         if (!IsHandleCreated) return;
@@ -345,6 +355,7 @@ public sealed class MainForm : Form
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.IsSwipeNavigationEnabled = false;
+        ApplyZoom(_host.Store.Read(d => d.Settings.UiZoom));
 
         // Nur für README-Bilder: MM_SHOTS=<Ordner> fotografiert die Vorschau (npm run dev) mit Beispieldaten und beendet
         if (Environment.GetEnvironmentVariable("MM_SHOTS") is { Length: > 0 } shots)

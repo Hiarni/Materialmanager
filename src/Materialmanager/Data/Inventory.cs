@@ -29,6 +29,7 @@ public sealed class Inventory
                 input.Log = [new SpoolEvent { Text = "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
                 d.Spools.Add(input);
                 LearnBrandWeight(d, input);
+                SyncBrands(d);
                 return input;
             }
             var idx = d.Spools.IndexOf(existing);
@@ -47,6 +48,7 @@ public sealed class Inventory
             AutoStatus(input);
             d.Spools[idx] = input;
             LearnBrandWeight(d, input);
+            SyncBrands(d);
             return input;
         });
     }
@@ -235,4 +237,61 @@ public sealed class Inventory
             d.Usage.Remove(u);
         });
     }
+
+    // ------------------------------------------------------------ Marken
+
+    /// <summary>Jede Marke, die an einer Spule steht, gibt es auch in der Markenliste.</summary>
+    public static bool SyncBrands(AppData d)
+    {
+        var added = false;
+        foreach (var name in d.Spools.Select(s => s.Brand.Trim()).Where(b => b.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (d.Brands.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
+            d.Brands.Add(new BrandInfo { Name = name });
+            added = true;
+        }
+        return added;
+    }
+
+    /// <summary>Legt eine Marke an oder ändert sie. Beim Umbenennen bekommen alle Spulen den neuen Namen.</summary>
+    public BrandInfo SaveBrand(string? oldName, BrandInfo input)
+    {
+        input.Name = input.Name.Trim();
+        if (input.Name.Length == 0) throw new InvalidOperationException("Die Marke braucht einen Namen.");
+        input.Sorts = input.Sorts
+            .Select(x => new BrandSort { Material = x.Material.Trim(), Variant = x.Variant.Trim() })
+            .Where(x => x.Material.Length > 0)
+            .DistinctBy(x => (x.Material.ToUpperInvariant(), x.Variant.ToUpperInvariant()))
+            .ToList();
+        return _store.Write(d => SaveBrandIn(d, oldName, input));
+    }
+
+    public static BrandInfo SaveBrandIn(AppData d, string? oldName, BrandInfo input)
+    {
+        {
+            var old = string.IsNullOrWhiteSpace(oldName) ? null : d.Brands.FirstOrDefault(b => b.Name.Equals(oldName.Trim(), StringComparison.OrdinalIgnoreCase));
+            var clash = d.Brands.FirstOrDefault(b => b.Name.Equals(input.Name, StringComparison.OrdinalIgnoreCase));
+            if (clash != null && clash != old) throw new InvalidOperationException($"Die Marke „{clash.Name}“ gibt es schon.");
+            if (old != null && !old.Name.Equals(input.Name, StringComparison.Ordinal))
+            {
+                foreach (var s in d.Spools.Where(s => s.Brand.Trim().Equals(old.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    s.Brand = input.Name;
+                    s.UpdatedAt = Now.Iso();
+                }
+                if (d.Settings.BrandSpoolWeights.Remove(old.Name, out var w)) d.Settings.BrandSpoolWeights[input.Name] = w;
+            }
+            if (old != null) d.Brands[d.Brands.IndexOf(old)] = input;
+            else d.Brands.Add(input);
+            return input;
+        }
+    }
+
+    public void DeleteBrand(string name) =>
+        _store.Write(d =>
+        {
+            var n = d.Spools.Count(s => s.Brand.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (n > 0) throw new InvalidOperationException($"Zu dieser Marke gehören noch {n} {(n == 1 ? "Spule" : "Spulen")}. Erst diese löschen oder einer anderen Marke zuordnen.");
+            d.Brands.RemoveAll(b => b.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+        });
 }

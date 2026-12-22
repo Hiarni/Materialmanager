@@ -23,6 +23,7 @@ public sealed class AppHost : IAsyncDisposable
     public Store Store { get; }
     public Inventory Inventory { get; }
     public Library Library { get; }
+    public Nozzles Nozzles { get; }
     public PrinterManager Printers { get; }
     public Updater Updater { get; }
     private readonly HashSet<string> _lowNotified = new();
@@ -33,6 +34,10 @@ public sealed class AppHost : IAsyncDisposable
         _form = form;
         Store = new Store();
         Inventory = new Inventory(Store);
+        Nozzles = new Nozzles(Store);
+        // Marken aus älteren Ständen übernehmen
+        if (Store.Read(d => d.Spools.Any(s => s.Brand.Trim().Length > 0 && !d.Brands.Any(b => b.Name.Equals(s.Brand.Trim(), StringComparison.OrdinalIgnoreCase)))))
+            Store.Write(d => Inventory.SyncBrands(d));
         Library = new Library(Store);
         Printers = new PrinterManager(Store, Inventory, Library);
         Updater = new Updater(Store);
@@ -43,6 +48,7 @@ public sealed class AppHost : IAsyncDisposable
         _storeTimer = new System.Threading.Timer(_ => { Emit("store.changed", null); CheckLowStock(); }, null, Timeout.Infinite, Timeout.Infinite);
         Store.Changed += () => _storeTimer.Change(120, Timeout.Infinite);
         Library.Changed += dirs => Emit("files.changed", dirs);
+        Library.DownloadAdded += OnDownloadAdded;
         Printers.StatusChanged += st => { Emit("printer.status", st); UpdateTray(); };
         Printers.Notify += (ev, data) => { Emit(ev, data); NotifyWindows(ev, data); };
         Printers.CameraFrame += (id, jpeg) => Emit("camera.frame", new { id, data = Convert.ToBase64String(jpeg) });
@@ -97,6 +103,14 @@ public sealed class AppHost : IAsyncDisposable
                     Updater.State == "ready" ? "Wird beim Beenden installiert." : "In den Einstellungen unter „Programm-Update“ installieren.", "update", "settings");
             }
         }
+    }
+
+    private void OnDownloadAdded(string path)
+    {
+        var name = Path.GetFileName(path);
+        Emit("downloads.added", new { path, name });
+        if (Store.Read(d => d.Settings.NotifyDownloads))
+            NotifyUser("Neue Druckdatei geladen", name, "info", "downloads");
     }
 
     /// <summary>Hinweis von Windows, außer in der Ruhezeit.</summary>
@@ -239,6 +253,8 @@ public sealed class AppHost : IAsyncDisposable
             jobs = d.Jobs.Count > 1500 ? d.Jobs.Skip(d.Jobs.Count - 1500).ToList() : d.Jobs,
             printers = d.Printers,
             slotLinks = d.SlotLinks,
+            brands = d.Brands,
+            nozzles = d.Nozzles,
             maintenance = Data.Maintenance.View(d),
         }));
         On("app.info", _ => new
@@ -255,7 +271,8 @@ public sealed class AppHost : IAsyncDisposable
         {
             var s = p.Deserialize<Settings>(Store.Json)!;
             s.BrandSpoolWeights = new Dictionary<string, double>(s.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
-            var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path))));
+            var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path)), d.Settings.DownloadsFolder));
+            var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             var autostartBefore = Store.Read(d => d.Settings.Autostart);
             Store.Write(d =>
             {
@@ -267,7 +284,8 @@ public sealed class AppHost : IAsyncDisposable
             });
             if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
             _form.ApplyShellSettings();
-            var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)));
+            var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)), s.DownloadsFolder);
+            if (Math.Abs(s.UiZoom - zoomBefore) > 0.001) _form.ApplyZoom(s.UiZoom);
             if (old != now)
             {
                 Library.EnsureFolders();
@@ -318,6 +336,12 @@ public sealed class AppHost : IAsyncDisposable
         On("spools.save", p => Inventory.Save(p.Deserialize<Spool>(Store.Json)!, p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null));
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
+        On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!));
+        On("brands.delete", p => { Inventory.DeleteBrand(S(p, "name")); return null; });
+        On("nozzles.save", p => Nozzles.Save(p.GetProperty("nozzle").Deserialize<Nozzle>(Store.Json)!, Math.Max(1, (int)D(p, "count"))));
+        On("nozzles.install", p => Nozzles.Install(S(p, "id"), S(p, "printerId"), S(p, "position")));
+        On("nozzles.remove", p => Nozzles.Remove(S(p, "id"), S(p, "state")));
+        On("nozzles.delete", p => { Nozzles.Delete(L(p, "ids")); return null; });
         On("spools.status", p => { Inventory.SetStatus(L(p, "ids"), S(p, "status")); return null; });
         On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });
         On("spools.consume", p => Inventory.Consume(S(p, "id"), D(p, "grams"), "manual", S(p, "note")));
@@ -555,6 +579,8 @@ public sealed class AppHost : IAsyncDisposable
                 : Library.Import(paths, target));
         };
         On("queue.list", _ => Library.Queue());
+        On("downloads.list", _ => new { folder = Library.DownloadsDir, system = Library.SystemDownloads(), files = Library.Downloads() });
+        On("downloads.take", p => Library.TakeDownloads(L(p, "paths"), S(p, "target")));
         On("queue.add", p => Library.Enqueue(L(p, "paths")));
         On("queue.reorder", p => { Library.Reorder(L(p, "paths")); return null; });
         On("queue.remove", p => Library.Dequeue(S(p, "path"), SN(p, "target")));
