@@ -22,55 +22,135 @@ public sealed class WebRemote : IDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private int _port;
+    private readonly object _gate = new();
+    /// <summary>Angemeldete Handys: SHA-256 des Cookies → Ablauf (UTC). Liegt in einer Datei, damit ein Neustart niemanden abmeldet.</summary>
     private readonly ConcurrentDictionary<string, DateTime> _sessions = new();
-    private readonly ConcurrentDictionary<string, (int Fails, DateTime Until)> _fails = new();
+    private string _pinHash = "";
+    private readonly LoginGuard _guard = new();
     private readonly SemaphoreSlim _snapGate = new(2);
+    private readonly string _sessionFile;
 
     public string? Error { get; private set; }
     public bool Running => _listener != null;
     public int Port => _port;
 
-    public WebRemote(Store store, PrinterManager printers)
+    public WebRemote(Store store, PrinterManager printers, string? sessionFile = null)
     {
         _store = store;
         _printers = printers;
+        _sessionFile = sessionFile ?? Path.Combine(AppPaths.Local, "handy-sitzungen.json");
+        LoadSessions();
     }
 
-    /// <summary>Startet, stoppt oder startet neu, je nach Einstellungen.</summary>
+    /// <summary>Startet, stoppt oder startet neu, je nach Einstellungen. Neue PIN oder ausgeschaltet meldet alle Handys ab.</summary>
     public void Apply()
     {
-        var s = _store.Read(d => d.Settings);
-        var want = s.WebEnabled && PinOk(s.WebPin);
-        if (!want) { Stop(); Error = s.WebEnabled ? "Die PIN braucht mindestens 4 Zeichen." : null; return; }
-        if (Running && _port == s.WebPort) return;
-        Stop();
-        try
+        lock (_gate)
         {
-            _listener = new TcpListener(IPAddress.Any, s.WebPort);
-            _listener.Start();
-            _port = s.WebPort;
-            _cts = new CancellationTokenSource();
-            Error = null;
-            _ = AcceptLoop(_listener, _cts.Token);
-        }
-        catch (Exception ex)
-        {
-            _listener = null;
-            Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse }
-                ? $"Port {s.WebPort} ist schon belegt. Bitte einen anderen wählen."
-                : ex.Message;
-            Log.Error("Handy-Seite", ex);
+            var s = _store.Read(d => d.Settings);
+            var pinHash = HashOf((s.WebPin ?? "").Trim());
+            if (pinHash != _pinHash) { _pinHash = pinHash; ClearSessions(); }
+            var want = s.WebEnabled && PinOk(s.WebPin);
+            if (!want)
+            {
+                StopLocked();
+                if (!s.WebEnabled && !_sessions.IsEmpty) ClearSessions();
+                Error = s.WebEnabled ? Tr.T("Die PIN braucht mindestens 4 Zeichen.", "The PIN needs at least 4 characters.") : null;
+                return;
+            }
+            if (Running && _port == s.WebPort) return;
+            StopLocked();
+            try
+            {
+                _listener = new TcpListener(IPAddress.Any, s.WebPort);
+                _listener.Start();
+                _port = s.WebPort;
+                _cts = new CancellationTokenSource();
+                Error = null;
+                _ = AcceptLoop(_listener, _cts.Token);
+            }
+            catch (Exception ex)
+            {
+                _listener = null;
+                Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse }
+                    ? Tr.T($"Port {s.WebPort} ist schon belegt. Bitte einen anderen wählen.", $"Port {s.WebPort} is already in use. Please choose another one.")
+                    : Tr.Message(ex.Message);
+                Log.Error("Handy-Seite", ex);
+            }
         }
     }
 
     public static bool PinOk(string? pin) => (pin ?? "").Trim().Length >= 4;
 
+    /// <summary>Hält den Server an; angemeldete Handys bleiben gespeichert (z. B. beim Beenden).</summary>
     public void Stop()
+    {
+        lock (_gate) StopLocked();
+    }
+
+    private void StopLocked()
     {
         try { _cts?.Cancel(); } catch { }
         try { _listener?.Stop(); } catch { }
         _listener = null;
+    }
+
+    private static string HashOf(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+
+    private sealed class SessionFileData
+    {
+        public string Pin { get; set; } = "";
+        public Dictionary<string, DateTime> Sessions { get; set; } = [];
+    }
+
+    private void LoadSessions()
+    {
+        try
+        {
+            if (!File.Exists(_sessionFile)) return;
+            var data = JsonSerializer.Deserialize<SessionFileData>(File.ReadAllText(_sessionFile));
+            if (data == null) return;
+            _pinHash = data.Pin;
+            foreach (var (k, v) in data.Sessions)
+                if (v > DateTime.UtcNow) _sessions[k] = v;
+        }
+        catch (Exception ex) { Log.Error("Handy-Seite", ex); }
+    }
+
+    private void SaveSessions()
+    {
+        try
+        {
+            lock (_sessionFile)
+            {
+                var data = new SessionFileData { Pin = _pinHash, Sessions = _sessions.Where(x => x.Value > DateTime.UtcNow).ToDictionary() };
+                var tmp = _sessionFile + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(data));
+                File.Move(tmp, _sessionFile, true);
+            }
+        }
+        catch (Exception ex) { Log.Error("Handy-Seite", ex); }
+    }
+
+    private void ClearSessions()
+    {
         _sessions.Clear();
+        SaveSessions();
+    }
+
+    /// <summary>Wie viele Handys gerade angemeldet sind (für Tests und die Einstellungen).</summary>
+    public int SessionCount => _sessions.Count(x => x.Value > DateTime.UtcNow);
+
+    /// <summary>Host-Kopf prüfen gegen DNS-Rebinding: nur IP-Adressen, localhost oder der Name dieses PCs.</summary>
+    public static bool HostOk(string? host, string machine)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        var name = host.Trim();
+        if (name.StartsWith('[')) return name.Contains(']');   // IPv6-Adresse
+        var colon = name.LastIndexOf(':');
+        if (colon > 0) name = name[..colon];
+        if (IPAddress.TryParse(name, out _) || name.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        return name.Equals(machine, StringComparison.OrdinalIgnoreCase) || name.StartsWith(machine + ".", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose() => Stop();
@@ -106,8 +186,15 @@ public sealed class WebRemote : IDisposable
         {
             TcpClient c;
             try { c = await l.AcceptTcpClientAsync(ct); }
-            catch { break; }
-            _ = Task.Run(() => Handle(c, ct), ct);
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException || ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                // Einzelne Verbindungsfehler (z. B. Abbruch beim Annehmen) beenden den Server nicht
+                Log.Error("Handy-Seite", ex);
+                try { await Task.Delay(500, ct); } catch { break; }
+                continue;
+            }
+            _ = Task.Run(() => Handle(c, ct));
         }
     }
 
@@ -123,8 +210,9 @@ public sealed class WebRemote : IDisposable
             c.ReceiveTimeout = c.SendTimeout = 15000;
             var ip = (c.Client.RemoteEndPoint as IPEndPoint)?.Address ?? IPAddress.None;
             var stream = c.GetStream();
-            if (_store.Read(d => d.Settings.WebLanOnly) && !IsPrivate(ip)) { await Send(stream, 403, "text/plain", "Nur im Heimnetz."u8.ToArray()); return; }
             var req = await Read(stream, ip, ct);
+            // Erst nach dem Lesen antworten, sonst sieht der Browser nur „Verbindung zurückgesetzt“
+            if (_store.Read(d => d.Settings.WebLanOnly) && !IsPrivate(ip)) { await Send(stream, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(Tr.T("Nur im Heimnetz.", "Home network only."))); return; }
             if (req == null) { await Send(stream, 400, "text/plain", "Bad request"u8.ToArray()); return; }
             await Route(stream, req);
         }
@@ -182,8 +270,10 @@ public sealed class WebRemote : IDisposable
         var reason = code switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 429 => "Too Many Requests", _ => "Error" };
         var head = $"HTTP/1.1 {code} {reason}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\nCache-Control: no-store\r\n" +
                    "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n" + (extraHeaders ?? "") + "\r\n";
-        await s.WriteAsync(Encoding.ASCII.GetBytes(head));
-        if (body.Length > 0) await s.WriteAsync(body);
+        // Ein Handy, das nicht mehr liest, darf die Verbindung nicht ewig festhalten
+        using var timeout = new CancellationTokenSource(15000);
+        await s.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
+        if (body.Length > 0) await s.WriteAsync(body, timeout.Token);
     }
 
     private static Task Json(NetworkStream s, object o, int code = 200) =>
@@ -195,10 +285,10 @@ public sealed class WebRemote : IDisposable
         foreach (var part in cookie.Split(';'))
         {
             var kv = part.Trim().Split('=', 2);
-            if (kv.Length == 2 && kv[0] == "mm_s" && _sessions.TryGetValue(kv[1], out var exp))
+            if (kv.Length == 2 && kv[0] == "mm_s" && _sessions.TryGetValue(HashOf(kv[1]), out var exp))
             {
                 if (exp > DateTime.UtcNow) return true;
-                _sessions.TryRemove(kv[1], out _);
+                if (_sessions.TryRemove(HashOf(kv[1]), out _)) SaveSessions();
             }
         }
         return false;
@@ -207,6 +297,7 @@ public sealed class WebRemote : IDisposable
     private async Task Route(NetworkStream s, Req r)
     {
         var settings = _store.Read(d => d.Settings);
+        if (!HostOk(r.Headers.GetValueOrDefault("Host"), Environment.MachineName)) { await Send(s, 403, "text/plain", "Forbidden"u8.ToArray()); return; }
         switch (r.Method, r.Path)
         {
             case ("GET", "/"):
@@ -244,7 +335,7 @@ public sealed class WebRemote : IDisposable
             case ("POST", "/api/logout"):
                 if (r.Headers.TryGetValue("Cookie", out var ck))
                     foreach (var part in ck.Split(';'))
-                        if (part.Trim().Split('=', 2) is [ "mm_s", var tok ]) _sessions.TryRemove(tok, out _);
+                        if (part.Trim().Split('=', 2) is [ "mm_s", var tok ] && _sessions.TryRemove(HashOf(tok), out _)) SaveSessions();
                 await Send(s, 204, "text/plain", [], "Set-Cookie: mm_s=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict\r\n");
                 return;
         }
@@ -254,7 +345,7 @@ public sealed class WebRemote : IDisposable
     private async Task Login(NetworkStream s, Req r, Settings settings)
     {
         var key = r.Ip.ToString();
-        if (_fails.TryGetValue(key, out var f) && f.Until > DateTime.UtcNow) { await Json(s, new { error = "locked", seconds = (int)(f.Until - DateTime.UtcNow).TotalSeconds }, 429); return; }
+        if (_guard.Locked(key, DateTime.UtcNow) is { } wait) { await Json(s, new { error = "locked", seconds = (int)wait.TotalSeconds }, 429); return; }
         string pin;
         try { pin = JsonDocument.Parse(r.Body).RootElement.GetProperty("pin").GetString() ?? ""; }
         catch { await Json(s, new { error = "bad" }, 400); return; }
@@ -263,15 +354,15 @@ public sealed class WebRemote : IDisposable
         var ok = want.Length >= 4 && CryptographicOperations.FixedTimeEquals(SHA256.HashData(want), SHA256.HashData(got));
         if (!ok)
         {
-            var fails = (_fails.TryGetValue(key, out var old) ? old.Fails : 0) + 1;
-            _fails[key] = (fails, fails >= 5 ? DateTime.UtcNow.AddMinutes(5 * (fails - 4)) : DateTime.MinValue);
+            _guard.Fail(key, DateTime.UtcNow);
             await Task.Delay(600);
             await Json(s, new { error = "pin" }, 401);
             return;
         }
-        _fails.TryRemove(key, out _);
+        _guard.Success(key);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        _sessions[token] = DateTime.UtcNow.AddDays(30);
+        _sessions[HashOf(token)] = DateTime.UtcNow.AddDays(30);
+        SaveSessions();
         await Send(s, 204, "text/plain", [], $"Set-Cookie: mm_s={token}; Max-Age={30 * 86400}; Path=/; HttpOnly; SameSite=Strict\r\n");
     }
 
@@ -306,21 +397,19 @@ public sealed class WebRemote : IDisposable
 
     private async Task Snap(NetworkStream s, Req r, Settings settings)
     {
-        if (!settings.WebCamera) { await Send(s, 403, "text/plain", "Kamera ist ausgeschaltet."u8.ToArray()); return; }
+        if (!settings.WebCamera) { await Send(s, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(Tr.T("Kamera ist ausgeschaltet.", "Camera is turned off."))); return; }
         var id = Uri.UnescapeDataString(r.Query.Split('&').Select(x => x.Split('=', 2)).FirstOrDefault(x => x[0] == "id")?.ElementAtOrDefault(1) ?? "");
         if (!await _snapGate.WaitAsync(8000)) { await Send(s, 429, "text/plain", "Busy"u8.ToArray()); return; }
-        try
-        {
-            var jpg = await _printers.Snapshot(id);
-            if (jpg == null) await Send(s, 404, "text/plain", "Kein Bild."u8.ToArray());
-            else await Send(s, 200, "image/jpeg", jpg);
-        }
-        finally { _snapGate.Release(); }
+        byte[]? jpg;
+        try { jpg = await _printers.Snapshot(id); }
+        finally { _snapGate.Release(); }   // vor dem Senden freigeben: ein langsames Handy blockiert sonst alle Bilder
+        if (jpg == null) await Send(s, 404, "text/plain", "No image"u8.ToArray());
+        else await Send(s, 200, "image/jpeg", jpg);
     }
 
     private async Task Command(NetworkStream s, Req r, Settings settings)
     {
-        if (!settings.WebControl) { await Json(s, new { error = "Steuern ist ausgeschaltet." }, 403); return; }
+        if (!settings.WebControl) { await Json(s, new { error = Tr.T("Steuern ist ausgeschaltet.", "Control is turned off.") }, 403); return; }
         string id, cmd;
         try
         {
@@ -344,6 +433,44 @@ public sealed class WebRemote : IDisposable
             Log.Info("Handy-Seite", $"{cmd} von {r.Ip}");
             await Json(s, new { ok = true });
         }
-        catch (Exception ex) { await Json(s, new { error = ex.Message }, 400); }
+        catch (Exception ex) { await Json(s, new { error = Tr.Message(ex.Message) }, 400); }
+    }
+}
+
+/// <summary>Sperre nach falschen PINs: je Adresse (ab 5 Fehlern 5, 10, 15 … Minuten) und gesamt
+/// (20 Fehler in 10 Minuten sperren alle Anmeldungen für 10 Minuten, gegen Versuche von vielen Adressen).</summary>
+public sealed class LoginGuard
+{
+    public const int GlobalMax = 20;
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
+    private readonly object _g = new();
+    private readonly Dictionary<string, (int Fails, DateTime Until)> _ip = [];
+    private readonly Queue<DateTime> _recent = new();
+    private DateTime _allUntil;
+
+    public TimeSpan? Locked(string ip, DateTime now)
+    {
+        lock (_g)
+        {
+            if (_allUntil > now) return _allUntil - now;
+            return _ip.TryGetValue(ip, out var f) && f.Until > now ? f.Until - now : null;
+        }
+    }
+
+    public void Fail(string ip, DateTime now)
+    {
+        lock (_g)
+        {
+            var fails = (_ip.TryGetValue(ip, out var old) ? old.Fails : 0) + 1;
+            _ip[ip] = (fails, fails >= 5 ? now.AddMinutes(5 * (fails - 4)) : DateTime.MinValue);
+            _recent.Enqueue(now);
+            while (_recent.Count > 0 && now - _recent.Peek() > Window) _recent.Dequeue();
+            if (_recent.Count >= GlobalMax) { _allUntil = now + Window; _recent.Clear(); }
+        }
+    }
+
+    public void Success(string ip)
+    {
+        lock (_g) _ip.Remove(ip);
     }
 }

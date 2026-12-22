@@ -30,6 +30,45 @@ public sealed class WebRemoteTests
     [InlineData("12", false)]
     [InlineData(null, false)]
     public void PinNeedsFourCharacters(string? pin, bool ok) => Assert.Equal(ok, WebRemote.PinOk(pin));
+
+    [Theory]
+    [InlineData("192.168.1.20:8787", true)]
+    [InlineData("[fe80::1]:8787", true)]
+    [InlineData("localhost:8787", true)]
+    [InlineData("WERKSTATT-PC:8787", true)]
+    [InlineData("werkstatt-pc.fritz.box:8787", true)]
+    [InlineData("angreifer.example:8787", false)]
+    [InlineData("werkstatt-pc-fake.example", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OnlyOwnHostNamesAreServed(string? host, bool ok) => Assert.Equal(ok, WebRemote.HostOk(host, "WERKSTATT-PC"));
+
+    [Fact]
+    public void ManyAddressesTogetherLockAllLogins()
+    {
+        var g = new LoginGuard();
+        var now = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        // 20 Adressen mit je einem falschen Versuch: keine sperrt sich selbst, zusammen sperren sie alles
+        for (var i = 0; i < LoginGuard.GlobalMax - 1; i++) g.Fail("192.168.1." + i, now);
+        Assert.Null(g.Locked("192.168.1.200", now));
+        g.Fail("192.168.1.99", now);
+        Assert.NotNull(g.Locked("192.168.1.200", now));
+        Assert.Null(g.Locked("192.168.1.200", now + LoginGuard.Window + TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
+    public void OneAddressIsLockedAfterFiveFailures()
+    {
+        var g = new LoginGuard();
+        var now = new DateTime(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 4; i++) g.Fail("192.168.1.5", now);
+        Assert.Null(g.Locked("192.168.1.5", now));
+        g.Fail("192.168.1.5", now);
+        Assert.NotNull(g.Locked("192.168.1.5", now));
+        Assert.Null(g.Locked("192.168.1.6", now));
+        g.Success("192.168.1.5");
+        Assert.Null(g.Locked("192.168.1.5", now));
+    }
 }
 
 public sealed class PlateObjectTests : IDisposable

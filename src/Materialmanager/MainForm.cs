@@ -194,10 +194,25 @@ public sealed class MainForm : Form
             {
                 _tray.SetStatus(text);
                 _tray.SetUpdate(updateVersion);
+                _bar = (bar, percent);
                 if (IsHandleCreated) Util.Taskbar.Set(Handle, bar, percent);
             });
         }
         catch (InvalidOperationException) { }
+    }
+
+    private (Util.Taskbar.State State, int Percent) _bar;
+    private static readonly int TaskbarButtonCreated = RegisterWindowMessage("TaskbarButtonCreated");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int RegisterWindowMessage(string name);
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        // Explorer neu gestartet oder Fenster aus dem Infobereich zurück: Balken wieder setzen
+        if (m.Msg == TaskbarButtonCreated && TaskbarButtonCreated != 0 && _bar.State != Util.Taskbar.State.None)
+            Util.Taskbar.Set(Handle, _bar.State, _bar.Percent);
     }
 
     /// <summary>Hinweiskarte unten rechts. Nur, wenn das Fenster gerade nicht vorne ist, sonst reicht die Meldung in der App.

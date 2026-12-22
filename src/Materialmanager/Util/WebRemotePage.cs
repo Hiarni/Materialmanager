@@ -143,7 +143,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j&&j.error||r.status);
   return j;
 }
-function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){load();clearInterval(timer);timer=setInterval(load,3000)}else{clearInterval(timer);clearInterval(camTimer);$('#pin').focus()}}
+function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){load();clearInterval(timer);timer=setInterval(load,3000)}else{clearInterval(timer);clearInterval(camTimer);camTimer=null;$('#pin').focus()}}
 $('#lf').onsubmit=async e=>{
   e.preventDefault();$('#lerr').textContent='';
   const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});
