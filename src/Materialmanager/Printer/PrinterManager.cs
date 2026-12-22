@@ -958,7 +958,12 @@ public sealed class PrinterManager : IAsyncDisposable
                 var moved = _lib.Archive(job.FilePath);
                 _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == job.Id); if (j != null) j.FilePath = moved; });
             }
-            catch (Exception ex) { Log.Error("Archiv", ex); }
+            catch (Exception ex)
+            {
+                Log.Error("Archiv", ex);
+                var file = Path.GetFileName(job.FilePath);
+                Notify?.Invoke("toast", new { kind = "error", text = Tr.T($"„{file}“ nicht ins Archiv gelegt: {Tr.Message(ex.Message)}", $"“{file}” not moved to the archive: {Tr.Message(ex.Message)}") });
+            }
         }
     }
 

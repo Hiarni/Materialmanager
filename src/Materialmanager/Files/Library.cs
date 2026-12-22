@@ -298,6 +298,10 @@ public sealed class Library : IDisposable
         catch { return true; }
     }
 
+    /// <summary>Umbenennen meldet nur dann einen neuen Download, wenn der alte Name keine Modelldatei war (die Zwischendatei
+    /// des Browsers, „.crdownload“, „.part“); „Benchy.3mf“ → „Benchy v2.3mf“ ist kein Download.</summary>
+    public static bool FinishedDownload(string oldPath) => !ModelReader.IsModelFile(oldPath);
+
     private void DownloadSeen(string path)
     {
         if (!ModelReader.IsModelFile(path)) return;
@@ -681,10 +685,15 @@ public sealed class Library : IDisposable
             else
             {
                 File.Move(p, target);
+                // Über Laufwerke kopiert Windows und löscht danach; scheitert das Löschen (Rechte, NAS, Virenscanner), meldet
+                // Move trotzdem Erfolg. Dann die Kopie wieder weg: alles bleibt, wie es war, Reihenfolge und Notizen inklusive.
+                if (File.Exists(p))
+                {
+                    try { File.Delete(target); } catch { }
+                    throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
+                }
                 RenameInQueue(p, target);
                 MoveNotes(p, target);
-                // Über Laufwerke kopiert Windows und löscht danach; scheitert das Löschen (Rechte, NAS), meldet Move trotzdem Erfolg
-                if (File.Exists(p)) throw new IOException("Kopiert, aber das Original ließ sich nicht löschen (Datei noch geöffnet?).");
             }
             result.Add(target);
         }
@@ -694,7 +703,8 @@ public sealed class Library : IDisposable
     public static bool SameVolume(string a, string b) =>
         string.Equals(System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(a)), System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Netzlaufwerk oder Freigabe: dort gibt es keinen Papierkorb, Löschen ist endgültig.</summary>
+    /// <summary>Kein Papierkorb, Löschen ist endgültig: Freigaben, Netzlaufwerke, aber auch USB-Sticks und SD-Karten.
+    /// Nur feste Platten haben einen; im Zweifel lieber einmal zu viel warnen.</summary>
     public static bool IsNetworkPath(string path)
     {
         try
@@ -702,9 +712,9 @@ public sealed class Library : IDisposable
             var full = System.IO.Path.GetFullPath(path);
             if (full.StartsWith(@"\\")) return true;
             var root = System.IO.Path.GetPathRoot(full);
-            return !string.IsNullOrEmpty(root) && new DriveInfo(root).DriveType == DriveType.Network;
+            return string.IsNullOrEmpty(root) || new DriveInfo(root).DriveType != DriveType.Fixed;
         }
-        catch { return false; }
+        catch { return true; }
     }
 
     private static void CopyDir(string src, string dst)
@@ -1063,7 +1073,7 @@ public sealed class Library : IDisposable
                 // Liegt der Download-Ordner in einer Bibliothek, meldet dieser Wächter die neuen Downloads
                 w.Created += (_, e) => { Touch(e.FullPath); if (InDownloads(e.FullPath)) DownloadSeen(e.FullPath); };
                 w.Deleted += h; w.Changed += h;
-                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); if (InDownloads(e.FullPath)) DownloadSeen(e.FullPath); };
+                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); if (InDownloads(e.FullPath) && FinishedDownload(e.OldFullPath)) DownloadSeen(e.FullPath); };
                 w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
@@ -1080,7 +1090,7 @@ public sealed class Library : IDisposable
                 var w = new FileSystemWatcher(dl) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
                 w.Created += (_, e) => { Touch(e.FullPath); DownloadSeen(e.FullPath); };
                 w.Deleted += (_, e) => Touch(e.FullPath);
-                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); DownloadSeen(e.FullPath); };
+                w.Renamed += (_, e) => { Touch(e.OldFullPath); Touch(e.FullPath); if (FinishedDownload(e.OldFullPath)) DownloadSeen(e.FullPath); };
                 w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);

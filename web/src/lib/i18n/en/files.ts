@@ -263,7 +263,7 @@ export default {
   'Kopien gelöscht': 'Copies deleted',
   '{n} Einträge endgültig löschen?': 'Permanently delete {n} items?',
   'Endgültig löschen?': 'Delete permanently?',
-  'Die Dateien liegen auf einem Netzlaufwerk. Dort gibt es keinen Papierkorb, sie lassen sich nicht wiederherstellen.': 'The files are on a network drive. There is no Recycle Bin there, they cannot be restored.',
+  'Die Dateien liegen auf einem Netzlaufwerk oder Wechseldatenträger. Dort gibt es keinen Papierkorb, sie lassen sich nicht wiederherstellen.': 'The files are on a network or removable drive. There is no Recycle Bin there, they cannot be restored.',
   'Endgültig löschen': 'Delete permanently',
   'Ins Archiv gelegt': 'Moved to archive',
   'Neuer Name': 'New name',

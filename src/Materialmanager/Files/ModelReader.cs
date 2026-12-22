@@ -457,8 +457,10 @@ public static class ModelReader
         var tris = new List<float>(1 << 20);
         if (files.TryGetValue(root, out var rootObjs) && rootObjs.TryGetValue("__build__", out var build))
         {
+            // Gemeinsames Budget: Objekte ohne Netz, die sich gegenseitig mehrfach enthalten, wüchsen sonst mit jeder Ebene
+            var budget = EmitBudget;
             foreach (var c in build.Components)
-                Emit(files, c.Path ?? root, c.ObjectId, c.M, tris, maxTriangles * 9, 0);
+                Emit(files, c.Path ?? root, c.ObjectId, c.M, tris, maxTriangles * 9, 0, ref budget);
         }
         // Fallback: kein Build-Abschnitt -> alle Netze unverändert
         if (tris.Count == 0)
@@ -567,13 +569,16 @@ public static class ModelReader
         static int I(string? v) => int.TryParse(v, NumberStyles.Integer, Inv, out var i) ? i : 0;
     }
 
-    private static void Emit(Dictionary<string, Dictionary<string, MeshObj>> files, string file, string id, Mat m, List<float> tris, int max, int depth)
+    /// <summary>So viele Objekt-Verweise löst die Vorschau höchstens auf; echte Platten brauchen ein paar Hundert.</summary>
+    public const int EmitBudget = 200_000;
+
+    private static void Emit(Dictionary<string, Dictionary<string, MeshObj>> files, string file, string id, Mat m, List<float> tris, int max, int depth, ref int budget)
     {
-        if (depth > 16 || tris.Count >= max) return;
+        if (depth > 16 || tris.Count >= max || --budget < 0) return;
         if (!files.TryGetValue(file, out var objs) || !objs.TryGetValue(id, out var o)) return;
         if (o.Vertices != null) AppendMesh(o, m, tris, max);
         foreach (var c in o.Components)
-            Emit(files, c.Path ?? file, c.ObjectId, c.M.Then(m), tris, max, depth + 1);
+            Emit(files, c.Path ?? file, c.ObjectId, c.M.Then(m), tris, max, depth + 1, ref budget);
     }
 
     private static void AppendMesh(MeshObj o, Mat m, List<float> tris, int max)

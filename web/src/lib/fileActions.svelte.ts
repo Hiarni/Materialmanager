@@ -65,7 +65,7 @@ export async function rename(e: FileEntry) {
   return app.run<string>('files.rename', { path: e.path, name })
 }
 
-/** Liegt etwas auf einem Netzlaufwerk? Dort gibt es keinen Papierkorb. */
+/** Liegt etwas auf einem Netzlaufwerk, USB-Stick oder einer SD-Karte? Dort gibt es keinen Papierkorb. */
 async function onNetwork(paths: string[]) {
   return call<boolean>('files.onNetwork', { paths }).catch(() => false)
 }
@@ -73,7 +73,7 @@ async function onNetwork(paths: string[]) {
 function confirmPermanent(n: number) {
   return app.confirm(
     n > 1 ? t('{n} Einträge endgültig löschen?', { n }) : t('Endgültig löschen?'),
-    t('Die Dateien liegen auf einem Netzlaufwerk. Dort gibt es keinen Papierkorb, sie lassen sich nicht wiederherstellen.'),
+    t('Die Dateien liegen auf einem Netzlaufwerk oder Wechseldatenträger. Dort gibt es keinen Papierkorb, sie lassen sich nicht wiederherstellen.'),
     t('Endgültig löschen'),
     true,
   )

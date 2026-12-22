@@ -593,3 +593,43 @@ public class ScheduleRound14Tests
         Assert.Equal(expected, PrinterManager.Since(a, b));
     }
 }
+
+public class DataRound14Tests
+{
+    [Fact]
+    public void SelfNestingComponentsDoNotHangThePreview()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-emit-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "boese.3mf");
+            var comps = string.Concat(Enumerable.Repeat("<component objectid=\"1\"/>", 10));
+            var xml = "<?xml version=\"1.0\"?><model xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>"
+                      + $"<object id=\"1\" type=\"model\"><components>{comps}</components></object></resources>"
+                      + "<build><item objectid=\"1\"/></build></model>";
+            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(zip.CreateEntry("3D/3dmodel.model").Open()))
+                w.Write(xml);
+            var run = Task.Run(() => { try { ModelReader.ThreeMfToStl(path); } catch { } });
+            Assert.True(run.Wait(TimeSpan.FromSeconds(20)), "Vorschau hängt");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void OnlyFixedDrivesHaveARecycleBin()
+    {
+        Assert.True(Library.IsNetworkPath(@"\\nas\drucke\teil.3mf"));
+        Assert.False(Library.IsNetworkPath(Path.Combine(Path.GetTempPath(), "teil.3mf")));
+        var removable = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType is DriveType.Removable or DriveType.CDRom);
+        if (removable != null) Assert.True(Library.IsNetworkPath(Path.Combine(removable.Name, "teil.3mf")));
+    }
+
+    [Fact]
+    public void RenamingAModelIsNotANewDownload()
+    {
+        Assert.False(Library.FinishedDownload(@"C:\Downloads\Benchy.3mf"));
+        Assert.True(Library.FinishedDownload(@"C:\Downloads\Benchy.3mf.crdownload"));
+        Assert.True(Library.FinishedDownload(@"C:\Downloads\Benchy.3mf.part"));
+    }
+}
