@@ -4,6 +4,31 @@ namespace Materialmanager.Printer;
 
 public static class Recordings
 {
+    /// <summary>Unter so viel freiem Platz enden laufende Aufnahmen (eine Stunde RTSP sind grob 1–3 GB).</summary>
+    public const long MinFreeBytes = 5L * 1024 * 1024 * 1024;
+
+    /// <summary>Darf die App diese Datei als Aufnahme löschen? Nur Videos mit dem Namensmuster, das StartRecording vergibt
+    /// („Name 2026-12-22 14-05[ Teil 2][ (2)].mp4“): ein fremder Pfad aus einer Sicherung oder von Hand in daten.json bleibt.</summary>
+    public static bool Deletable(string? path) =>
+        Bridge.AppHost.IsMedia(path)
+        && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path!), @" \d{4}-\d{2}-\d{2} \d{2}-\d{2}( Teil \d+)?( \(\d+\))?\.mp4$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Halbe Zeitraffer-Downloads („X.mp4.&lt;Druck&gt;.part“), die ein beendetes Programm liegen ließ.</summary>
+    public static bool StalePart(string name, DateTime lastWrite, DateTime now) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name, @"\.(mp4|avi)\.[^.\\/]+\.part$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        && now - lastWrite > TimeSpan.FromHours(1);
+
+    public enum AfterFailure { NewPart, Rearm, End }
+
+    /// <summary>Was nach einem Abbruch der Kamera kommt. Hat der Teil nichts aufgenommen (Kamera gerade nicht erreichbar),
+    /// verbraucht ein sofortiger Neustart nur Teile: eine automatische Aufnahme versucht es dann still alle 2 Minuten.</summary>
+    public static AfterFailure Next(bool emptyPart, bool manual, bool jobRunning, int part)
+    {
+        if (!manual && !jobRunning) return AfterFailure.End;
+        if (emptyPart) return manual ? AfterFailure.End : AfterFailure.Rearm;
+        return part < 5 ? AfterFailure.NewPart : AfterFailure.End;
+    }
+
     /// <summary>Beendete Aufnahmen ohne gespeicherte Größe (Größe 0 oder kein Ende): Größe von der Platte. Nicht lesbare bleiben.</summary>
     public static List<(string Id, long Size)> MissingSizes(IEnumerable<VideoFile> all, HashSet<string> running, Func<string, long?> sizeOf)
     {

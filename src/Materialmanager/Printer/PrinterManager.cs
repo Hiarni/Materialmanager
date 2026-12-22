@@ -768,7 +768,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private void Resume(BambuPrinter p, PrinterStatus st, string jobId)
     {
         var s = _store.Read(d => d.Settings);
-        if (s.RecordVideo && !_recs.ContainsKey(st.Id)) AutoRecord(st.Id, jobId);
+        var stopped = _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)?.RecordStopped == true);
+        if (s.RecordVideo && !stopped && !_recs.ContainsKey(st.Id)) AutoRecord(st.Id, jobId);
         if (s.FetchTimelapse && !_timelapseBefore.ContainsKey(jobId)) _ = RememberTimelapses(p.Config, jobId);
     }
 
@@ -1618,7 +1619,12 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Von Hand beendet: für diesen Druck nicht von selbst wieder anfangen.</summary>
     public void StopRecordingByUser(string printerId)
     {
-        if (_recs.TryGetValue(printerId, out var rec) && rec.JobId != null) _recLost.TryRemove(rec.JobId, out _);
+        if (_recs.TryGetValue(printerId, out var rec) && rec.JobId is { } jid)
+        {
+            _recLost.TryRemove(jid, out _);
+            // Auch nach einem Neustart des Programms (Update) mitten im Druck nicht wieder anfangen
+            _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.RecordStopped = true; });
+        }
         StopRecording(printerId);
     }
 
@@ -1645,11 +1651,12 @@ public sealed class PrinterManager : IAsyncDisposable
         _ = Task.Run(CleanupRecordings);
     }
 
-    private void CloseVideo(string videoId)
+    /// <summary>Schließt den Eintrag ab. true: die Aufnahme war leer und ist entfernt.</summary>
+    private bool CloseVideo(string videoId)
     {
         // Datei außerhalb der Speichersperre ansehen: auf einem weggefallenen NAS hängt das bis zur Zeitüberschreitung
         var path = _store.Read(d => d.Videos.FirstOrDefault(v => v.Id == videoId)?.Path);
-        if (path == null) return;
+        if (path == null) return false;
         long? size = null;
         try { size = new FileInfo(path).Length; } catch { }
         // Leere Aufnahme (Kamera lieferte nichts): Datei weg. Nicht lesbar (NAS weg): Eintrag behalten, sonst wäre er verloren
@@ -1661,6 +1668,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (size is { } n) v.Size = n;
             if (size == 0) d.Videos.Remove(v);
         });
+        return size == 0;
     }
 
     /// <summary>Druck ist während des Startens einer Aufnahme zu Ende gegangen: mit dem üblichen Nachlauf beenden
@@ -1682,10 +1690,17 @@ public sealed class PrinterManager : IAsyncDisposable
             _recs.TryRemove(printerId, out _);
         }
         session.Stream.Dispose();
-        CloseVideo(session.VideoId);
+        var empty = CloseVideo(session.VideoId);
         Log.Info("Aufnahme", $"Unterbrochen: {error}");
         var running = session.JobId != null && _store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running"));
-        if ((running || session.Manual) && session.Part < 5)
+        var next = Recordings.Next(empty, session.Manual, running, session.Part);
+        if (next == Recordings.AfterFailure.Rearm)
+        {
+            // Kamera gerade nicht erreichbar: still alle 2 Minuten neu versuchen (RearmRecording), ohne einen Teil zu verbrauchen
+            _recLost[session.JobId!] = (session.Part, DateTime.Now);
+            if (_liveViaRec.TryRemove(printerId, out _)) CameraFailed?.Invoke(printerId, error);
+        }
+        else if (next == Recordings.AfterFailure.NewPart)
         {
             _ = Task.Delay(5000).ContinueWith(__ =>
             {
@@ -1741,13 +1756,17 @@ public sealed class PrinterManager : IAsyncDisposable
             });
             foreach (var (id, size) in sized) if (all.FirstOrDefault(v => v.Id == id) is { } v) v.Size = size;
         }
+        StopIfDiskFull(s);
+        DropStaleParts(s);
         var drop = Recordings.ToDelete(all, running, s.RecordKeepDays, s.RecordMaxGb, DateTime.Now);
         var ids = new HashSet<string>();
         foreach (var v in drop)
         {
             try
             {
-                if (File.Exists(v.Path)) File.Delete(v.Path);
+                // Nur eigene Aufnahmen löschen; ein fremder Pfad verliert nur seinen Eintrag
+                if (!Recordings.Deletable(v.Path)) { }
+                else if (File.Exists(v.Path)) File.Delete(v.Path);
                 // Aufnahmeordner gerade nicht erreichbar (NAS aus): Eintrag behalten, sonst bliebe die Datei für immer liegen
                 else if (OfflineRecording(v.Path, s)) continue;
                 ids.Add(v.Id);
@@ -1763,6 +1782,35 @@ public sealed class PrinterManager : IAsyncDisposable
             Notify?.Invoke("recording.changed", new { });
         }
         return drop.Count(v => ids.Contains(v.Id));
+    }
+
+    /// <summary>Laufende Aufnahmen beenden, bevor sie das Laufwerk füllen (eine vergessene manuelle endet sonst nie).</summary>
+    private void StopIfDiskFull(Settings s)
+    {
+        if (_recs.IsEmpty) return;
+        long free;
+        try { free = new DriveInfo(Path.GetPathRoot(Library.Full(RecordDir(s)))!).AvailableFreeSpace; }
+        catch { return; }   // NAS-Freigabe ohne Laufwerksbuchstaben oder gerade weg: nicht raten
+        if (free >= Recordings.MinFreeBytes) return;
+        foreach (var id in _recs.Keys.ToList())
+        {
+            if (_recs.TryGetValue(id, out var r) && r.JobId != null) _recLost.TryRemove(r.JobId, out _);
+            StopRecording(id);
+        }
+        Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: Auf dem Laufwerk sind weniger als 5 GB frei.", "Video recording stopped: less than 5 GB free on the drive.") });
+    }
+
+    /// <summary>Halbe Zeitraffer-Downloads (Programm während des Ladens beendet) wegräumen.</summary>
+    private static void DropStaleParts(Settings s)
+    {
+        try
+        {
+            var dir = TimelapseDir(s);
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*.part"))
+                if (Recordings.StalePart(f.Name, f.LastWriteTime, DateTime.Now)) try { f.Delete(); } catch { }
+        }
+        catch (Exception ex) { Log.Info("Zeitraffer", ex.Message); }
     }
 
     /// <summary>Liegt die Aufnahme im eingestellten Aufnahmeordner, und der ist gerade nicht erreichbar? Ein alter Ordner,
@@ -1786,7 +1834,8 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         if (_recs.Values.Any(r => r.VideoId == videoId)) throw new InvalidOperationException("Diese Aufnahme läuft noch.");
         var v = _store.Read(d => d.Videos.FirstOrDefault(x => x.Id == videoId)) ?? throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
-        if (File.Exists(v.Path)) File.Delete(v.Path);
+        if (!Recordings.Deletable(v.Path)) { }   // fremder Pfad (alte Sicherung, von Hand geändert): nur den Eintrag entfernen
+        else if (File.Exists(v.Path)) File.Delete(v.Path);
         else if (OfflineRecording(v.Path, _store.Read(d => d.Settings))) throw new DirectoryNotFoundException("Der Ordner der Aufnahme ist gerade nicht erreichbar.");
         _store.Write(d => d.Videos.RemoveAll(x => x.Id == videoId));
         Notify?.Invoke("recording.changed", new { });

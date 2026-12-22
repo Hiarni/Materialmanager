@@ -1069,3 +1069,44 @@ public class Round16FollowUpTests
         Assert.True(q.IndexOf("app.reload()") is > 0 and var j && j < q.IndexOf("finally"));
     }
 }
+
+public class RecordingRound17Tests
+{
+    [Theory]
+    [InlineData(@"C:\Videos\Materialmanager Aufnahmen\Benchy 2026-12-22 14-05.mp4", true)]
+    [InlineData(@"C:\Videos\Materialmanager Aufnahmen\Benchy (H3C) 2026-12-22 14-05 Teil 3 (2).mp4", true)]
+    [InlineData(@"C:\Users\x\Dokumente\Steuer.pdf", false)]
+    [InlineData(@"C:\Users\x\Videos\Urlaub.mp4", false)]
+    [InlineData(null, false)]
+    public void OnlyOwnRecordingsAreDeleted(string? path, bool ok) => Assert.Equal(ok, Recordings.Deletable(path));
+
+    [Fact]
+    public void HalfTimelapseDownloadsGoAfterAnHour()
+    {
+        var now = new DateTime(2026, 12, 22, 12, 0, 0);
+        Assert.True(Recordings.StalePart("Benchy 2026-12-22 10-00.mp4.j123.part", now.AddHours(-2), now));
+        Assert.False(Recordings.StalePart("Benchy 2026-12-22 10-00.mp4.j123.part", now.AddMinutes(-5), now));
+        Assert.False(Recordings.StalePart("Benchy.mp4", now.AddDays(-9), now));
+        Assert.False(Recordings.StalePart("model.3mf.part", now.AddDays(-9), now));
+    }
+
+    [Fact]
+    public void EmptyPartsDoNotUseUpThePartLimit()
+    {
+        // Kamera gerade weg: still später neu, statt Teil um Teil sofort zu verbrauchen
+        Assert.Equal(Recordings.AfterFailure.Rearm, Recordings.Next(emptyPart: true, manual: false, jobRunning: true, part: 2));
+        Assert.Equal(Recordings.AfterFailure.Rearm, Recordings.Next(true, false, true, 5));
+        Assert.Equal(Recordings.AfterFailure.NewPart, Recordings.Next(false, false, true, 2));
+        Assert.Equal(Recordings.AfterFailure.End, Recordings.Next(false, false, true, 5));
+        Assert.Equal(Recordings.AfterFailure.End, Recordings.Next(true, true, false, 1));
+        Assert.Equal(Recordings.AfterFailure.NewPart, Recordings.Next(false, true, false, 1));
+        Assert.Equal(Recordings.AfterFailure.End, Recordings.Next(false, false, false, 1));
+    }
+
+    [Fact]
+    public void StoppedRecordingIsRememberedOnTheJob()
+    {
+        var j = System.Text.Json.JsonSerializer.Deserialize<PrintJob>(System.Text.Json.JsonSerializer.Serialize(new PrintJob { RecordStopped = true }, Store.Json), Store.Json)!;
+        Assert.True(j.RecordStopped);
+    }
+}

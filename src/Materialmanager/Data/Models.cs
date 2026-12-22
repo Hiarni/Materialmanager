@@ -148,6 +148,8 @@ public sealed class PrintJob
     public bool FirstLayerPhoto { get; set; }
     /// <summary>Vom Drucker geholter Zeitraffer (lokaler Pfad).</summary>
     public string? Timelapse { get; set; }
+    /// <summary>Die automatische Aufnahme wurde von Hand beendet: auch nach einem Programmneustart nicht wieder anfangen.</summary>
+    public bool RecordStopped { get; set; }
     /// <summary>Fehlercode und Klartext, wenn der Druck mit Fehler endete.</summary>
     public string? ErrorCode { get; set; }
     public string? ErrorText { get; set; }

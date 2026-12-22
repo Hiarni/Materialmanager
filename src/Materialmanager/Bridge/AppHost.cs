@@ -1198,6 +1198,9 @@ public sealed class AppHost : IAsyncDisposable
             // Autostart ebenso: er steht in der Registry dieses PCs
             var here = Store.Read(d => (d.Settings.SlicerPath, d.Settings.FfmpegPath, d.Settings.FfmpegMode, d.Settings.Autostart));
             (data.Settings.SlicerPath, data.Settings.FfmpegPath, data.Settings.FfmpegMode, data.Settings.Autostart) = here;
+            // Aufnahmen gehören zu den Dateien auf diesem PC: die Liste der Sicherung kennt neuere nicht (sie blieben
+            // für immer liegen) und könnte Pfade nennen, die das Aufräumen dann löschen würde
+            data.Videos = Store.Read(d => d.Videos.ToList());
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))
