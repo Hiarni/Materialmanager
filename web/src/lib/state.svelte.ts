@@ -312,8 +312,25 @@ class AppStore {
   }
 
   /** Spule aus dem Bestand nachkaufen: steht sie schon offen auf der Liste, erhöht sich nur die Menge */
-  async toShopping(spoolId: string) {
-    await this.run('shopping.fromSpool', { id: spoolId, quantity: 1 }, t('Auf die Einkaufsliste gesetzt'))
+  // Laufende Aufrufe je Spule: ein Doppelklick soll nicht Menge 2 oder zwei leere Spulen ergeben
+  private spoolBusy = new Set<string>()
+
+  private async once(key: string, f: () => Promise<unknown>) {
+    if (this.spoolBusy.has(key)) return
+    this.spoolBusy.add(key)
+    try {
+      await f()
+    } finally {
+      this.spoolBusy.delete(key)
+    }
+  }
+
+  toShopping(spoolId: string) {
+    return this.once('cart:' + spoolId, () => this.run('shopping.fromSpool', { id: spoolId, quantity: 1 }, t('Auf die Einkaufsliste gesetzt')))
+  }
+
+  keepEmpty(spoolId: string) {
+    return this.once('keep:' + spoolId, () => this.run('emptySpools.keepFrom', { id: spoolId }, t('Leere Spule aufgehoben')))
   }
 
   newEmptySpool(base?: Partial<EmptySpool>) {

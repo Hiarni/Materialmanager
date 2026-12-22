@@ -260,6 +260,7 @@
         id: uid(), number: 0, brand: col(r, 'Marke', 'brand', 'vendor', 'hersteller', 'manufacturer'), material: col(r, 'Material', 'type') || 'PLA',
         variant: col(r, 'Variante', 'variant'), colorName: col(r, 'Farbname', 'color name', 'farbe'), colors: colors.length ? colors : ['#FFFFFF'],
         diameter: nr(col(r, 'Durchmesser', 'diameter')) ?? 1.75, netWeight: net, spoolWeight: nr(col(r, 'Leerspule (g)', 'spool weight')) ?? s.defaultSpoolWeight,
+        mount: /refill/i.test(col(r, 'Art', 'mount')) ? 'refill' : 'spool',
         remaining: nr(col(r, 'Rest (g)', 'rest', 'remaining')) ?? net, price: nr(col(r, 'Preis', 'price')), purchaseDate: col(r, 'Kaufdatum', 'purchase date') || null,
         shop: col(r, 'Shop'), shopUrl: col(r, 'Shop-Link', 'link', 'url', 'shop url'), location: col(r, 'Ort', 'location', 'lagerort'), lot: col(r, 'Charge', 'lot'), nozzleMin: nr(col(r, 'Düse min')), nozzleMax: nr(col(r, 'Düse max')),
         bedTemp: nr(col(r, 'Bett', 'bed')), density: null, notes: col(r, 'Notizen', 'notes'), status: status === 'empty' || status === 'archived' ? status : 'active',

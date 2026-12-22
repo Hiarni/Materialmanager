@@ -1001,3 +1001,38 @@ public class ShoppingRound16Tests
         Assert.Equal(1, reusable.Count);
     }
 }
+
+public class UiRound16Tests
+{
+    private static string Web(string rel)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "web", "src", rel));
+    }
+
+    [Fact]
+    public void EmptyNumberFieldsDoNotCountAsValid()
+    {
+        // Ein geleertes Zahlenfeld ist null, und null >= 0 ist in JavaScript wahr
+        Assert.Contains("Number.isInteger(x.count)", Web("dialogs/EmptySpoolEditor.svelte"));
+        Assert.Contains("Number.isInteger(x.quantity)", Web("dialogs/ShoppingEditor.svelte"));
+    }
+
+    [Fact]
+    public void CartAndKeepButtonsIgnoreADoubleClick()
+    {
+        var state = Web("lib/state.svelte.ts");
+        Assert.Contains("this.once('cart:'", state);
+        Assert.Contains("this.once('keep:'", state);
+        Assert.DoesNotContain("'emptySpools.keepFrom'", Web("pages/EmptySpools.svelte"));
+        Assert.DoesNotContain("'emptySpools.keepFrom'", Web("dialogs/SpoolDrawer.svelte"));
+    }
+
+    [Fact]
+    public void CsvKeepsSpoolOrRefill()
+    {
+        Assert.Contains("'Art'", Web("pages/Spools.svelte"));
+        Assert.Contains("col(r, 'Art', 'mount')", Web("pages/Settings.svelte"));
+    }
+}

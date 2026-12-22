@@ -268,8 +268,8 @@
 
   async function exportCsv() {
     const rows: (string | number | null)[][] = [
-      ['Nummer', 'Marke', 'Material', 'Variante', 'Farbname', 'Farben', 'Durchmesser', 'Netto (g)', 'Leerspule (g)', 'Rest (g)', 'Preis', 'Kaufdatum', 'Shop', 'Shop-Link', 'Ort', 'Charge', 'Düse min', 'Düse max', 'Bett', 'Status', 'Notizen'],
-      ...app.data.spools.map((x) => [x.number, x.brand, x.material, x.variant, x.colorName, x.colors.join(' '), x.diameter, x.netWeight, x.spoolWeight, x.remaining, x.price, x.purchaseDate, x.shop, x.shopUrl, x.location, x.lot, x.nozzleMin, x.nozzleMax, x.bedTemp, x.status, x.notes]),
+      ['Nummer', 'Marke', 'Material', 'Variante', 'Farbname', 'Farben', 'Durchmesser', 'Netto (g)', 'Leerspule (g)', 'Art', 'Rest (g)', 'Preis', 'Kaufdatum', 'Shop', 'Shop-Link', 'Ort', 'Charge', 'Düse min', 'Düse max', 'Bett', 'Status', 'Notizen'],
+      ...app.data.spools.map((x) => [x.number, x.brand, x.material, x.variant, x.colorName, x.colors.join(' '), x.diameter, x.netWeight, x.spoolWeight, x.mount ?? 'spool', x.remaining, x.price, x.purchaseDate, x.shop, x.shopUrl, x.location, x.lot, x.nozzleMin, x.nozzleMax, x.bedTemp, x.status, x.notes]),
     ]
     const f = await app.run<string>('data.saveText', { title: t('Spulen als CSV speichern'), filter: 'CSV|*.csv', name: `${t('Spulen')}-${today()}.csv`, content: toCsv(rows) })
     if (f) app.toast(t('CSV gespeichert'), 'ok')

@@ -106,8 +106,16 @@
   }
 
   async function qty(x: ShoppingItem, delta: number) {
+    // Erst nach dem Neuladen weiter: sonst rechnen zwei schnelle Klicks mit demselben alten Wert
+    if (busy.includes(x.id)) return
     const n = Math.min(99, Math.max(1, x.quantity + delta))
-    if (n !== x.quantity) await app.run('shopping.save', { item: { ...x, quantity: n } })
+    if (n === x.quantity) return
+    busy = [...busy, x.id]
+    try {
+      await app.run('shopping.save', { item: { ...x, quantity: n } })
+    } finally {
+      busy = busy.filter((id) => id !== x.id)
+    }
   }
 
   async function remove(ids: string[]) {
@@ -216,7 +224,7 @@
           <span class="muted small">{missingPrice ? tn(missingPrice, 'Summe, {n} Eintrag ohne Preis', 'Summe, {n} Einträge ohne Preis') : t('Summe')}</span>
         </div>
         <div class:hot={openRefills > 0}>
-          <span class="display-num">{openRefills}</span><span class="muted small">{t('Refills, {n} leere Mehrwegspulen da', { n: freeReusable })}</span>
+          <span class="display-num">{openRefills}</span><span class="muted small">{tn(freeReusable, 'Refills, {n} leere Mehrwegspule da', 'Refills, {n} leere Mehrwegspulen da')}</span>
         </div>
       </div>
     {/if}

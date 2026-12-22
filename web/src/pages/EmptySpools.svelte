@@ -73,7 +73,7 @@
         <Icon name="info" size={16} />
         <span class="grow">{tn(emptied.length, '{n} Spule im Bestand ist leer gedruckt. Aufheben zählt die leere Spule hier mit und archiviert sie.', '{n} Spulen im Bestand sind leer gedruckt. Aufheben zählt die leeren Spulen hier mit und archiviert sie.')}</span>
         {#each emptied.slice(0, 4) as sp (sp.id)}
-          <button class="btn sm" onclick={() => app.run('emptySpools.keepFrom', { id: sp.id }, t('Leere Spule aufgehoben'))} title={[sp.brand, sp.material, sp.colorName].filter(Boolean).join(' ')}>
+          <button class="btn sm" onclick={() => app.keepEmpty(sp.id)} title={[sp.brand, sp.material, sp.colorName].filter(Boolean).join(' ')}>
             #{sp.number} {t('aufheben')}
           </button>
         {/each}
@@ -94,7 +94,7 @@
             <button class="body" onclick={() => (app.emptyEditor = { item: e, isNew: false })}>
               <SpoolGraphic colors={['#3A4250']} pct={0} size={72} empty />
               <span class="txt">
-                <strong class="ellipsis">{e.name}</strong>
+                <strong class="ellipsis">{t(e.name)}</strong>
                 <span class="muted small ellipsis">{[e.brand, kindLabel(e.kind), grams(e.weight)].filter(Boolean).join(' · ')}</span>
                 {#if e.location}<span class="faint small loc"><Icon name="pin" size={11} /> <span class="ellipsis">{e.location}</span></span>{/if}
               </span>

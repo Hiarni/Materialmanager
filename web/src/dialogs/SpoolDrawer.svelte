@@ -161,7 +161,7 @@
     {#snippet footer()}
       <button class="btn sm" disabled={duplicating} onclick={async () => { duplicating = true; try { await app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert')) } finally { duplicating = false } }}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
       {#if s.status === 'empty'}
-        <button class="btn sm" title={t('Zählt bei den leeren Spulen mit und archiviert die Spule')} onclick={() => s && app.run('emptySpools.keepFrom', { id: s.id }, t('Leere Spule aufgehoben'))}><Icon name="refill" size={15} /> {t('Leere Spule aufheben')}</button>
+        <button class="btn sm" title={t('Zählt bei den leeren Spulen mit und archiviert die Spule')} onclick={() => s && app.keepEmpty(s.id)}><Icon name="refill" size={15} /> {t('Leere Spule aufheben')}</button>
       {/if}
       {#if s.status === 'archived'}
         <button class="btn sm" onclick={() => app.run('spools.status', { ids: [s.id], status: 'active' }, t('Zurück im Bestand'))}><Icon name="inbox" size={15} /> {t('Zurück in den Bestand')}</button>

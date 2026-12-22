@@ -213,7 +213,8 @@ public sealed class Shopping
             e = new EmptySpool
             {
                 Brand = s.Brand, Weight = weight, Count = 0,
-                Name = bambu ? "Bambu Lab Mehrwegspule" : (s.Brand.Length > 0 ? $"{s.Brand} Spule" : "Leere Spule"),
+                // Feste Namen übersetzt die Oberfläche, der Markenname kommt gleich in der eingestellten Sprache
+                Name = bambu ? "Bambu Lab Mehrwegspule" : (s.Brand.Length > 0 ? Util.Tr.T($"{s.Brand} Spule", $"{s.Brand} spool") : "Leere Spule"),
                 Reusable = bambu || s.Mount == "refill",
             };
             d.EmptySpools.Add(e);

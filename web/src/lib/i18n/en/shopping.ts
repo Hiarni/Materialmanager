@@ -59,7 +59,9 @@ export default {
   'Summe, {n} Eintrag ohne Preis': 'Total, {n} entry without price',
   'Summe, {n} Einträge ohne Preis': 'Total, {n} entries without price',
   'Stück offen': 'pieces open',
+  'Refills, {n} leere Mehrwegspule da': 'refills, {n} empty reusable spool available',
   'Refills, {n} leere Mehrwegspulen da': 'refills, {n} empty reusable spools available',
+  'Stand schon auf der Liste, Menge erhöht': 'Already on the list, quantity raised',
   'Für {n} Refill fehlt eine Mehrwegspule': '{n} refill has no reusable spool',
   'Für {n} Refills fehlen Mehrwegspulen': '{n} refills have no reusable spools',
   'Refills kommen ohne Spule. Bestell Mehrwegspulen mit oder trag leere Spulen ein, die du schon hast.':
@@ -125,6 +127,7 @@ export default {
   'Bambu Lab Mehrwegspule': 'Bambu Lab reusable spool',
   'Pappspule': 'Cardboard spool',
   'Kunststoffspule': 'Plastic spool',
+  'Leere Spule': 'Empty spool',
 
   // Einstellungen
   'Einkaufsliste und Refills': 'Shopping list and refills',

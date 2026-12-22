@@ -20,7 +20,7 @@
   const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name), ...app.data.spools.map((y) => y.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
   const shops = $derived([...new Set([...app.data.spools.map((y) => y.shop), ...(app.data.shopping ?? []).map((y) => y.shop)].filter(Boolean))].sort((a, b) => a.localeCompare(b)))
   const total = $derived(x.price != null ? x.price * x.quantity : null)
-  const valid = $derived(x.material.trim().length > 0 && x.netWeight > 0 && x.quantity >= 1)
+  const valid = $derived(x.material.trim().length > 0 && x.netWeight > 0 && Number.isInteger(x.quantity) && x.quantity >= 1 && (x.price == null || (Number.isFinite(x.price) && x.price >= 0)))
 
   function pick(e: CatalogEntry) {
     x.brand = e.brand
@@ -29,6 +29,8 @@
     x.colorName = e.colorName
     x.colors = [...e.colors]
     x.netWeight = e.netWeight
+    // Anderes Filament gewählt: die Spule, von der der Eintrag kam, ist kein Vorbild mehr
+    x.fromSpoolId = null
     picking = false
   }
 
@@ -40,8 +42,12 @@
     if (!valid || busy) return
     busy = true
     try {
-      const r = await app.run('shopping.save', { item: x }, isNew ? t('Auf die Einkaufsliste gesetzt') : t('Gespeichert'))
-      if (r) close()
+      const r = await app.run<ShoppingItem>('shopping.save', { item: x })
+      if (r) {
+        // Stand dasselbe Filament schon offen auf der Liste, kam die Eingabe dort dazu
+        app.toast(isNew && r.id !== x.id ? t('Stand schon auf der Liste, Menge erhöht') : isNew ? t('Auf die Einkaufsliste gesetzt') : t('Gespeichert'), 'ok')
+        close()
+      }
     } finally {
       busy = false
     }

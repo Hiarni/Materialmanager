@@ -15,13 +15,14 @@
   // Häufige leere Spulen; das Gewicht ist ein Richtwert, Wiegen ist genauer
   const PRESETS: { label: string; v: Partial<EmptySpool> }[] = [
     { label: 'Bambu Lab Mehrwegspule', v: { name: 'Bambu Lab Mehrwegspule', brand: 'Bambu Lab', kind: 'plastic', weight: 250, reusable: true } },
-    { label: 'Pappspule', v: { name: 'Pappspule', kind: 'cardboard', weight: 140, reusable: false } },
-    { label: 'Kunststoffspule', v: { name: 'Kunststoffspule', kind: 'plastic', weight: 220, reusable: false } },
+    { label: 'Pappspule', v: { name: 'Pappspule', brand: '', kind: 'cardboard', weight: 140, reusable: false } },
+    { label: 'Kunststoffspule', v: { name: 'Kunststoffspule', brand: '', kind: 'plastic', weight: 220, reusable: false } },
   ]
 
   const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name)])].sort((a, b) => a.localeCompare(b)))
   const places = $derived([...new Set([...(app.data.settings.locations ?? []), ...(app.data.emptySpools ?? []).map((e) => e.location)].filter(Boolean))])
-  const valid = $derived(x.name.trim().length > 0 && x.count >= 0 && x.weight >= 0)
+  // Geleertes Zahlenfeld ist null (und null >= 0 wäre in JavaScript wahr)
+  const valid = $derived(x.name.trim().length > 0 && Number.isInteger(x.count) && x.count >= 0 && typeof x.weight === 'number' && Number.isFinite(x.weight) && x.weight >= 0)
 
   function close() {
     app.emptyEditor = null
@@ -57,7 +58,7 @@
         <div class="field span2">
           <span>{t('Vorlage')}</span>
           <div class="row gap wrap">
-            {#each PRESETS as p}<button type="button" class="chip" onclick={() => Object.assign(x, p.v)}>{t(p.label)}</button>{/each}
+            {#each PRESETS as p}<button type="button" class="chip" onclick={() => Object.assign(x, p.v, { name: t(p.v.name ?? '') })}>{t(p.label)}</button>{/each}
           </div>
         </div>
       {/if}
