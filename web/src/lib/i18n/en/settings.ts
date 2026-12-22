@@ -338,7 +338,7 @@ export default {
   'Danach das Licht ausschalten': 'Then turn off the light',
   'Die Kammerbeleuchtung geht aus, sobald der Hinweis kommt.': 'The chamber light turns off when the notification arrives.',
   'Ruhezeit': 'Quiet hours',
-  'In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben.': 'No notification cards appear during this time. Messages in the app remain.',
+  'In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben. Wartung, knappe Spulen und Updates werden danach gemeldet.': 'No notification cards appear during this time. Messages in the app remain. Maintenance, low spools and updates are reported afterwards.',
   'Von – bis': 'From – to',
   'Geht auch über Mitternacht, zum Beispiel 22:00 bis 07:00.': 'Can span midnight, for example 22:00 to 07:00.',
   'Die Hinweise erscheinen als Karte unten rechts über der Taskleiste, auch wenn das Fenster im Infobereich liegt. Ist das Fenster gerade vorne, reicht die Meldung in der App.':
@@ -415,7 +415,7 @@ export default {
 
   // Daten
   'Sicherung': 'Backup',
-  'Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an.': 'One file with spools, prints and settings. The app also creates one automatically every day.',
+  'Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an. Sie enthält auch Zugangscodes, PIN und Tokens: nicht weitergeben.': 'One file with spools, prints and settings. The app also creates one automatically every day. It also contains access codes, PIN and tokens: do not share it.',
   'Sicherung gespeichert': 'Backup saved',
   'Tägliche Sicherungen behalten': 'Keep daily backups',
   'Je Ordner die neuesten.': 'The newest per folder.',

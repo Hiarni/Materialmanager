@@ -24,6 +24,23 @@ public static class Autostart
         catch { return false; }
     }
 
+    /// <summary>Bei jedem Start: zeigt der Eintrag auf eine EXE, die es nicht mehr gibt (verschoben, neu heruntergeladen), startet
+    /// Windows nichts. Dann auf die laufende umstellen; das Abschalten im Task-Manager bleibt.</summary>
+    public static void RefreshPath()
+    {
+        if (Environment.ProcessPath is not { Length: > 0 } exe) return;
+        using var k = Registry.CurrentUser.OpenSubKey(RunKey, true);
+        if (FixedEntry(k?.GetValue(Name) as string, exe, File.Exists) is { } entry) k!.SetValue(Name, entry);
+    }
+
+    /// <summary>Neuer Eintrag, wenn der alte ins Leere zeigt, sonst null. Ohne Eintrag wird keiner angelegt.</summary>
+    public static string? FixedEntry(string? entry, string exe, Func<string, bool> exists)
+    {
+        if (string.IsNullOrWhiteSpace(entry)) return null;
+        var old = entry.StartsWith('"') ? entry[1..].Split('"')[0] : entry.Split(" --")[0].Trim();
+        return exists(old) ? null : $"\"{exe}\" {Flag}";
+    }
+
     /// <summary>Setzt oder entfernt den Eintrag. Beim Einschalten zeigt er immer auf die gerade laufende EXE,
     /// damit eine verschobene EXE (z. B. vom Desktop in einen Ordner) weiter startet.</summary>
     public static void Set(bool on)

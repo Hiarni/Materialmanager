@@ -28,7 +28,7 @@ public sealed class AppHost : IAsyncDisposable
     public PrinterManager Printers { get; }
     public WebRemote Web { get; }
     public Updater Updater { get; }
-    private readonly HashSet<string> _lowNotified = new();
+    private readonly NoticeOnce _lowOnce = new(), _maintOnce = new(), _updateOnce = new();
     private string _trayText = "";
 
     public AppHost(MainForm form)
@@ -48,7 +48,7 @@ public sealed class AppHost : IAsyncDisposable
         Updater = new Updater(Store);
         Updater.Changed += OnUpdateChanged;
         // Spulen, die beim Start schon knapp sind, nicht gleich melden
-        foreach (var id in LowSpools()) _lowNotified.Add(id);
+        _lowOnce.Seed(LowSpools());
 
         // Ausnahme in einem Zeitgeber-Thread beendet das ganze Programm: abfangen und protokollieren
         _storeTimer = new System.Threading.Timer(_ =>
@@ -75,7 +75,6 @@ public sealed class AppHost : IAsyncDisposable
         Printers.ApplyConfigs();
         Web.Apply();
         UpdateTray();
-        _ = Task.Delay(8000).ContinueWith(_ => CheckMaintenance());
         _ = Task.Delay(15000).ContinueWith(_ => Housekeeping());
         _housekeeping = new System.Threading.Timer(_ => Housekeeping(), null, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
     }
@@ -95,6 +94,8 @@ public sealed class AppHost : IAsyncDisposable
                 Emit("toast", new { kind = "error", text = Tr.Message(now) });
         }
         catch (Exception ex) { Log.Error("Backup", ex); }
+        // Pflege wird auch ohne Druck fällig (nach Tagen); dazu nachholen, was in der Ruhezeit zurückgehalten wurde
+        try { CheckMaintenance(); CheckLowStock(); CheckUpdateNotice(); } catch (Exception ex) { Log.Error("Hinweise", ex); }
         try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
         try { Library.RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }   // z. B. NAS war beim Start aus
         try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
@@ -195,22 +196,27 @@ public sealed class AppHost : IAsyncDisposable
         _form.TrayStatus(text, ver, bar, pct);
     }
 
-    private string? _updateNotified;
-
     private void OnUpdateChanged()
     {
         Emit("update.changed", Updater.Snapshot());
         UpdateTray();
-        if (Updater.State is "available" or "ready" && Store.Read(d => d.Settings.NotifyUpdate))
+        CheckUpdateNotice();
+    }
+
+    private void CheckUpdateNotice()
+    {
+        var state = Updater.State;
+        if (state is "available" or "ready" && Store.Read(d => d.Settings.NotifyUpdate))
         {
             var ver = Updater.Latest;
-            if (ver != null && _updateNotified != ver + Updater.State)
-            {
-                _updateNotified = ver + Updater.State;
-                NotifyUser(Updater.State == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
-                    Updater.State == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
+            if (ver == null) return;
+            var (quiet, pushQuiet) = QuietNow();
+            var (show, push) = _updateOnce.Take([ver + state], quiet, pushQuiet);
+            if (show.Count > 0)
+                NotifyUser(state == "ready" ? Tr.T($"Update {ver} ist bereit", $"Update {ver} is ready") : Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"),
+                    state == "ready" ? Tr.T("Wird beim Beenden installiert.", "Installs when you quit.") : Tr.T("In den Einstellungen unter „Programm-Update“ installieren.", "Install it in Settings under “Program update”."), "update", "settings");
+            if (push.Count > 0)
                 PushEvent("update", Tr.T($"Materialmanager {ver} ist da", $"Materialmanager {ver} is available"), Tr.T("Update in den Einstellungen installieren.", "Install the update in Settings."), "info", null);
-            }
         }
     }
 
@@ -226,10 +232,16 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Hinweis von Windows, außer in der Ruhezeit.</summary>
     private void NotifyUser(string title, string text, string kind = "info", string? page = null)
     {
-        var (quiet, from, to) = Store.Read(d => (d.Settings.QuietHours, d.Settings.QuietFrom, d.Settings.QuietTo));
-        if (quiet && InQuietTime(DateTime.Now.TimeOfDay, from, to)) return;
+        if (QuietNow().Windows) return;
         _form.Notify(title, text, kind, page);
     }
+
+    /// <summary>Ist gerade Ruhezeit, für Hinweise von Windows und (falls dort gewählt) fürs Handy?</summary>
+    private (bool Windows, bool Push) QuietNow() => Store.Read(d =>
+    {
+        var quiet = d.Settings.QuietHours && InQuietTime(DateTime.Now.TimeOfDay, d.Settings.QuietFrom, d.Settings.QuietTo);
+        return (quiet, quiet && d.Settings.PushQuiet);
+    });
 
     public static bool InQuietTime(TimeSpan now, string from, string to)
     {
@@ -237,26 +249,20 @@ public sealed class AppHost : IAsyncDisposable
         return a < b ? now >= a && now < b : now >= a || now < b;   // über Mitternacht
     }
 
-    /// <summary>Meldet fällige Pflege einmal (bis sie erledigt ist).</summary>
+    /// <summary>Meldet fällige Pflege einmal (bis sie erledigt ist). In der Ruhezeit bleibt sie offen und kommt danach.</summary>
     private void CheckMaintenance()
     {
-        var due = Store.Write(d =>
-        {
-            var list = new List<string>();
-            foreach (var m in d.Maintenance)
-            {
-                if (m.Notified || !Data.Maintenance.Evaluate(d, m).Due) continue;
-                m.Notified = true;
-                var printer = d.Printers.FirstOrDefault(p => p.Id == m.PrinterId)?.Name;
-                list.Add(printer is null ? m.Name : $"{m.Name} ({printer})");
-            }
-            return list;
-        });
-        if (due.Count == 0) return;
-        var title = due.Count == 1 ? Tr.T("Wartung fällig", "Maintenance due") : Tr.T($"{due.Count} Wartungen fällig", $"{due.Count} maintenance tasks due");
-        if (Store.Read(d => d.Settings.NotifyMaintenance))
-            NotifyUser(title, string.Join("\n", due.Take(3)), "maint", "printers");
-        PushEvent("maint", title, string.Join("\n", due.Take(5)), "maint", null);
+        var due = Store.Read(d => d.Maintenance.Where(m => !m.Notified && Data.Maintenance.Evaluate(d, m).Due)
+            .ToDictionary(m => m.Id, m => d.Printers.FirstOrDefault(p => p.Id == m.PrinterId)?.Name is { } printer ? $"{m.Name} ({printer})" : m.Name));
+        var (quiet, pushQuiet) = QuietNow();
+        var (show, push) = _maintOnce.Take(due.Keys, quiet, pushQuiet);
+        if (due.Count > 0 && !quiet)
+            Store.Write(d => { foreach (var m in d.Maintenance.Where(m => due.ContainsKey(m.Id))) m.Notified = true; });
+        string Title(int n) => n == 1 ? Tr.T("Wartung fällig", "Maintenance due") : Tr.T($"{n} Wartungen fällig", $"{n} maintenance tasks due");
+        if (show.Count > 0 && Store.Read(d => d.Settings.NotifyMaintenance))
+            NotifyUser(Title(show.Count), string.Join("\n", show.Take(3).Select(id => due[id])), "maint", "printers");
+        if (push.Count > 0)
+            PushEvent("maint", Title(push.Count), string.Join("\n", push.Take(5).Select(id => due[id])), "maint", null);
     }
 
     /// <summary>
@@ -310,22 +316,14 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Meldet eine Spule einmal, sobald sie unter die Warngrenze fällt.</summary>
     private void CheckLowStock()
     {
-        List<string> fresh;
-        // Der Zeitgeber kann ein zweites Mal loslaufen, solange der erste noch liest: sonst doppelte Meldung und
-        // gleichzeitige Änderungen an der Liste (Ausnahme im Zeitgeber beendet das Programm)
-        lock (_lowNotified)
-        {
-            var low = LowSpools();
-            _lowNotified.IntersectWith(low);   // wieder aufgefüllt: darf später erneut melden
-            fresh = low.Where(id => !_lowNotified.Contains(id)).ToList();
-            if (fresh.Count == 0) return;
-            foreach (var id in fresh) _lowNotified.Add(id);
-        }
-        var names = Store.Read(d => d.Spools.Where(s => fresh.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
-        var title = fresh.Count == 1 ? Tr.T("Spule wird knapp", "Spool running low") : Tr.T($"{fresh.Count} Spulen werden knapp", $"{fresh.Count} spools running low");
-        PushEvent("low", title, string.Join("\n", names.Take(5)), "low", null);
-        if (!Store.Read(d => d.Settings.NotifyLowStock)) return;
-        NotifyUser(title, string.Join("\n", names.Take(3)), "low", "spools");
+        var (quiet, pushQuiet) = QuietNow();
+        var (show, push) = _lowOnce.Take(LowSpools(), quiet, pushQuiet);
+        List<string> Names(List<string> ids) => Store.Read(d => d.Spools.Where(s => ids.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
+        string Title(int n) => n == 1 ? Tr.T("Spule wird knapp", "Spool running low") : Tr.T($"{n} Spulen werden knapp", $"{n} spools running low");
+        if (push.Count > 0)
+            PushEvent("low", Title(push.Count), string.Join("\n", Names(push).Take(5)), "low", null);
+        if (show.Count > 0 && Store.Read(d => d.Settings.NotifyLowStock))
+            NotifyUser(Title(show.Count), string.Join("\n", Names(show).Take(3)), "low", "spools");
     }
 
     public async Task InstallUpdateAndRestartAsync()
@@ -1110,12 +1108,14 @@ public sealed class AppHost : IAsyncDisposable
             if (paths.Count == 0) throw new InvalidOperationException("Es wurden keine Dateien übergeben.");
             // Die Pfade müssen auf dem Fenster-Thread gelesen werden, das Kopieren läuft im Hintergrund.
             var queue = B(p, "queue");
-            // Für die Warteschlange erst aussortieren, sonst läge eine ZIP oder ein Ordner unsichtbar im Warteschlangen-Ordner
-            if (queue) paths = paths.SelectMany(Library.QueueFilesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (paths.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
-            return Task.Run<object?>(() => queue
-                ? Library.Enqueue(paths.Select(x => Library.IsAllowed(x) ? x : Library.Import([x], Library.S.QueueFolder)[0]).ToList())
-                : Library.Import(paths, target));
+            return Task.Run<object?>(() =>
+            {
+                if (!queue) return Library.Import(paths, target);
+                // Für die Warteschlange erst aussortieren, sonst läge eine ZIP oder ein Ordner unsichtbar im Warteschlangen-Ordner
+                var files = paths.SelectMany(Library.QueueFilesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (files.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
+                return Library.Enqueue(files.Select(x => Library.IsAllowed(x) ? x : Library.Import([x], Library.S.QueueFolder)[0]).ToList());
+            });
         };
         On("queue.list", _ => Library.Queue());
         On("downloads.list", _ => new { folder = Library.DownloadsDir, system = Library.SystemDownloads(), files = Library.Downloads() });
@@ -1212,7 +1212,7 @@ public sealed class AppHost : IAsyncDisposable
             if (File.Exists(Store.FilePath))
                 File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
             // Schon knappe Spulen der Sicherung nicht alle auf einmal melden: vor dem Tausch, sonst prüft der Zeitgeber zuerst
-            lock (_lowNotified) { _lowNotified.Clear(); foreach (var id in LowSpools(data)) _lowNotified.Add(id); }
+            _lowOnce.Seed(LowSpools(data));
             Store.Replace(data);
             Library.EnsureFolders();
             Library.RestartWatchers();

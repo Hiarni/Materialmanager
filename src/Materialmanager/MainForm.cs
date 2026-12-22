@@ -57,7 +57,7 @@ public sealed class MainForm : Form
             WindowState = FormWindowState.Minimized;
         }
         // Pfad auffrischen, falls die EXE verschoben wurde (gesperrte Registry darf den Start nicht verhindern)
-        if (autostarted) try { Util.Autostart.Set(true); } catch (Exception ex) { Log.Error("Autostart", ex); }
+        if (_host.Store.Read(d => d.Settings.Autostart)) try { Util.Autostart.RefreshPath(); } catch (Exception ex) { Log.Error("Autostart", ex); }
 
         // Ein zweiter Start holt dieses Fenster nach vorn
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
@@ -88,6 +88,12 @@ public sealed class MainForm : Form
             }
         };
         FormClosing += OnClosing;
+        // Kommt nur, wenn die Sitzung wirklich endet: erst dann die EXE austauschen, das Programm könnte sonst weiterlaufen
+        FormClosed += (_, e) =>
+        {
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+                try { _host.Updater.ApplyOnExit(); } catch (Exception ex) { Log.Error("Update", ex); }
+        };
         Shown += (_, _) =>
         {
             if (Environment.GetEnvironmentVariable("MM_POPUP_PNG") is { Length: > 0 } shots)
@@ -270,14 +276,13 @@ public sealed class MainForm : Form
         var max = (WindowState == FormWindowState.Minimized ? _lastShownState : WindowState) == FormWindowState.Maximized;
         _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
         // Windows fährt herunter oder meldet ab: nicht aufhalten (sonst „verhindert das Herunterfahren“),
-        // sofort speichern und ein fertiges Update noch einsetzen
+        // nur sofort speichern; ein fertiges Update setzt FormClosed ein
         // Das Herunterfahren lässt sich noch abbrechen („Word verhindert das Herunterfahren“ → Abbrechen): dann läuft das
         // Programm weiter. Deshalb hier nichts abbauen (Symbol im Infobereich, Aufräumen beim nächsten Schließen);
         // endet die Sitzung wirklich, räumt Windows das Symbol selbst weg.
         if (e.CloseReason == CloseReason.WindowsShutDown)
         {
             try { _host.Store.Flush(); } catch (Exception ex) { Log.Error("Store", ex); }
-            try { _host.Updater.ApplyOnExit(); } catch (Exception ex) { Log.Error("Update", ex); }
             return;
         }
         e.Cancel = true;

@@ -937,7 +937,7 @@
             <input type="checkbox" class="toggle" disabled={!s.coolNotify} checked={s.coolLightOff} onchange={(e) => save({ coolLightOff: checked(e) })} />
           </label>
           <label class="line check-line">
-            <div class="grow"><strong>{t('Ruhezeit')}</strong><span class="muted small">{t('In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben.')}</span></div>
+            <div class="grow"><strong>{t('Ruhezeit')}</strong><span class="muted small">{t('In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben. Wartung, knappe Spulen und Updates werden danach gemeldet.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.quietHours} onchange={(e) => save({ quietHours: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
           <div class="line sub" class:off={!s.quietHours}>
@@ -1103,7 +1103,7 @@
         <h2>{t('Daten')}</h2>
         <div class="panel box">
           <div class="line">
-            <div class="grow"><strong>{t('Sicherung')}</strong><span class="muted small">{t('Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an.')}</span></div>
+            <div class="grow"><strong>{t('Sicherung')}</strong><span class="muted small">{t('Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an. Sie enthält auch Zugangscodes, PIN und Tokens: nicht weitergeben.')}</span></div>
             <button class="btn sm" onclick={async () => { const f = await app.run<string>('data.exportJson'); if (f) app.toast(t('Sicherung gespeichert'), 'ok') }}><Icon name="download" size={15} /> {t('Speichern')}</button>
             <button class="btn sm" onclick={importBackup}><Icon name="upload" size={15} /> {t('Einspielen')}</button>
           </div>

@@ -1461,3 +1461,38 @@ public sealed class DataRound18Tests
         finally { File.Delete(f); }
     }
 }
+
+/// <summary>Audit 5ad02f8, Programm.</summary>
+public sealed class ProgramRound18Tests
+{
+    [Fact]
+    public void AOneTimeNoticeWaitsForTheEndOfTheQuietHours()
+    {
+        var once = new Materialmanager.Util.NoticeOnce();
+        once.Seed(["alt"]);
+        // Nachts: Windows schweigt, das Handy (dort gilt die Ruhezeit nicht) meldet einmal
+        var (show, push) = once.Take(["alt", "neu"], quiet: true, pushQuiet: false);
+        Assert.Empty(show);
+        Assert.Equal(["neu"], push);
+        (show, push) = once.Take(["alt", "neu"], quiet: true, pushQuiet: false);
+        Assert.Empty(show);
+        Assert.Empty(push);
+        // Danach kommt der Hinweis von Windows nach, aufs Handy nicht noch einmal
+        (show, push) = once.Take(["alt", "neu"], quiet: false, pushQuiet: false);
+        Assert.Equal(["neu"], show);
+        Assert.Empty(push);
+        Assert.Empty(once.Take(["alt", "neu"], false, false).Show);
+        // Aufgefüllt und wieder knapp: neue Meldung
+        once.Take(["alt"], false, false);
+        Assert.Equal(["neu"], once.Take(["alt", "neu"], false, false).Show);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("\"C:\\Neu\\M.exe\" --autostart", null)]
+    [InlineData("\"C:\\Andere\\M.exe\" --autostart", null)]          // gibt es noch: bleibt
+    [InlineData("\"C:\\Alt Weg\\M.exe\" --autostart", "\"C:\\Neu\\M.exe\" --autostart")]
+    [InlineData("C:\\Alt Weg\\M.exe --autostart", "\"C:\\Neu\\M.exe\" --autostart")]
+    public void AutostartFollowsAMovedExe(string? entry, string? expected) =>
+        Assert.Equal(expected, Materialmanager.Util.Autostart.FixedEntry(entry, @"C:\Neu\M.exe", p => p is @"C:\Neu\M.exe" or @"C:\Andere\M.exe"));
+}
