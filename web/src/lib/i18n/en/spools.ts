@@ -334,4 +334,5 @@ export default {
   'Ort entfernt': 'Location removed', 'Als leer markiert': 'Marked as empty', 'Wieder im Bestand': 'Back in stock',
   'Restmenge geändert': 'Remaining amount changed', 'Gewogen: {g} g brutto': 'Weighed: {g} g gross', 'AMS meldet {p} %': 'AMS reports {p} %',
   'Von Hand erfasst': 'Recorded by hand',
+  'Druck erfasst': 'Print recorded', 'Druck erfassen': 'Record print',
 } satisfies Record<string, string>

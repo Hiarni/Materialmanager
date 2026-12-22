@@ -22,9 +22,14 @@
     picker.open = false
   }
 
+  // Kopieren auf dem NAS dauert: ein zweiter Klick legte sonst „X (2)“ an
+  let busy = $state(false)
+
   async function confirm() {
-    if (!path) return
+    if (!path || busy) return
+    busy = true
     const r = await app.run(picker.copy ? 'files.copy' : 'files.move', { paths: picker.paths, target: path }, picker.copy ? t('Kopiert') : t('Verschoben'))
+    busy = false
     if (r !== undefined) {
       picker.done?.()
       onmoved?.()
@@ -66,7 +71,7 @@
     {#if path}<button class="btn ghost" onclick={mk}><Icon name="folderPlus" size={16} /> {t('Neuer Ordner')}</button>{/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={close}>{t('Abbrechen')}</button>
-    <button class="btn primary" disabled={!path} onclick={confirm}>{picker.copy ? t('Hierher kopieren') : t('Hierher verschieben')}</button>
+    <button class="btn primary" disabled={!path || busy} onclick={confirm}>{picker.copy ? t('Hierher kopieren') : t('Hierher verschieben')}</button>
   {/snippet}
 </Modal>
 

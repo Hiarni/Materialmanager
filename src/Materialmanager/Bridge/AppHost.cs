@@ -647,10 +647,11 @@ public sealed class AppHost : IAsyncDisposable
             // Manuell erfasster Druck (z. B. Drucker ohne Verbindung)
             var job = p.Deserialize<PrintJob>(Store.Json)!;
             job.Id = Now.Id();
-            job.Booked = false;
+            var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
+            // Bewusst ohne Spule erfasst: nichts offen, sonst wartete der Druck gleich danach auf eine Buchung
+            job.Booked = book.Count == 0;
             if (job.FilePath != null && File.Exists(job.FilePath)) job.Thumb ??= Library.ThumbUrlFor(job.FilePath);
             Store.Write(d => d.Jobs.Add(job));
-            var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
             if (book.Count > 0) Printers.Book(job.Id, job.Filaments);
             return job;
         });

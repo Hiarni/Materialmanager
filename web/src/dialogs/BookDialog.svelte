@@ -48,7 +48,8 @@
   }
 
   const factor = $derived((req.path ? copies : 1) * (result === 'failed' && req.path ? printedPct / 100 : 1))
-  const total = $derived(rows.reduce((a, r) => a + r.grams * factor, 0))
+  // Nur, was auch abgezogen wird: Zeilen ohne Spule bucht niemand
+  const total = $derived(rows.reduce((a, r) => a + (r.spoolId ? r.grams * factor : 0), 0))
   const unassigned = $derived(rows.filter((r) => !r.spoolId && r.grams > 0).length)
 
   function addRow() {
@@ -86,7 +87,8 @@
         added = true
         if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
       }
-      app.toast(t('{g} gebucht', { g: grams(added ? bookedTotal : total) }), 'ok')
+      const g = added ? bookedTotal : total
+      app.toast(g > 0 ? t('{g} gebucht', { g: grams(g) }) : t('Druck erfasst'), 'ok')
       app.bookDialog = null
     } catch (e) {
       app.error(e)
@@ -177,7 +179,7 @@
     <span class="grow"></span>
     {#if job}<button class="btn ghost" onclick={skip}>{t('Nicht buchen')}</button>{/if}
     <button class="btn ghost" onclick={() => (app.bookDialog = null)}>{t('Später')}</button>
-    <button class="btn primary" disabled={busy || total <= 0} onclick={book}>{t('{g} buchen', { g: grams(total, 1) })}</button>
+    <button class="btn primary" disabled={busy || (!!job && total <= 0)} onclick={book}>{total > 0 ? t('{g} buchen', { g: grams(total, 1) }) : t('Druck erfassen')}</button>
   {/snippet}
 </Modal>
 

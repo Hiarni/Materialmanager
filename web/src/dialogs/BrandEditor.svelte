@@ -32,8 +32,13 @@
     variant = ''
   }
 
+  let busy = $state(false)
+
   async function save() {
+    if (busy) return
+    busy = true
     const r = await app.run<BrandInfo>('brands.save', { oldName: orig, brand: $state.snapshot(b) }, orig ? t('Marke gespeichert') : t('Marke angelegt'))
+    busy = false
     if (r) {
       onsaved?.(r.name)
       onclose()
@@ -109,7 +114,7 @@
     {/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
-    <button class="btn primary" type="submit" form="brand">{orig ? t('Speichern') : t('Anlegen')}</button>
+    <button class="btn primary" type="submit" form="brand" disabled={busy}>{orig ? t('Speichern') : t('Anlegen')}</button>
   {/snippet}
 </Modal>
 

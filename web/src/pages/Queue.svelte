@@ -11,7 +11,7 @@
   import { matchStock } from '../lib/match'
   import { duration, shortDuration, grams, colorDistance, money } from '../lib/util'
   import { mm } from '../lib/nozzles'
-  import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf } from '../lib/insights'
+  import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf, fileSec, fileGrams } from '../lib/insights'
   import { slotName } from '../lib/state.svelte'
   import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
@@ -55,8 +55,8 @@
     const agg: FilamentUse[] = []
     // Gedruckt wird die erste geslicte Platte: Zeit und Gewicht überall von ihr, nicht die Summe aller Platten
     for (const e of items) {
-      sec += plateOf(e)?.printSec ?? e.info?.printSec ?? 0
-      g += plateOf(e)?.grams ?? e.info?.grams ?? 0
+      sec += fileSec(e)
+      g += fileGrams(e)
       for (const f of needsOf(e)) {
         const same = agg.find((a) => a.type === f.type && colorDistance(a.color, f.color) < 12)
         if (same) same.grams += f.grams
@@ -343,8 +343,8 @@
             <div class="txt">
               <button class="nm" onclick={() => (app.fileDrawer = e.path)}>{displayName(e)}</button>
               <div class="meta muted small num">
-                {#if (plateOf(e)?.printSec ?? e.info?.printSec)}<span><Icon name="clock" size={13} /> {shortDuration(plateOf(e)?.printSec ?? e.info?.printSec ?? 0)}</span>{/if}
-                {#if (plateOf(e)?.grams ?? e.info?.grams)}<span><Icon name="weight" size={13} /> {grams(plateOf(e)?.grams ?? e.info?.grams ?? 0, 1)}</span>{/if}
+                {#if fileSec(e)}<span><Icon name="clock" size={13} /> {shortDuration(fileSec(e))}</span>{/if}
+                {#if fileGrams(e)}<span><Icon name="weight" size={13} /> {grams(fileGrams(e), 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
                 {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => parseFloat(x)).filter((x) => x > 0).map((x) => mm(x)).join(' / ')}</span>{/if}

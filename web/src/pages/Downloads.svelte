@@ -13,6 +13,7 @@
   import { shortDuration, grams, bytes, relative } from '../lib/util'
   import { displayName, moveTo, picker, remove } from '../lib/fileActions.svelte'
   import { t, tn } from '../lib/i18n.svelte'
+  import { fileSec, fileGrams } from '../lib/insights'
 
   let data = $state<DownloadsInfo | null>(null)
   let query = $state('')
@@ -163,8 +164,8 @@
               <button class="nm ellipsis" onclick={() => (app.fileDrawer = f.path)}>{displayName(f)}{#if isNew(f)}<span class="badge accent">{t('neu')}</span>{/if}{#if f.duplicate}<span class="badge warn" title={t('Gleicher Inhalt: {path}', { path: f.duplicate })}><Icon name="copy" size={11} /> {dupWhere(f.duplicate)}</span>{/if}</button>
               <div class="meta muted small num">
                 <span>{f.ext.toUpperCase()}</span>
-                {#if f.info?.printSec}<span><Icon name="clock" size={13} /> {shortDuration(f.info.printSec)}</span>{/if}
-                {#if f.info?.grams}<span><Icon name="weight" size={13} /> {grams(f.info.grams, 1)}</span>{/if}
+                {#if fileSec(f)}<span><Icon name="clock" size={13} /> {shortDuration(fileSec(f))}</span>{/if}
+                {#if fileGrams(f)}<span><Icon name="weight" size={13} /> {grams(fileGrams(f), 1)}</span>{/if}
                 {#if f.info?.plates && f.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: f.info.plates.length })}</span>{/if}
                 {#if f.kind === '3mf' && !f.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 <span>{bytes(f.size)}</span>
