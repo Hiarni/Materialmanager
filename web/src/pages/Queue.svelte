@@ -263,6 +263,24 @@
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="page-body" class:dropping ondragover={zoneOver} ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropping = false }} ondrop={zoneDrop}>
+    <!-- Geplante Drucke auch bei leerer Warteschlange: eine Datei aus dem Archiv kann geplant sein -->
+    {#if scheduled.length}
+      <div class="plan">
+        <div class="plan-head"><Icon name="clock" size={16} /><strong>{t('Geplant')}</strong><span class="muted small">{t('Startet zur Zeit, sobald der Drucker frei ist. Die App muss dafür laufen.')}</span></div>
+        {#each scheduled as sp (sp.id)}
+          <div class="plan-row" class:failed={sp.state === 'failed'}>
+            <span class="when num">{when(sp.at)}</span>
+            <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
+            {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
+            <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf -->
+            {#if sp.state === 'started'}<span class="badge accent"><Icon name="send" size={12} /> {t('an den Drucker geschickt')}</span>
+            {:else}<button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>{/if}
+          </div>
+          {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
+        {/each}
+      </div>
+    {/if}
+
     {#if loaded && items.length === 0}
       <div class="empty big">
         <Icon name="queue" size={34} />
@@ -275,23 +293,6 @@
         </div>
       </div>
     {:else}
-      {#if scheduled.length}
-        <div class="plan">
-          <div class="plan-head"><Icon name="clock" size={16} /><strong>{t('Geplant')}</strong><span class="muted small">{t('Startet zur Zeit, sobald der Drucker frei ist. Die App muss dafür laufen.')}</span></div>
-          {#each scheduled as sp (sp.id)}
-            <div class="plan-row" class:failed={sp.state === 'failed'}>
-              <span class="when num">{when(sp.at)}</span>
-              <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
-              {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
-              <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf -->
-              {#if sp.state === 'started'}<span class="badge accent"><Icon name="send" size={12} /> {t('an den Drucker geschickt')}</span>
-              {:else}<button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>{/if}
-            </div>
-            {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
-          {/each}
-        </div>
-      {/if}
-
       {#if missing.length}
         <div class="alert">
           <Icon name="alert" size={18} />

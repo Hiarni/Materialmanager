@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte'
+  import { app, brandWeight } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
@@ -119,7 +119,7 @@
       base.variant = sortParts.v
     }
     const b = extra.brand ?? base.brand
-    if (b && s.brandSpoolWeights[b]) base.spoolWeight = s.brandSpoolWeights[b]
+    if (brandWeight(b)) base.spoolWeight = brandWeight(b)!
     app.newSpool({ ...base, ...extra })
   }
 
@@ -463,7 +463,7 @@
         <div class="grow">
           <h2>{brandLabel(brand!)}</h2>
           <p class="muted small num">
-            {tn(inBrand.length, '{n} Spule', '{n} Spulen')}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if s.brandSpoolWeights[brand!]}, {t('leere Spule {g} g', { g: s.brandSpoolWeights[brand!] })}{/if}
+            {tn(inBrand.length, '{n} Spule', '{n} Spulen')}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if brandWeight(brand)}, {t('leere Spule {g} g', { g: brandWeight(brand) })}{/if}
           </p>
           {#if brandInfo?.notes}<p class="note small">{brandInfo.notes}</p>{/if}
         </div>

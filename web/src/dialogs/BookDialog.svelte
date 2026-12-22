@@ -47,7 +47,10 @@
     }))
   }
 
-  const factor = $derived((req.path ? copies : 1) * (result === 'failed' && req.path ? printedPct / 100 : 1))
+  // Leeres Feld, 0 oder 2,5 Kopien und Prozent über 100 nicht so buchen, wie getippt
+  const n = $derived(Math.min(99, Math.max(1, Math.round(Number(copies) || 1))))
+  const share = $derived(Math.min(100, Math.max(0, Number(printedPct) || 0)))
+  const factor = $derived((req.path ? n : 1) * (result === 'failed' && req.path ? share / 100 : 1))
   // Nur, was auch abgezogen wird: Zeilen ohne Spule bucht niemand
   const total = $derived(rows.reduce((a, r) => a + (r.spoolId ? r.grams * factor : 0), 0))
   const unassigned = $derived(rows.filter((r) => !r.spoolId && r.grams > 0).length)
@@ -68,9 +71,9 @@
         await call('jobs.book', { id: job.id, filaments })
       } else if (req.path && entry) {
         const now = new Date()
-        const sec = Math.round((info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * copies)
+        const sec = Math.round((info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * n)
         if (!added) await call('jobs.add', {
-          name: fileStem(entry.name) + (copies > 1 ? ` (${copies}×)` : ''),
+          name: fileStem(entry.name) + (n > 1 ? ` (${n}×)` : ''),
           filePath: req.path,
           printerId: null,
           startedAt: localIso(new Date(now.getTime() - sec * 1000)),

@@ -289,7 +289,9 @@
   }
 
   function keydown(ev: KeyboardEvent) {
-    if ((ev.target as HTMLElement)?.tagName === 'INPUT' || app.fileDrawer || menu || document.querySelector('.backdrop')) return
+    const el = ev.target as HTMLElement | null
+    // In Eingabe- und Auswahlfeldern gehören Entf und Rücktaste dem Feld, nicht der Dateiliste
+    if (el && (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable) || app.fileDrawer || menu || document.querySelector('.backdrop')) return
     const sel = all.filter((e) => selected.has(e.path))
     if (ev.key === 'Delete' && sel.length) remove(sel.map((e) => e.path)).then((ok) => { if (ok) refresh() })
     else if (ev.key === 'F2' && sel.length === 1) rename(sel[0]).then(() => refresh())

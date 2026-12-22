@@ -33,11 +33,11 @@
     <div class="f">
       <label class="field">
         <span>{t('Gewicht auf der Waage')}</span>
-        <div class="input-group"><input class="input num big" type="number" min="0" step="0.1" bind:value={gross} autofocus /><span class="unit">g</span></div>
+        <div class="input-group"><input class="input num big" type="number" min="0" step="any" bind:value={gross} autofocus /><span class="unit">g</span></div>
       </label>
       <label class="field">
         <span>{t('Davon leere Spule')}</span>
-        <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={tare} /><span class="unit">g</span></div>
+        <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={tare} /><span class="unit">g</span></div>
         <small>{t('Einmal eine leere Spule dieser Marke wiegen, dann stimmt der Wert dauerhaft.')}</small>
       </label>
       {#if rest != null}

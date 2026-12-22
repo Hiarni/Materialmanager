@@ -203,9 +203,9 @@
   function addBrandWeight() {
     const b = newBrand.trim()
     if (!b || !newBrandW) return
-    // Groß/klein zählt nicht: „bambu lab“ ersetzt „Bambu Lab“, statt zweimal dazustehen
-    const rest = Object.fromEntries(Object.entries(s.brandSpoolWeights).filter(([k]) => k.toLowerCase() !== b.toLowerCase()))
-    save({ brandSpoolWeights: { ...rest, [b]: newBrandW } })
+    // Groß/klein zählt nicht: „bambu lab“ ändert das Gewicht von „Bambu Lab“, die Schreibweise bleibt
+    const key = Object.keys(s.brandSpoolWeights).find((k) => k.toLowerCase() === b.toLowerCase()) ?? b
+    save({ brandSpoolWeights: { ...s.brandSpoolWeights, [key]: newBrandW } })
     newBrand = ''
     newBrandW = null
   }

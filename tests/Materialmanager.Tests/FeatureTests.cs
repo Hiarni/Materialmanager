@@ -633,3 +633,26 @@ public class DataRound14Tests
         Assert.True(Library.FinishedDownload(@"C:\Downloads\Benchy.3mf.part"));
     }
 }
+
+public class UiRound14Tests
+{
+    private static string Web(string rel)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "web", "src", rel));
+    }
+
+    [Fact]
+    public void WeightFieldsAcceptDecimals()
+    {
+        // Das Programm speichert Gramm mit einer Nachkommastelle; step="1" blockiert dann das Speichern
+        foreach (var (file, field) in new[] { ("dialogs/SpoolEditor.svelte", "s.remaining"), ("dialogs/SpoolEditor.svelte", "s.spoolWeight"),
+                     ("dialogs/SpoolEditor.svelte", "s.netWeight"), ("dialogs/SpoolEditor.svelte", "gross"),
+                     ("dialogs/WeighDialog.svelte", "gross"), ("dialogs/WeighDialog.svelte", "tare") })
+        {
+            var line = Web(file).Split('\n').First(l => l.Contains("type=\"number\"") && l.Contains($"bind:value={{{field}}}"));
+            Assert.Contains("step=\"any\"", line);
+        }
+    }
+}

@@ -186,7 +186,9 @@
       <div><span class="muted small">{t('Platten')}</span><strong class="num">{info.plates.length || 1}</strong></div>
     </div>
 
-    {#if info.kind === '3mf' && !info.sliced}
+    {#if info.error}
+      <p class="note warnline"><Icon name="alert" size={15} /> {t('Die Datei ist gerade nicht lesbar: {error}', { error: info.error })}</p>
+    {:else if info.kind === '3mf' && !info.sliced}
       <p class="note warnline"><Icon name="info" size={15} /> {t('Nicht geslict. Zum Drucken in Bambu Studio slicen und als „.gcode.3mf“ speichern.')}</p>
     {/if}
 

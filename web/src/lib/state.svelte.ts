@@ -326,6 +326,14 @@ class AppStore {
   }
 }
 
+/** Leergewicht einer Marke, Groß/klein egal (wie im Programm selbst): „bambu lab“ findet „Bambu Lab“. */
+export function brandWeight(brand: string | null | undefined): number | null {
+  const b = (brand ?? '').trim().toLowerCase()
+  if (!b) return null
+  const hit = Object.entries(app.data.settings.brandSpoolWeights).find(([k]) => k.toLowerCase() === b)
+  return hit ? hit[1] : null
+}
+
 export function slotName(slot: string): string {
   if (slot.startsWith('ext:')) return t('Externe Spule')
   const [, ams, tray] = slot.split(':')

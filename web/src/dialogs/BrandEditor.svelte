@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte'
+  import { app, brandWeight } from '../lib/state.svelte'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import { BRAND_NAMES, VARIANTS, catalogSorts } from '../lib/filaments'
@@ -22,7 +22,7 @@
   const spoolCount = $derived(orig ? app.data.spools.filter((s) => s.brand.trim().toLowerCase() === orig.toLowerCase()).length : 0)
   const materials = $derived((app.info?.catalog.materials ?? []).map((m) => m.name))
   const suggest = $derived(catalogSorts(b.name).filter((x) => !b.sorts.some((y) => y.material === x.material && y.variant === x.variant)))
-  const weight = $derived(app.data.settings.brandSpoolWeights[orig ?? ''] ?? null)
+  const weight = $derived(brandWeight(orig))
 
   function addSort(material = mat, v = variant) {
     material = material.trim()

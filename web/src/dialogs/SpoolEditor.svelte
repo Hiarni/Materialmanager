@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte'
+  import { app, brandWeight } from '../lib/state.svelte'
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
@@ -34,7 +34,7 @@
     if (ed.isNew) {
       s.netWeight = e.netWeight
       s.remaining = e.netWeight
-      s.spoolWeight = app.data.settings.brandSpoolWeights[e.brand] ?? e.spoolWeight
+      s.spoolWeight = brandWeight(e.brand) ?? e.spoolWeight
     }
     nameTouched = true
     activeColor = 0
@@ -57,7 +57,7 @@
   })
 
   function brandChanged() {
-    const w = app.data.settings.brandSpoolWeights[s.brand.trim()]
+    const w = brandWeight(s.brand)
     if (w && ed.isNew) s.spoolWeight = w
   }
 
@@ -203,11 +203,11 @@
           </label>
           <label class="field">
             <span>{t('Filament netto')}</span>
-            <div class="input-group"><input class="input num" type="number" min="1" step="1" bind:value={s.netWeight} /><span class="unit">g</span></div>
+            <div class="input-group"><input class="input num" type="number" min="1" step="any" bind:value={s.netWeight} /><span class="unit">g</span></div>
           </label>
           <label class="field">
             <span>{t('Leere Spule')}</span>
-            <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
+            <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={s.spoolWeight} /><span class="unit">g</span></div>
           </label>
 
           <div class="field span2">
@@ -218,12 +218,12 @@
               </button>
             </span>
             {#if weighMode}
-              <div class="input-group"><input class="input num" type="number" min="0" step="1" bind:value={gross} /><span class="unit">g</span></div>
+              <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={gross} /><span class="unit">g</span></div>
               <small>{t('Restmenge = {rest} (Waage minus {spool} Leerspule)', { rest: grams(s.remaining), spool: grams(s.spoolWeight) })}</small>
             {:else}
               <div class="rest">
                 <input type="range" min="0" max={s.netWeight} step="1" bind:value={s.remaining} aria-label={t('Restmenge')} />
-                <div class="input-group w"><input class="input num" type="number" min="0" step="1" bind:value={s.remaining} /><span class="unit">g</span></div>
+                <div class="input-group w"><input class="input num" type="number" min="0" step="any" bind:value={s.remaining} /><span class="unit">g</span></div>
               </div>
             {/if}
           </div>
