@@ -135,7 +135,9 @@ public static partial class Ffmpeg
             string full;
             try { full = System.IO.Path.GetFullPath(exe); } catch { continue; }
             if (full.StartsWith(Root, StringComparison.OrdinalIgnoreCase) || !seen.Add(full) || !File.Exists(full)) continue;
-            if (ReadVersion(full) is { } v) list.Add(new FfmpegFound(full, v, "system"));
+            // Aus Ordnern, in die jeder schreiben kann, nichts starten (auch nicht zum Lesen der Version): nur auflisten
+            if (!Trusted(full)) list.Add(new FfmpegFound(full, "?", "system"));
+            else if (ReadVersion(full) is { } v) list.Add(new FfmpegFound(full, v, "system"));
         }
         return list;
     }

@@ -36,6 +36,9 @@ public static class Catalog
     // Grundmaterialien, längste zuerst (wie match.ts in der Oberfläche): PETG ist kein PET, PPA kein PP
     public static readonly string[] Families = ["PETG", "PCTG", "PET", "PLA", "ABS", "ASA", "PAHT", "PA12", "PA6", "PA", "PC", "TPU", "PVA", "BVOH", "HIPS", "PPS", "PPA", "PP", "PVB", "PE"];
 
+    // Nylon-Sorten ohne eigenen Katalogeintrag (PA12, PA6, PAHT) bekommen die Werte von PA
+    private static string? CatalogFamily(string? f) => f is "PA6" or "PA12" or "PAHT" ? "PA" : f;
+
     /// <summary>Grundmaterial am ersten Wort („PET-GF“ → PET, nicht „PETG“ aus dem zusammengeschriebenen Namen).</summary>
     public static string? FamilyOf(string material)
     {
@@ -49,11 +52,11 @@ public static class Catalog
         var m = Materials.FirstOrDefault(x => x.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
         if (m != null) return m;
         var n = material.ToUpperInvariant().Replace(" ", "").Replace("-", "");
-        var family = FamilyOf(material);
+        var family = CatalogFamily(FamilyOf(material));
         // Längster passender Anfang, aber nur im selben Grundmaterial: „PPA-CF“ ist kein „PP“
         return Materials.OrderByDescending(x => x.Name.Length)
             .FirstOrDefault(x => n.StartsWith(x.Name.ToUpperInvariant().Replace(" ", "").Replace("-", ""), StringComparison.Ordinal)
-                && (family == null || FamilyOf(x.Name) == family));
+                && (family == null || CatalogFamily(FamilyOf(x.Name)) == family));
     }
 
     /// <summary>Generische Filament-ID für das AMS (der Drucker zeigt sonst „Unbekannt“).</summary>

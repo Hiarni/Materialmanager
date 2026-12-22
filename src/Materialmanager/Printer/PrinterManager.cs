@@ -362,7 +362,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 // Druck lief schon vor dem Programmstart: Aufnahme und Zeitraffer wieder aufnehmen
                 if (running != null && _resumed.TryAdd(running, 0) && !_lastPercent.ContainsKey(running)) Resume(p, st, running);
-                running ??= StartJob(p, st);
+                // Neu angelegt: gilt als gesehen, sonst nähme die nächste Meldung ihn für einen Druck von vor dem Programmstart
+                if (running == null) { running = StartJob(p, st); _resumed.TryAdd(running, 0); }
                 // Vorbereitung mit niedrigerem Wert beim laufenden Druck: das ist schon der Neustart derselben Datei,
                 // er bestätigt den alten Druck nicht (sonst gälte eine Lücke davor als gesehen)
                 var lowerBeforeRunning = st.Stage != "RUNNING" && running == runningId && st.Percent < (runningPct ?? 0);
@@ -516,6 +517,9 @@ public sealed class PrinterManager : IAsyncDisposable
             // Erst mitten im Druck gesehen (Programm war zu, PC schlief): Beginn aus Fortschritt und Restzeit
             StartedAt = (pend == null && st.Stage == "RUNNING" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
             Plate = plate,
+            // In der Vorbereitung angelegt: noch nichts gedruckt (Abbruch beim Aufheizen bucht 0 g, ohne Nachfrage).
+            // Der Wert, den der Drucker dort meldet, stammt oft noch vom vorigen Druck.
+            Percent = st.Stage is "PREPARE" or "SLICING" ? 0 : null,
             Thumb = local != null ? _lib.ThumbUrlFor(local) : null,
             StartedByApp = pend != null,
         };
@@ -1237,9 +1241,11 @@ public sealed class PrinterManager : IAsyncDisposable
                     if (!session.Manual && !_store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running"))) return;
                     StartRecording(printerId, session.JobId, session.Manual, session.Part + 1);
                     // Druck ist während des Startens zu Ende gegangen: keine Aufnahme des leeren Druckers
+                    // (mit dem üblichen Nachlauf, wie beim Druckende, damit das fertige Teil noch drauf ist)
                     if (!session.Manual && !_store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running")))
                     {
-                        StopRecording(printerId, session.JobId);
+                        var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
+                        _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(___ => StopRecording(printerId, session.JobId));
                         return;
                     }
                     Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Kamera kurz unterbrochen, Aufnahme läuft in einem neuen Teil weiter", "Camera briefly interrupted, recording continues in a new part") });

@@ -57,6 +57,7 @@
 
   // Druck schon angelegt, nur das Archivieren ging schief: beim nächsten Klick nicht noch einmal buchen
   let added = false
+  let bookedTotal = 0
 
   async function book() {
     busy = true
@@ -81,10 +82,11 @@
           booked: false,
           note: 'Von Hand erfasst',
         })
+        if (!added) bookedTotal = total
         added = true
         if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
       }
-      app.toast(t('{g} gebucht', { g: grams(total) }), 'ok')
+      app.toast(t('{g} gebucht', { g: grams(added ? bookedTotal : total) }), 'ok')
       app.bookDialog = null
     } catch (e) {
       app.error(e)

@@ -585,6 +585,9 @@ public sealed class HistoryAndCatalogTests
     [InlineData("PLA Basic", 190)]
     [InlineData("PETG HF", 230)]
     [InlineData("PA6-CF", 270)]
+    [InlineData("PA12", 260)]
+    [InlineData("PA12-CF", 260)]
+    [InlineData("PAHT", 260)]
     public void TheCatalogDoesNotMistakeOneMaterialForAShorterOne(string material, int nozzleMin) =>
         Assert.Equal(nozzleMin, Catalog.Find(material)!.NozzleMin);
 

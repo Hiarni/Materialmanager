@@ -195,6 +195,7 @@
     items = list
     dragIdx = overIdx = null
     await app.run('queue.reorder', { paths: list.map((x) => x.path) })
+    load()   // eine verworfene Abfrage kann eine neue Datei enthalten haben
   }
 
   async function move(i: number, d: number) {
@@ -205,6 +206,7 @@
     loadSeq++
     items = list
     await app.run('queue.reorder', { paths: list.map((x) => x.path) })
+    load()
   }
 
   // Dateien aus dem Explorer
