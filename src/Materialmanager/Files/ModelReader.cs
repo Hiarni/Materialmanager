@@ -35,6 +35,9 @@ public sealed record PlateObject(int Id, string Name);
 public sealed class ModelInfo
 {
     public string Kind { get; set; } = "other";
+    /// <summary>Lesefehler durch Netz, Sperre oder Zugriff: beim nächsten Mal neu versuchen, nie merken.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Transient { get; set; }
     public string? Title { get; set; }
     public string? Designer { get; set; }
     public string? Application { get; set; }
@@ -108,9 +111,14 @@ public static class ModelReader
         catch (Exception ex)
         {
             info.Error = ex.Message;
+            info.Transient = IsIo(ex);
         }
         return info;
     }
+
+    // Netz weg, Virenscanner hält die Datei, Zugriff verweigert: kein Fehler der Datei selbst.
+    // Innere Teile schlucken nur Fehler im Inhalt, damit ein Aussetzer nicht als „nicht geslict“ hängen bleibt.
+    private static bool IsIo(Exception e) => e is IOException or UnauthorizedAccessException;
 
     // ---------------------------------------------------------------- 3MF
 
@@ -143,7 +151,7 @@ public static class ModelReader
                     else if (xr.LocalName is "resources" or "build") break; // Metadaten stehen immer vorne
                 }
             }
-            catch { }
+            catch (Exception e) when (!IsIo(e)) { }
         }
 
         // Projekt-Einstellungen (Bambu/Orca): Filamentfarben, Typen, Drucker
@@ -173,7 +181,7 @@ public static class ModelReader
                 // Alle Düsen (H2D/H2C/H3C haben zwei Extruder, die verschieden bestückt sein können)
                 if (noz.Count > 0) info.Nozzle = string.Join(",", noz.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct());
             }
-            catch { }
+            catch (Exception e) when (!IsIo(e)) { }
         }
 
         // Geslicte Platten: Zeit, Gewicht, Filament je Platte
@@ -208,7 +216,7 @@ public static class ModelReader
                     info.Plates.Add(p);
                 }
             }
-            catch { }
+            catch (Exception e) when (!IsIo(e)) { }
         }
 
         // Platten, die nur als Vorschaubild existieren (nicht geslict)
@@ -241,7 +249,7 @@ public static class ModelReader
                     if (p.Objects == 0) p.Objects = plate.Elements("model_instance").Count();
                 }
             }
-            catch { }
+            catch (Exception e) when (!IsIo(e)) { }
         }
 
         info.Plates = info.Plates.OrderBy(p => p.Index).ToList();

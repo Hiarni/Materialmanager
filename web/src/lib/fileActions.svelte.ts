@@ -43,7 +43,10 @@ export async function reportDuplicates(paths: string[]) {
   app.toast(text, 'warn', {
     label: dups.length === 1 ? t('Neue Kopie entfernen') : t('Neue Kopien entfernen'),
     run: async () => {
-      await app.run('files.delete', { paths: dups.map((d) => d.path) }, dups.length === 1 ? t('Kopie im Papierkorb') : t('Kopien im Papierkorb'))
+      const paths = dups.map((d) => d.path)
+      const net = await onNetwork(paths)
+      if (net && !(await confirmPermanent(paths.length))) return
+      await app.run('files.delete', { paths }, net ? (paths.length === 1 ? t('Kopie gelöscht') : t('Kopien gelöscht')) : paths.length === 1 ? t('Kopie im Papierkorb') : t('Kopien im Papierkorb'))
       app.filesVersion++
     },
   })
@@ -62,8 +65,25 @@ export async function rename(e: FileEntry) {
   return app.run<string>('files.rename', { path: e.path, name })
 }
 
+/** Liegt etwas auf einem Netzlaufwerk? Dort gibt es keinen Papierkorb. */
+async function onNetwork(paths: string[]) {
+  return call<boolean>('files.onNetwork', { paths }).catch(() => false)
+}
+
+function confirmPermanent(n: number) {
+  return app.confirm(
+    n > 1 ? t('{n} Einträge endgültig löschen?', { n }) : t('Endgültig löschen?'),
+    t('Die Dateien liegen auf einem Netzlaufwerk. Dort gibt es keinen Papierkorb, sie lassen sich nicht wiederherstellen.'),
+    t('Endgültig löschen'),
+    true,
+  )
+}
+
 export async function remove(paths: string[]) {
-  if (app.data.settings.confirmDelete) {
+  // Auf dem NAS immer nachfragen, auch wenn Rückfragen abgeschaltet sind: dort ist Löschen endgültig
+  if (await onNetwork(paths)) {
+    if (!(await confirmPermanent(paths.length))) return false
+  } else if (app.data.settings.confirmDelete) {
     const ok = await app.confirm(
       paths.length > 1 ? t('{n} Einträge löschen?', { n: paths.length }) : t('Löschen?'),
       t('Die Dateien landen im Papierkorb von Windows und lassen sich dort wiederherstellen.'),

@@ -844,6 +844,7 @@ public sealed class AppHost : IAsyncDisposable
         On("files.move", p => Library.Move(L(p, "paths"), S(p, "target")));
         On("files.copy", p => Library.Move(L(p, "paths"), S(p, "target"), copy: true));
         On("files.delete", p => { Library.Delete(L(p, "paths")); return null; });
+        On("files.onNetwork", p => L(p, "paths").Any(Files.Library.IsNetworkPath));
         On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
         On("files.open", p => { var x = S(p, "path"); Library.Guard(x); Library.Open(x); return null; });
         On("files.reveal", p => { var x = S(p, "path"); Library.Guard(x); Library.Reveal(x); return null; });
@@ -933,6 +934,7 @@ public sealed class AppHost : IAsyncDisposable
         }));
         On("data.importJson", p =>
         {
+            if (!Store.LooksLikeBackup(S(p, "content"))) throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
             var data = JsonSerializer.Deserialize<AppData>(S(p, "content"), Store.Json) ?? throw new InvalidOperationException("Die Datei ist keine gültige Sicherung.");
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))

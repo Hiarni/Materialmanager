@@ -273,8 +273,14 @@ public sealed class Library : IDisposable
     {
         if (!ModelReader.IsModelFile(path)) return;
         // Browser schreiben erst eine Zwischendatei und benennen sie am Ende um; trotzdem kurz warten, bis die Datei ruht
-        var t = _pendingDownloads.GetOrAdd(path, p => new System.Threading.Timer(_ => DownloadSettled(p), null, Timeout.Infinite, Timeout.Infinite));
-        t.Change(2000, Timeout.Infinite);
+        for (var i = 0; i < 3; i++)
+        {
+            var t = _pendingDownloads.GetOrAdd(path, p => new System.Threading.Timer(_ => DownloadSettled(p), null, Timeout.Infinite, Timeout.Infinite));
+            // Läuft die Uhr gerade ab (Firefox benennt um, während sie feuert), ist sie schon freigegeben: neue anlegen.
+            // Ein Fehler hier im Wächter-Thread würde das ganze Programm beenden.
+            try { t.Change(2000, Timeout.Infinite); return; }
+            catch (ObjectDisposedException) { _pendingDownloads.TryRemove(new KeyValuePair<string, System.Threading.Timer>(path, t)); }
+        }
     }
 
     private void DownloadSettled(string path)
@@ -433,8 +439,9 @@ public sealed class Library : IDisposable
         if (_cache.TryGetValue(f.FullName, out var c) && c.Size == f.Length && c.Ticks == f.LastWriteTimeUtc.Ticks)
             return c;
         c = new CacheItem { Size = f.Length, Ticks = f.LastWriteTimeUtc.Ticks, Info = ModelReader.Read(f.FullName) };
-        // Lesefehler gleich nach dem Schreiben (Slicer hält die Datei noch offen) nicht merken, sonst bleibt sie „nicht geslict“
-        if (c.Info.Error == null || DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromMinutes(2)) _cache[f.FullName] = c;
+        // Lesefehler gleich nach dem Schreiben (Slicer hält die Datei noch offen) und Netz- oder Sperrfehler nicht merken,
+        // sonst bleibt die Datei „nicht geslict“
+        if (c.Info.Error == null || (!c.Info.Transient && DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromMinutes(2))) _cache[f.FullName] = c;
         return c;
     }
 
@@ -569,7 +576,13 @@ public sealed class Library : IDisposable
                 if (copy) CopyDir(p, target);
                 else
                 {
-                    Directory.Move(p, target);
+                    // Directory.Move kann nicht zwischen Laufwerken (NAS → C:): dort kopieren und danach löschen
+                    if (SameVolume(p, target)) Directory.Move(p, target);
+                    else
+                    {
+                        CopyDir(p, target);
+                        Directory.Delete(p, true);
+                    }
                     MoveNotes(p, target);
                 }
             }
@@ -583,6 +596,22 @@ public sealed class Library : IDisposable
             result.Add(target);
         }
         return result;
+    }
+
+    public static bool SameVolume(string a, string b) =>
+        string.Equals(System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(a)), System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Netzlaufwerk oder Freigabe: dort gibt es keinen Papierkorb, Löschen ist endgültig.</summary>
+    public static bool IsNetworkPath(string path)
+    {
+        try
+        {
+            var full = System.IO.Path.GetFullPath(path);
+            if (full.StartsWith(@"\\")) return true;
+            var root = System.IO.Path.GetPathRoot(full);
+            return !string.IsNullOrEmpty(root) && new DriveInfo(root).DriveType == DriveType.Network;
+        }
+        catch { return false; }
     }
 
     private static void CopyDir(string src, string dst)

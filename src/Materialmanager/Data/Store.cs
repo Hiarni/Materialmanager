@@ -38,6 +38,18 @@ public sealed class Store : IDisposable
 
     public string FilePath => _file;
 
+    /// <summary>Sieht der Text wie eine Sicherung des Materialmanagers aus? Ein Studio-Profil oder „{}“ würde sonst alles leeren.</summary>
+    public static bool LooksLikeBackup(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            return doc.RootElement.EnumerateObject().Any(p => p.Name.ToLowerInvariant() is "settings" or "spools" or "jobs" or "printers");
+        }
+        catch (JsonException) { return false; }
+    }
+
     /// <summary>Gesetzt, wenn daten.json beim Start nicht lesbar war; die App zeigt dann einen Hinweis.</summary>
     public string? LoadProblem { get; private set; }
     // false, solange auf der Platte noch die unlesbare Datei liegt (bis zum ersten Schreiben guter Daten)

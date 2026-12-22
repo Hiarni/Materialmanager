@@ -210,3 +210,49 @@ public sealed class MovePathTests
         Assert.Equal(2, n.Printed);
     }
 }
+
+public sealed class FileSafetyTests
+{
+    [Fact]
+    public void AFileHeldByAnotherProgramIsATransientError()
+    {
+        var f = Path.Combine(Path.GetTempPath(), $"mm-lock-{Guid.NewGuid():N}.gcode.3mf");
+        File.WriteAllBytes(f, [1, 2, 3]);
+        try
+        {
+            using (new FileStream(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var info = ModelReader.Read(f);
+                Assert.NotNull(info.Error);
+                Assert.True(info.Transient);   // wird nicht gemerkt, beim nächsten Öffnen neu gelesen
+            }
+            var broken = ModelReader.Read(f);
+            Assert.NotNull(broken.Error);
+            Assert.False(broken.Transient);    // kaputte Datei bleibt ein echter Fehler
+        }
+        finally { File.Delete(f); }
+    }
+
+    [Theory]
+    [InlineData(@"C:\Bibliothek\a", @"C:\Warteschlange\a", true)]
+    [InlineData(@"\\nas\drucke\a", @"C:\Warteschlange\a", false)]
+    [InlineData(@"\\nas\drucke\a", @"\\nas\drucke\b", true)]
+    [InlineData(@"\\nas\drucke\a", @"\\nas\archiv\a", false)]
+    public void FoldersAreMovedDirectlyOnlyOnTheSameVolume(string a, string b, bool same) => Assert.Equal(same, Library.SameVolume(a, b));
+
+    [Fact]
+    public void SharesHaveNoRecycleBin()
+    {
+        Assert.True(Library.IsNetworkPath(@"\\nas\drucke\teil.3mf"));
+        Assert.False(Library.IsNetworkPath(Path.Combine(Path.GetTempPath(), "teil.3mf")));
+    }
+
+    [Theory]
+    [InlineData("{}", false)]
+    [InlineData("[]", false)]
+    [InlineData("""{"name":"PLA Basic","type":"filament","nozzle_temperature":["220"]}""", false)]
+    [InlineData("kein json", false)]
+    [InlineData("""{"settings":{},"spools":[]}""", true)]
+    [InlineData("""{"Spools":[]}""", true)]
+    public void OnlyRealBackupsCanBeImported(string json, bool ok) => Assert.Equal(ok, Store.LooksLikeBackup(json));
+}
