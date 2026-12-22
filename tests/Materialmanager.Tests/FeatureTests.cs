@@ -500,5 +500,9 @@ public class ScheduleConfirmTests
         var s = new Settings { RecordFolder = @"Q:\gibt-es-nicht\Aufnahmen" };
         Assert.True(PrinterManager.OfflineRecording(@"Q:\gibt-es-nicht\Aufnahmen\a.mp4", s));
         Assert.False(PrinterManager.OfflineRecording(@"Q:\alter-ordner\a.mp4", s));
+        // Aufnahmeordner erreichbar, nur ein Unterordner fehlt: die Datei ist weg
+        var dir = Directory.CreateTempSubdirectory("mm-rec-").FullName;
+        try { Assert.False(PrinterManager.OfflineRecording(Path.Combine(dir, "2026-12", "a.mp4"), new Settings { RecordFolder = dir })); }
+        finally { Directory.Delete(dir, true); }
     }
 }

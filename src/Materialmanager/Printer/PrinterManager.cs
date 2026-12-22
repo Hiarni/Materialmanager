@@ -1184,7 +1184,12 @@ public sealed class PrinterManager : IAsyncDisposable
                         : Tr.T("Hochladen fehlgeschlagen: ", "Upload failed: ")) + Tr.Message(ex.Message);
                     _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.Error = msg; x.State = "waiting"; x.SentAt = null; } });
                 }
-                catch (Exception ex) { FailScheduled(sp, name, ex.Message); }
+                catch (Exception ex)
+                {
+                    // Nie beim Drucker angekommen: ohne Sendezeit, sonst hielte ConfirmScheduled einen späteren Handstart dafür
+                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) x.SentAt = null; });
+                    FailScheduled(sp, name, ex.Message);
+                }
                 Notify?.Invoke("schedule.changed", new { });
             }
         }
@@ -1534,7 +1539,7 @@ public sealed class PrinterManager : IAsyncDisposable
             catch (Exception ex) { Log.Info("Aufnahme", $"{v.Path}: {ex.Message}"); }   // z. B. gerade im Player offen: nächstes Mal
         }
         // Auch Einträge, deren Datei der Nutzer selbst gelöscht hat; nicht, wenn das ganze Laufwerk gerade fehlt
-        var missing = all.Where(v => !running.Contains(v.Id) && !File.Exists(v.Path) && Directory.Exists(Path.GetDirectoryName(v.Path))).Select(v => v.Id);
+        var missing = all.Where(v => !running.Contains(v.Id) && !File.Exists(v.Path) && !OfflineRecording(v.Path, s)).Select(v => v.Id);
         ids.UnionWith(missing);
         if (ids.Count > 0)
         {
@@ -1548,9 +1553,12 @@ public sealed class PrinterManager : IAsyncDisposable
     /// den es nicht mehr gibt, zählt nicht: dessen Einträge gehen weg.</summary>
     public static bool OfflineRecording(string path, Settings s)
     {
-        var dir = Path.GetDirectoryName(path);
-        if (dir == null || Directory.Exists(dir)) return false;
-        try { return Library.Full(path).StartsWith(Library.Sep(Library.Full(RecordDir(s))), StringComparison.OrdinalIgnoreCase); }
+        try
+        {
+            var root = Library.Full(RecordDir(s));
+            // Erreichbarer Aufnahmeordner (nur ein Unterordner fehlt) oder alter Ordner: die Datei ist wirklich weg
+            return Library.Full(path).StartsWith(Library.Sep(root), StringComparison.OrdinalIgnoreCase) && !Directory.Exists(root);
+        }
         catch { return false; }
     }
 
