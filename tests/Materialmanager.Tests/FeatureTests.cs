@@ -1160,3 +1160,42 @@ public class FilesRound17Tests
         Assert.True(q.IndexOf("if (taking) return") is > 0 and var i && i < q.IndexOf("downloads.take"));
     }
 }
+
+public class PhoneRound17Tests
+{
+    private static string Src(string rel)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "src", "Materialmanager", rel));
+    }
+
+    [Fact]
+    public void HomeNetworkAddressesComeFirst()
+    {
+        var urls = Materialmanager.Util.WebRemote.OrderUrls([("http://172.20.0.1:8787", false), ("http://192.168.1.20:8787", true), ("http://192.168.56.1:8787", false)]);
+        Assert.Equal(["http://192.168.1.20:8787"], urls);
+        // Kein Adapter mit Gateway (Netz ohne Router): alle zeigen statt keine
+        Assert.Equal(2, Materialmanager.Util.WebRemote.OrderUrls([("http://10.0.0.2:8787", false), ("http://10.0.1.2:8787", false)]).Count);
+    }
+
+    [Fact]
+    public void ANewPinEndsOldLoginsAndLocks()
+    {
+        var w = Src("Util/WebRemote.cs");
+        Assert.Contains("ClearSessions(); _guard = new LoginGuard();", w);
+        var login = w[w.IndexOf("private async Task LoginOne(")..];
+        login = login[..login.IndexOf("private object Status(")];
+        // PIN frisch gelesen und unter der Sperre von Apply eingetragen
+        Assert.Contains("settings = _store.Read(d => d.Settings);", login);
+        Assert.True(login.IndexOf("lock (_gate)") is > 0 and var i && i < login.IndexOf("_sessions[HashOf(token)]"));
+    }
+
+    [Fact]
+    public void CameraPicturesDoNotPileUp()
+    {
+        Assert.Contains("if(camBusy||document.hidden||!data)return;", Src("Util/WebRemotePage.cs"));
+        var w = Src("Util/WebRemote.cs");
+        Assert.Contains("!c.Task.IsCompleted || now - c.At < TimeSpan.FromSeconds(3)", w);
+    }
+}

@@ -26,8 +26,10 @@ public sealed class WebRemote : IDisposable
     /// <summary>Angemeldete Handys: SHA-256 des Cookies → Ablauf (UTC). Liegt in einer Datei, damit ein Neustart niemanden abmeldet.</summary>
     private readonly ConcurrentDictionary<string, DateTime> _sessions = new();
     private string _pinHash = "";
-    private readonly LoginGuard _guard = new();
+    private LoginGuard _guard = new();
     private readonly SemaphoreSlim _snapGate = new(2);
+    /// <summary>Letztes Kamerabild je Drucker: mehrere Handys und überlappende Abrufe teilen sich einen ffmpeg-Lauf.</summary>
+    private readonly Dictionary<string, (DateTime At, Task<byte[]?> Task)> _snaps = [];
     private readonly string _sessionFile;
 
     public string? Error { get; private set; }
@@ -49,7 +51,9 @@ public sealed class WebRemote : IDisposable
         {
             var s = _store.Read(d => d.Settings);
             var pinHash = HashOf((s.WebPin ?? "").Trim());
-            if (pinHash != _pinHash) { _pinHash = pinHash; ClearSessions(); }
+            // Neue PIN: alle abmelden, und die Fehlversuche mit der alten PIN zählen nicht mehr (eine Sperre durch ein
+            // fremdes Gerät endet so mit dem PIN-Wechsel statt erst mit einem Programmneustart)
+            if (pinHash != _pinHash) { _pinHash = pinHash; ClearSessions(); _guard = new LoginGuard(); }
             var want = s.WebEnabled && PinOk(s.WebPin);
             if (!want)
             {
@@ -191,15 +195,26 @@ public sealed class WebRemote : IDisposable
     public List<string> Urls()
     {
         if (!Running) return [];
-        var list = new List<string>();
+        var list = new List<(string Url, bool Gateway)>();
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-            foreach (var a in ni.GetIPProperties().UnicastAddresses)
+            var props = ni.GetIPProperties();
+            // Virtuelle Adapter (WSL, Hyper-V, VirtualBox) haben kein Standard-Gateway: das Handy erreicht sie nie
+            var gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+            foreach (var a in props.UnicastAddresses)
                 if (a.Address.AddressFamily == AddressFamily.InterNetwork && IsPrivate(a.Address))
-                    list.Add($"http://{a.Address}:{_port}");
+                    list.Add(($"http://{a.Address}:{_port}", gateway));
         }
-        return list.Distinct().ToList();
+        return OrderUrls(list);
+    }
+
+    /// <summary>Adressen mit Standard-Gateway (das echte Heimnetz) zuerst; gibt es welche, fallen die anderen weg.</summary>
+    public static List<string> OrderUrls(IEnumerable<(string Url, bool Gateway)> all)
+    {
+        var list = all.ToList();
+        var real = list.Where(x => x.Gateway).Select(x => x.Url).Distinct().ToList();
+        return real.Count > 0 ? real : list.Select(x => x.Url).Distinct().ToList();
     }
 
     public static bool IsPrivate(IPAddress ip)
@@ -404,6 +419,8 @@ public sealed class WebRemote : IDisposable
 
     private async Task LoginOne(NetworkStream s, Req r, Settings settings)
     {
+        // Frisch lesen: die Anfrage kann vor einem PIN-Wechsel oder dem Ausschalten angekommen sein und hier gewartet haben
+        settings = _store.Read(d => d.Settings);
         var key = r.Ip.ToString();
         if (_guard.Locked(key, DateTime.UtcNow) is { } wait) { await Json(s, new { error = "locked", seconds = (int)wait.TotalSeconds }, 429); return; }
         string pin;
@@ -421,7 +438,14 @@ public sealed class WebRemote : IDisposable
         }
         _guard.Success(key);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        _sessions[HashOf(token)] = DateTime.UtcNow.AddDays(30);
+        // Unter derselben Sperre wie Apply: zwischen Prüfen und Eintragen kann keine neue PIN alle abmelden
+        bool current;
+        lock (_gate)
+        {
+            current = Running && HashOf(settings.WebPin.Trim()) == _pinHash;
+            if (current) _sessions[HashOf(token)] = DateTime.UtcNow.AddDays(30);
+        }
+        if (!current) { await Json(s, new { error = "pin" }, 401); return; }
         SaveSessions();
         await Send(s, 204, "text/plain", [], $"Set-Cookie: mm_s={token}; Max-Age={30 * 86400}; Path=/; HttpOnly; SameSite=Strict\r\n");
     }
@@ -459,12 +483,28 @@ public sealed class WebRemote : IDisposable
     {
         if (!settings.WebCamera) { await Send(s, 403, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(Tr.T("Kamera ist ausgeschaltet.", "Camera is turned off."))); return; }
         var id = Uri.UnescapeDataString(r.Query.Split('&').Select(x => x.Split('=', 2)).FirstOrDefault(x => x[0] == "id")?.ElementAtOrDefault(1) ?? "");
-        if (!await _snapGate.WaitAsync(8000)) { await Send(s, 429, "text/plain", "Busy"u8.ToArray()); return; }
+        // Nur bekannte Drucker: eine erfundene ID legte sonst einen Eintrag im Zwischenspeicher an
+        if (!_printers.All().Any(p => p.Id == id)) { await Send(s, 404, "text/plain", "No image"u8.ToArray()); return; }
+        Task<byte[]?> task;
+        lock (_snaps)
+        {
+            var now = DateTime.UtcNow;
+            // Ein laufender Abruf wird geteilt, ein fertiges Bild gilt 3 Sekunden
+            if (_snaps.TryGetValue(id, out var c) && (!c.Task.IsCompleted || now - c.At < TimeSpan.FromSeconds(3))) task = c.Task;
+            else _snaps[id] = (now, task = GatedSnapshot(id));
+        }
         byte[]? jpg;
-        try { jpg = await _printers.Snapshot(id); }
-        finally { _snapGate.Release(); }   // vor dem Senden freigeben: ein langsames Handy blockiert sonst alle Bilder
+        try { jpg = await task; }
+        catch { jpg = null; }
         if (jpg == null) await Send(s, 404, "text/plain", "No image"u8.ToArray());
         else await Send(s, 200, "image/jpeg", jpg);
+    }
+
+    private async Task<byte[]?> GatedSnapshot(string id)
+    {
+        if (!await _snapGate.WaitAsync(8000)) return null;
+        try { return await _printers.Snapshot(id); }
+        finally { _snapGate.Release(); }
     }
 
     private async Task Command(NetworkStream s, Req r, Settings settings)

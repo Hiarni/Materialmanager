@@ -193,13 +193,15 @@ async function cmd(id,c,b){
 }
 const camCache={};
 function refreshCams(){document.querySelectorAll('img[data-cam]').forEach(i=>{if(camCache[i.dataset.cam])i.src=camCache[i.dataset.cam]})}
+let camBusy=false;
 async function pullCams(){
-  if(document.hidden||!data)return;
-  for(const p of data.printers){
+  if(camBusy||document.hidden||!data)return;
+  camBusy=true;
+  try{for(const p of data.printers){
     if(!data.camera||!p.cameraEnabled||p.link!=='online')continue;
     try{const r=await fetch('/api/snap?id='+encodeURIComponent(p.id)+'&t='+Date.now());if(!r.ok)continue;
       const u=URL.createObjectURL(await r.blob());if(camCache[p.id])URL.revokeObjectURL(camCache[p.id]);camCache[p.id]=u;refreshCams()}catch{}
-  }
+  }}finally{camBusy=false}
 }
 async function load(){
   if(busy||document.hidden)return;busy=true;
