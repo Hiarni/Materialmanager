@@ -93,7 +93,8 @@
 
   async function toggleFav() {
     if (!entry) return
-    const n = await call('files.note', { path, favorite: !entry.note?.favorite })
+    const n = await app.run<FileEntry['note']>('files.note', { path, favorite: !entry.note?.favorite })
+    if (!n || !entry) return
     entry.note = n
     onchanged?.()
   }
@@ -175,7 +176,7 @@
       {#if entry.location !== 'queue'}
         <button class="btn" onclick={async () => { await flushNote(); await enqueue([path]); app.fileDrawer = null; onchanged?.() }}><Icon name="queue" size={16} /> {t('Einreihen')}</button>
       {:else}
-        <button class="btn" onclick={async () => { await flushNote(); app.bookDialog = { path } }}><Icon name="check" size={16} /> {t('Gedruckt')}</button>
+        <button class="btn" onclick={async () => { const p = path; await flushNote(); app.bookDialog = { path: p } }}><Icon name="check" size={16} /> {t('Gedruckt')}</button>
       {/if}
       <button class="btn icon" class:fav={entry.note?.favorite} title={t('Favorit')} onclick={toggleFav}><Icon name="star" size={16} fill={entry.note?.favorite} /></button>
     </div>

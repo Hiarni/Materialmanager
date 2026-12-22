@@ -112,7 +112,7 @@
   function refresh() {
     if (query.trim() || kind) runSearch()   // eine Suche oder ein Typfilter bleibt stehen
     else if (coll) openColl(coll.kind, coll.name)
-    else load()
+    load()   // auch hinter Suche oder Projekt: danach ist der Ordner wieder zu sehen
   }
 
   const runSearch = debounce(async () => {
@@ -236,8 +236,8 @@
       x: ev.clientX,
       y: ev.clientY,
       items: [
-        { label: t('Neuer Ordner'), icon: 'folderPlus', run: () => newFolder(path) },
-        { label: t('Dateien hinzufügen …'), icon: 'upload', run: importDialog },
+        { label: t('Neuer Ordner'), icon: 'folderPlus', run: () => newFolder(path), disabled: !!results },
+        { label: t('Dateien hinzufügen …'), icon: 'upload', run: importDialog, disabled: !!results },
         { label: t('Im Explorer öffnen'), icon: 'external', run: () => app.run('files.reveal', { path }) },
         { sep: true },
         { label: t('Aktualisieren'), icon: 'refresh', run: () => refresh() },
@@ -459,8 +459,9 @@
           {/each}
         {/if}
         <span class="grow"></span>
-        <button class="btn sm ghost" onclick={() => newFolder(path)}><Icon name="folderPlus" size={15} /> {t('Neuer Ordner')}</button>
-        <button class="btn sm ghost" onclick={importDialog}><Icon name="upload" size={15} /> {t('Hinzufügen')}</button>
+        <!-- Bei Suche oder Projekt ist der Ordner nicht zu sehen, in dem sie wirken -->
+        <button class="btn sm ghost" disabled={!!results} onclick={() => newFolder(path)}><Icon name="folderPlus" size={15} /> {t('Neuer Ordner')}</button>
+        <button class="btn sm ghost" disabled={!!results} onclick={importDialog}><Icon name="upload" size={15} /> {t('Hinzufügen')}</button>
       </div>
 
       <div class="scroll">

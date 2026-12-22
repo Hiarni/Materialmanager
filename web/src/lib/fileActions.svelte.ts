@@ -143,7 +143,7 @@ export function fileMenu(e: FileEntry, selection: string[], opts: { onOpen?: () 
   items.push({ label: t('Im Explorer zeigen'), icon: 'external', run: () => app.run('files.reveal', { path: e.path }), disabled: many })
   if (!e.isDir) {
     const fav = !!e.note?.favorite
-    items.push({ label: fav ? t('Favorit entfernen') : t('Als Favorit merken'), icon: 'star', run: async () => { await call('files.note', { path: e.path, favorite: !fav }); opts.onChanged?.() }, disabled: many })
+    items.push({ label: fav ? t('Favorit entfernen') : t('Als Favorit merken'), icon: 'star', run: async () => { await app.run('files.note', { path: e.path, favorite: !fav }); opts.onChanged?.() }, disabled: many })
     items.push({ label: many ? t('Projekt für {n} festlegen …', { n: selection.length }) : e.note?.project ? t('Projekt: {name} …', { name: e.note.project }) : t('Zu Projekt hinzufügen …'), icon: 'folder2', run: async () => {
       const n = await app.prompt(t('Projekt'), t('Name des Projekts; leer lassen nimmt die Datei aus dem Projekt'), e.note?.project ?? '', t('Speichern'), undefined, true)
       if (n == null) return

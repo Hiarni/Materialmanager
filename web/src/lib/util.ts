@@ -91,9 +91,10 @@ export function typedNumber(v: string): number {
 export function isoDate(v: string): string | null {
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(v)
   const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/.exec(v)
-  const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(v)
-  let [y, m, d] = iso ? [+iso[1], +iso[2], +iso[3]] : dmy ? [+dmy[3], +dmy[2], +dmy[1]] : mdy ? [+mdy[3], +mdy[1], +mdy[2]] : [0, 0, 0]
-  if (mdy && m > 12) [m, d] = [d, m]   // 15/01/2026: Tag zuerst
+  const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(v)
+  let [y, m, d] = iso ? [+iso[1], +iso[2], +iso[3]] : dmy ? [+dmy[3], +dmy[2], +dmy[1]] : slash ? [+slash[3], +slash[1], +slash[2]] : [0, 0, 0]
+  // US-Excel schreibt „1/5/2026“ (Monat zuerst, ohne Null), britisches „05/01/2026“ (Tag zuerst)
+  if (slash && (m > 12 || (d <= 12 && /^0|\/0/.test(v)))) [m, d] = [d, m]
   const x = new Date(Date.UTC(y, m - 1, d))
   return y >= 1900 && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null
 }

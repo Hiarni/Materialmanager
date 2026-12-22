@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, slotName } from '../lib/state.svelte'
+  import { app, brandWeight, slotName } from '../lib/state.svelte'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
@@ -68,6 +68,7 @@
       colorName: colorName(tray.color || '#FFFFFF'),
       netWeight: net,
       remaining: tray.remain >= 0 ? Math.round((net * tray.remain) / 100) : net,
+      spoolWeight: (tray.rfid ? brandWeight('Bambu Lab') : null) ?? app.data.settings.defaultSpoolWeight,
       nozzleMin: tray.nozzleMin,
       nozzleMax: tray.nozzleMax,
       rfidUuid: tray.uuid,
@@ -124,7 +125,8 @@
     <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Angaben ans AMS senden')}</span></label>
   {/if}
   {#snippet footer()}
-    {#if !tray.empty}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
+    <!-- Eine über ihren Chip erkannte Spule gibt es schon: die Zuordnung spränge zu ihr zurück -->
+    {#if !tray.empty && !(tray.uuid && tray.spoolId)}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
     <button class="btn primary" onclick={save}>{t('Übernehmen')}</button>

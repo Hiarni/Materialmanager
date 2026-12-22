@@ -159,11 +159,11 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled, weightTyped: typedWeight != null && typedWeight === s.spoolWeight })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), location: ed.tray && s.location === 'AMS' ? '' : s.location, nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled, weightTyped: typedWeight != null && typedWeight === s.spoolWeight })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
-      // Aus einem Fach heraus angelegt: gleich dort zuordnen
+      // Aus einem Fach heraus angelegt: gleich dort zuordnen. Erst das setzt den Ort „AMS“, weitere Spulen liegen nicht darin
       if (ed.tray) await app.run('printer.linkTray', { id: ed.tray.printerId, slot: ed.tray.slot, spoolId: saved.id, push: false })
     } catch (e) {
       app.error(e)
