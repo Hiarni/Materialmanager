@@ -27,7 +27,10 @@
   }
 
   async function save() {
-    const r = await app.run<Nozzle[]>('nozzles.save', { nozzle: $state.snapshot(n), count: isNew ? count : 1 },
+    const x = $state.snapshot(n)
+    // Neue Düse: Stunden zählen nur bei „Gebraucht“ (das Feld verschwindet bei „Neu“), ein leeres Feld ist 0 statt eines Fehlers
+    if (isNew) x.hours = x.state === 'used' && Number.isFinite(x.hours) ? Math.max(0, x.hours) : 0
+    const r = await app.run<Nozzle[]>('nozzles.save', { nozzle: x, count: isNew ? count : 1 },
       isNew ? (count > 1 ? t('{n} Düsen angelegt', { n: count }) : t('Düse angelegt')) : t('Düse gespeichert'))
     if (r) close()
   }

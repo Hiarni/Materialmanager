@@ -1888,7 +1888,8 @@ public sealed class PrinterManager : IAsyncDisposable
 
     public void StopAllCameras()
     {
-        foreach (var id in _cams.Keys.ToList()) StopCamera(id);
+        // Auch Liveansichten, die ihre Bilder aus einer Aufnahme bekommen (die Aufnahme selbst läuft weiter)
+        foreach (var id in _cams.Keys.Concat(_liveViaRec.Keys).Distinct().ToList()) StopCamera(id);
     }
 
     public async ValueTask DisposeAsync()

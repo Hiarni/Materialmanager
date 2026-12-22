@@ -256,6 +256,8 @@ public sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
+            // Niemand sieht die Liveansicht mehr: ffmpeg, WLAN und Bilder an die versteckte Seite sparen
+            try { _host.Printers.StopAllCameras(); } catch (Exception ex) { Log.Error("Kamera", ex); }
             if (!_trayHintShown)
             {
                 _trayHintShown = true;
@@ -457,6 +459,8 @@ public sealed class MainForm : Form
             if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
             {
                 _ready = false;
+                // Die neue Seite weiß nichts von einer offenen Liveansicht: sie liefe sonst bis zum Programmende weiter
+                try { _host.Printers.StopAllCameras(); } catch (Exception ex) { Log.Error("Kamera", ex); }
                 try { core.Reload(); } catch (Exception ex) { Log.Error("WebView", ex); }
             }
         };

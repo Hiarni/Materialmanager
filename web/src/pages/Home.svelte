@@ -77,12 +77,14 @@
   async function copyShoppingList() {
     const seen = new Set<string>()
     const lines: string[] = []
+    const forecast = new Set(soon.map((x) => x.s.id))
     for (const s of [...app.lowStock, ...soon.map((x) => x.s)]) {
       const key = `${s.brand}|${s.material}|${s.variant}|${s.colorName}`.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
-      // Liegt dieselbe Sorte noch voll im Regal, muss nichts gekauft werden
-      const spare = app.activeSpools.some((o) => o.id !== s.id && `${o.brand}|${o.material}|${o.variant}|${o.colorName}`.toLowerCase() === key && o.remaining >= o.netWeight * 0.5)
+      // Liegt dieselbe Sorte noch voll im Regal, muss nichts gekauft werden. Die Prognose rechnet die Ersatzspulen
+      // schon mit ein: was sie meldet, wird auch mit ihnen knapp
+      const spare = !forecast.has(s.id) && app.activeSpools.some((o) => o.id !== s.id && `${o.brand}|${o.material}|${o.variant}|${o.colorName}`.toLowerCase() === key && o.remaining >= o.netWeight * 0.5)
       if (spare) continue
       lines.push(`- ${[s.brand, spoolTitle(s), s.colorName].filter(Boolean).join(' ')} (${t('noch {g}', { g: grams(s.remaining) })}): ${shopUrlFor(s).url}`)
     }

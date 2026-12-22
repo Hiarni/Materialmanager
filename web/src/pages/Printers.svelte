@@ -40,9 +40,18 @@
       camOn = false
     }
   })
+  // Fenster im Infobereich oder minimiert: Liveansicht beenden, sonst liefe sie unsichtbar weiter
+  function onVisibility() {
+    if (!document.hidden || !camOn || !id) return
+    camOn = false
+    frame = null
+    call('camera.stop', { id }).catch(() => {})
+  }
+  document.addEventListener('visibilitychange', onVisibility)
   onDestroy(() => {
     offFrame()
     offErr()
+    document.removeEventListener('visibilitychange', onVisibility)
     if (camOn && id) call('camera.stop', { id }).catch(() => {})
   })
 

@@ -1199,3 +1199,38 @@ public class PhoneRound17Tests
         Assert.Contains("!c.Task.IsCompleted || now - c.At < TimeSpan.FromSeconds(3)", w);
     }
 }
+
+public class UiRound17Tests
+{
+    private static string Root()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return dir!.FullName;
+    }
+    private static string Web(string rel) => File.ReadAllText(Path.Combine(Root(), "web", "src", rel));
+
+    [Fact]
+    public void HiddenWindowEndsTheLiveView()
+    {
+        Assert.Contains("addEventListener('visibilitychange', onVisibility)", Web("pages/Printers.svelte"));
+        var form = File.ReadAllText(Path.Combine(Root(), "src", "Materialmanager", "MainForm.cs"));
+        Assert.True(form.IndexOf("StopAllCameras()") is > 0 and var i && i < form.IndexOf("core.Reload()"));
+        var hide = form[form.IndexOf("e.Cancel = true;")..];
+        Assert.True(hide.IndexOf("StopAllCameras()") < hide.IndexOf("_trayHintShown"));
+    }
+
+    [Fact]
+    public void NewNozzleHoursOnlyWhenUsed()
+    {
+        var ed = Web("dialogs/NozzleEditor.svelte");
+        Assert.Contains("x.state === 'used' && Number.isFinite(x.hours) ? Math.max(0, x.hours) : 0", ed);
+        Assert.Contains("nozzle: x,", ed);
+    }
+
+    [Fact]
+    public void ForecastSortsStayOnTheCopiedList()
+    {
+        Assert.Contains("const spare = !forecast.has(s.id) &&", Web("pages/Home.svelte"));
+    }
+}
