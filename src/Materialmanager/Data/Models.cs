@@ -124,6 +124,9 @@ public sealed class PrintJob
     public string? PrinterId { get; set; }
     public string StartedAt { get; set; } = Now.Iso();
     public string? EndedAt { get; set; }
+    /// <summary>Wann das Programm das Ende bemerkt hat (nach Schlaf oder Lücke später als EndedAt): ab da liegt das Teil sicher
+    /// auf der Platte, die Prüfung für geplante Drucke zählt diesen Zeitpunkt.</summary>
+    public string? EndSeenAt { get; set; }
     public int? DurationSec { get; set; }
     /// <summary>running | finished | failed | cancelled</summary>
     public string Result { get; set; } = "running";

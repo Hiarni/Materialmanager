@@ -93,6 +93,8 @@ export interface PrintJob {
   printerId: string | null
   startedAt: string
   endedAt: string | null
+  /** Wann das Programm das Ende bemerkt hat (nach Schlaf später als endedAt) */
+  endSeenAt?: string | null
   durationSec: number | null
   result: 'running' | 'finished' | 'failed' | 'cancelled'
   plate: number

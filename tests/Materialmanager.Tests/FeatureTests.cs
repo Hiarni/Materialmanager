@@ -719,3 +719,27 @@ public class ProgramRound15Tests
         Assert.NotNull(Materialmanager.Bridge.AppHost.FfmpegPathProblem(@"D:\x\ffmpeg.exe", [open, safe]));
     }
 }
+
+public class ScheduleRound15Tests
+{
+    private static PrinterStatus Status(string stage, string file) => new() { Id = "p", Stage = stage, File = file };
+
+    [Fact]
+    public void AFinishOfAnUnknownFileIsAForeignPrint()
+    {
+        var jobs = new[] { new PrintJob { PrinterId = "p", Name = "Benchy.gcode.3mf", StartedAt = "2026-12-22T10:00:00", EndedAt = "2026-12-22T11:00:00" } };
+        Assert.True(PrinterManager.ForeignEnd(jobs, Status("FINISH", "Drache")));
+        Assert.False(PrinterManager.ForeignEnd(jobs, Status("FINISH", "Benchy.gcode")));
+        Assert.False(PrinterManager.ForeignEnd(jobs, Status("IDLE", "Drache")));
+        Assert.True(PrinterManager.ForeignEnd([], Status("FAILED", "Drache")));
+    }
+
+    [Fact]
+    public void AnEndNoticedLaterStillBlocksThePlan()
+    {
+        // Ende um 03:00, bemerkt erst um 08:01; geplant um 08:00:20
+        var jobs = new[] { new PrintJob { PrinterId = "p", EndedAt = "2026-12-22T03:00:00", EndSeenAt = "2026-12-22T08:01:00" } };
+        Assert.True(PrinterManager.BusyAtStart(jobs, "p", new DateTime(2026, 12, 22, 8, 0, 20)));
+        Assert.False(PrinterManager.BusyAtStart(jobs, "p", new DateTime(2026, 12, 22, 8, 2, 0)));
+    }
+}

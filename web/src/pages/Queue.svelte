@@ -106,7 +106,8 @@
     if (sp.state !== 'waiting') return false
     let from = sp.createdAt < sp.at ? sp.createdAt : sp.at
     if (sp.clearedAt && sp.clearedAt > from) from = sp.clearedAt
-    return app.data.jobs.some((j) => j.printerId === sp.printerId && !!j.endedAt && j.endedAt > from)
+    // Wie BusyAtStart: das Ende selbst oder der Moment, in dem das Programm es bemerkt hat
+    return app.data.jobs.some((j) => j.printerId === sp.printerId && ((!!j.endedAt && j.endedAt > from) || (!!j.endSeenAt && j.endSeenAt > from)))
   }
   const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && (x.state === 'waiting' || x.state === 'started'))
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
