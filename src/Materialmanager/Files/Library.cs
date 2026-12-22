@@ -1002,9 +1002,13 @@ public sealed class Library : IDisposable
     public static IEnumerable<string> QueueFilesOf(string path)
     {
         if (Directory.Exists(path))
-            // Ein gesperrter Unterordner darf nicht den ganzen Import verhindern
+        {
+            // Der Ordner selbst muss lesbar sein (sonst „Zugriff verweigert“ statt „keine Druckdateien“),
+            // ein gesperrter Unterordner darf aber nicht den ganzen Import verhindern
+            _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
             return Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None })
                 .Where(f => ModelReader.IsModelFile(f) && !IsUnfinishedDownload(f)).ToList();
+        }
         return Queueable(path) ? [path] : [];
     }
 

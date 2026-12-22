@@ -178,6 +178,9 @@
   }
 </script>
 
+<!-- Esc auch, wenn nach einem Klick ins Leere nichts den Fokus hat, und vor dem Fenster dahinter -->
+<svelte:window onkeydowncapture={(e) => e.key === 'Escape' && key(e)} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="cp-back" onmousedown={(e) => e.target === e.currentTarget && onclose()} onkeydown={key}>
   <div class="cp" role="dialog" aria-label={t('Befehle und Suche')}>

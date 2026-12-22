@@ -95,6 +95,8 @@ public sealed class MaintTask
     /// <summary>Druckstunden des Druckers beim letzten Erledigen.</summary>
     public double DoneHours { get; set; }
     public bool Notified { get; set; }
+    /// <summary>Schon aufs Handy gemeldet, während der Hinweis von Windows noch auf das Ende der Ruhezeit wartet.</summary>
+    public bool Pushed { get; set; }
 }
 
 public sealed class UsageEntry
@@ -523,6 +525,9 @@ public sealed class AppData
     /// <summary>Je Drucker, wann zuletzt ein Druckende bemerkt wurde: schützt geplante Drucke auch dann, wenn der Eintrag im
     /// Verlauf gelöscht wurde (das Teil liegt trotzdem auf der Platte).</summary>
     public Dictionary<string, string> LastEndAt { get; set; } = [];
+    /// <summary>Knappe Spulen, deren Hinweis (Windows, Handy) noch auf das Ende der Ruhezeit wartet: gilt auch nach einem Neustart.</summary>
+    public List<string> LowHeld { get; set; } = [];
+    public List<string> LowHeldPush { get; set; } = [];
     public List<ShoppingItem> Shopping { get; set; } = [];
     public List<EmptySpool> EmptySpools { get; set; } = [];
 }

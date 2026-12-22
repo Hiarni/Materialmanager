@@ -1496,3 +1496,44 @@ public sealed class ProgramRound18Tests
     public void AutostartFollowsAMovedExe(string? entry, string? expected) =>
         Assert.Equal(expected, Materialmanager.Util.Autostart.FixedEntry(entry, @"C:\Neu\M.exe", p => p is @"C:\Neu\M.exe" or @"C:\Andere\M.exe"));
 }
+
+/// <summary>Nachprüfung zu Audit 5ad02f8.</summary>
+public sealed class FollowUpRound18Tests
+{
+    [Fact]
+    public void AHeldBackLowSpoolIsReportedAfterARestart()
+    {
+        var once = new Materialmanager.Util.NoticeOnce();
+        once.Seed(["alt"]);
+        once.Take(["alt", "neu"], quiet: true, pushQuiet: false);
+        var held = once.Held(["alt", "neu"]);
+        Assert.Equal(["neu"], held.Show);
+        Assert.Empty(held.Push);
+        var restarted = new Materialmanager.Util.NoticeOnce();
+        restarted.Seed(["alt", "neu"], held.Show, held.Push);
+        var (show, push) = restarted.Take(["alt", "neu"], false, false);
+        Assert.Equal(["neu"], show);
+        Assert.Empty(push);
+    }
+
+    [Fact]
+    public void MaintenancePushedAtNightIsNotPushedAgainInTheMorning()
+    {
+        var d = new AppData();
+        d.Maintenance.Add(new MaintTask { Name = "Schmieren", EveryDays = 1, DoneAt = "2020-01-01T00:00:00" });
+        Assert.Equal((0, 1), Counts(true, false));
+        Assert.Equal((0, 0), Counts(true, false));
+        Assert.Equal((1, 0), Counts(false, false));
+        Assert.Equal((0, 0), Counts(false, false));
+        // Ruhezeit auch am Handy: beides kommt danach
+        d.Maintenance[0].Notified = false;
+        Assert.Equal((0, 0), Counts(true, true));
+        Assert.Equal((1, 1), Counts(false, false));
+
+        (int, int) Counts(bool quiet, bool pushQuiet)
+        {
+            var (show, push) = Materialmanager.Bridge.AppHost.TakeMaintenance(d, quiet, pushQuiet);
+            return (show.Count, push.Count);
+        }
+    }
+}

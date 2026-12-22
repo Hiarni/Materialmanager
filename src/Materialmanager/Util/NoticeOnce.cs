@@ -7,16 +7,24 @@ public sealed class NoticeOnce
 {
     private readonly HashSet<string> _shown = [], _pushed = [];
 
-    /// <summary>Gilt schon als gemeldet (z. B. Spulen, die beim Start bereits knapp waren).</summary>
-    public void Seed(IEnumerable<string> keys)
+    /// <summary>Gilt schon als gemeldet (z. B. Spulen, die beim Start bereits knapp waren), außer was noch zurückgehalten war.</summary>
+    public void Seed(IEnumerable<string> keys, IEnumerable<string>? held = null, IEnumerable<string>? heldPush = null)
     {
+        var all = keys.ToList();
         lock (_shown)
         {
             _shown.Clear();
-            _shown.UnionWith(keys);
+            _shown.UnionWith(all.Except(held ?? []));
             _pushed.Clear();
-            _pushed.UnionWith(_shown);
+            _pushed.UnionWith(all.Except(heldPush ?? []));
         }
+    }
+
+    /// <summary>Was davon noch nicht gemeldet ist.</summary>
+    public (List<string> Show, List<string> Push) Held(IEnumerable<string> current)
+    {
+        var now = current.ToList();
+        lock (_shown) return (now.Where(x => !_shown.Contains(x)).ToList(), now.Where(x => !_pushed.Contains(x)).ToList());
     }
 
     /// <summary>Was ist neu zu melden? <paramref name="current"/> ist alles, was gerade gilt: was nicht mehr dabei ist, darf später erneut kommen.</summary>

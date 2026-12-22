@@ -28,7 +28,7 @@ public sealed class AppHost : IAsyncDisposable
     public PrinterManager Printers { get; }
     public WebRemote Web { get; }
     public Updater Updater { get; }
-    private readonly NoticeOnce _lowOnce = new(), _maintOnce = new(), _updateOnce = new();
+    private readonly NoticeOnce _lowOnce = new(), _updateOnce = new();
     private string _trayText = "";
 
     public AppHost(MainForm form)
@@ -48,7 +48,7 @@ public sealed class AppHost : IAsyncDisposable
         Updater = new Updater(Store);
         Updater.Changed += OnUpdateChanged;
         // Spulen, die beim Start schon knapp sind, nicht gleich melden
-        _lowOnce.Seed(LowSpools());
+        _lowOnce.Seed(LowSpools(), Store.Read(d => d.LowHeld.ToList()), Store.Read(d => d.LowHeldPush.ToList()));
 
         // Ausnahme in einem Zeitgeber-Thread beendet das ganze Programm: abfangen und protokollieren
         _storeTimer = new System.Threading.Timer(_ =>
@@ -252,17 +252,27 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Meldet fällige Pflege einmal (bis sie erledigt ist). In der Ruhezeit bleibt sie offen und kommt danach.</summary>
     private void CheckMaintenance()
     {
-        var due = Store.Read(d => d.Maintenance.Where(m => !m.Notified && Data.Maintenance.Evaluate(d, m).Due)
-            .ToDictionary(m => m.Id, m => d.Printers.FirstOrDefault(p => p.Id == m.PrinterId)?.Name is { } printer ? $"{m.Name} ({printer})" : m.Name));
         var (quiet, pushQuiet) = QuietNow();
-        var (show, push) = _maintOnce.Take(due.Keys, quiet, pushQuiet);
-        if (due.Count > 0 && !quiet)
-            Store.Write(d => { foreach (var m in d.Maintenance.Where(m => due.ContainsKey(m.Id))) m.Notified = true; });
+        if (quiet && pushQuiet || !Store.Read(d => d.Maintenance.Any(m => !m.Notified && !(quiet && m.Pushed) && Data.Maintenance.Evaluate(d, m).Due))) return;
+        var (show, push) = Store.Write(d => TakeMaintenance(d, quiet, pushQuiet));
         string Title(int n) => n == 1 ? Tr.T("Wartung fällig", "Maintenance due") : Tr.T($"{n} Wartungen fällig", $"{n} maintenance tasks due");
         if (show.Count > 0 && Store.Read(d => d.Settings.NotifyMaintenance))
-            NotifyUser(Title(show.Count), string.Join("\n", show.Take(3).Select(id => due[id])), "maint", "printers");
+            NotifyUser(Title(show.Count), string.Join("\n", show.Take(3)), "maint", "printers");
         if (push.Count > 0)
-            PushEvent("maint", Title(push.Count), string.Join("\n", push.Take(5).Select(id => due[id])), "maint", null);
+            PushEvent("maint", Title(push.Count), string.Join("\n", push.Take(5)), "maint", null);
+    }
+
+    /// <summary>Fällige, noch nicht gemeldete Pflege je Weg (Windows, Handy) und als gemeldet merken.</summary>
+    public static (List<string> Show, List<string> Push) TakeMaintenance(AppData d, bool quiet, bool pushQuiet)
+    {
+        List<string> show = [], push = [];
+        foreach (var m in d.Maintenance.Where(m => !m.Notified && Data.Maintenance.Evaluate(d, m).Due))
+        {
+            var text = d.Printers.FirstOrDefault(p => p.Id == m.PrinterId)?.Name is { } printer ? $"{m.Name} ({printer})" : m.Name;
+            if (!pushQuiet && !m.Pushed) { push.Add(text); m.Pushed = true; }
+            if (!quiet) { show.Add(text); m.Notified = true; m.Pushed = false; }
+        }
+        return (show, push);
     }
 
     /// <summary>
@@ -317,7 +327,11 @@ public sealed class AppHost : IAsyncDisposable
     private void CheckLowStock()
     {
         var (quiet, pushQuiet) = QuietNow();
-        var (show, push) = _lowOnce.Take(LowSpools(), quiet, pushQuiet);
+        var low = LowSpools();
+        var (show, push) = _lowOnce.Take(low, quiet, pushQuiet);
+        var held = _lowOnce.Held(low);
+        if (Store.Read(d => !d.LowHeld.SequenceEqual(held.Show) || !d.LowHeldPush.SequenceEqual(held.Push)))
+            Store.WriteQuiet(d => (d.LowHeld, d.LowHeldPush) = held);
         List<string> Names(List<string> ids) => Store.Read(d => d.Spools.Where(s => ids.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
         string Title(int n) => n == 1 ? Tr.T("Spule wird knapp", "Spool running low") : Tr.T($"{n} Spulen werden knapp", $"{n} spools running low");
         if (push.Count > 0)
@@ -752,7 +766,8 @@ public sealed class AppHost : IAsyncDisposable
                     old.Name = m.Name.Trim();
                     old.EveryHours = m.EveryHours is > 0 ? m.EveryHours : null;
                     old.EveryDays = m.EveryDays is > 0 ? m.EveryDays : null;
-                    old.Notified = Data.Maintenance.Evaluate(d, old).Due && old.Notified;
+                    var due = Data.Maintenance.Evaluate(d, old).Due;
+                    (old.Notified, old.Pushed) = (due && old.Notified, due && old.Pushed);
                 }
             });
             return null;
@@ -765,7 +780,7 @@ public sealed class AppHost : IAsyncDisposable
                 var m = d.Maintenance.FirstOrDefault(x => x.Id == S(p, "id")) ?? throw new InvalidOperationException("Diese Aufgabe gibt es nicht mehr.");
                 m.DoneAt = Now.Iso();
                 m.DoneHours = Data.Maintenance.PrinterHours(d, m.PrinterId);
-                m.Notified = false;
+                m.Notified = m.Pushed = false;
             });
             return null;
         });
@@ -1212,7 +1227,7 @@ public sealed class AppHost : IAsyncDisposable
             if (File.Exists(Store.FilePath))
                 File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
             // Schon knappe Spulen der Sicherung nicht alle auf einmal melden: vor dem Tausch, sonst prüft der Zeitgeber zuerst
-            _lowOnce.Seed(LowSpools(data));
+            _lowOnce.Seed(LowSpools(data), data.LowHeld, data.LowHeldPush);
             Store.Replace(data);
             Library.EnsureFolders();
             Library.RestartWatchers();
