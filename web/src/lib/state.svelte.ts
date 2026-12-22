@@ -121,7 +121,9 @@ class AppStore {
     on('app.navigate', (p: Page) => this.go(p))
     on('downloads.added', (d: { name: string }) => {
       if (this.page !== 'downloads') this.newDownloads++
-      this.toast(`Neue Druckdatei: ${d.name}`, 'info', this.page === 'downloads' ? undefined : { label: 'Ansehen', run: () => this.go('downloads') })
+      // Die Zahl am Reiter kommt immer, die Meldung nur, wenn sie in den Einstellungen an ist
+      if (this.data.settings.notifyDownloads)
+        this.toast(`Neue Druckdatei: ${d.name}`, 'info', this.page === 'downloads' ? undefined : { label: 'Ansehen', run: () => this.go('downloads') })
     })
     on('job.review', (d: { id: string }) => {
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
