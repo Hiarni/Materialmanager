@@ -158,7 +158,7 @@ public sealed class Library : IDisposable
         var dir = DownloadsDir;
         if (!Directory.Exists(dir)) return [];
         var files = new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { IgnoreInaccessible = true })
-            .Where(f => ModelReader.IsModelFile(f.Name))
+            .Where(f => ModelReader.IsModelFile(f.Name) && !IsUnfinishedDownload(f.FullName))
             .OrderByDescending(f => f.LastWriteTime)
             .Take(300)
             .ToList();
@@ -181,6 +181,16 @@ public sealed class Library : IDisposable
         return moved;
     }
 
+    /// <summary>Leer oder mit einer gleichnamigen .part daneben: Firefox lädt noch (es legt den Namen vorab als leere Datei an).</summary>
+    public static bool IsUnfinishedDownload(string path)
+    {
+        try
+        {
+            return File.Exists(path + ".part") || new FileInfo(path).Length == 0;
+        }
+        catch { return true; }
+    }
+
     private void DownloadSeen(string path)
     {
         if (!ModelReader.IsModelFile(path)) return;
@@ -194,7 +204,8 @@ public sealed class Library : IDisposable
         if (_pendingDownloads.TryRemove(path, out var t)) t.Dispose();
         try
         {
-            if (!File.Exists(path)) return;
+            // Der fertige Download kommt später als Umbenennung noch einmal an
+            if (!File.Exists(path) || IsUnfinishedDownload(path)) return;
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) { }
             DownloadAdded?.Invoke(path);
         }
