@@ -320,6 +320,8 @@ class AppStore {
     this.spoolBusy.add(key)
     try {
       await f()
+      // Erst mit dem neuen Stand wieder frei: die Brücke antwortet schneller, als die Oberfläche neu lädt
+      await this.reload().catch(() => {})
     } finally {
       this.spoolBusy.delete(key)
     }

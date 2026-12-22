@@ -713,9 +713,14 @@ public sealed class Library : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            bool still;
-            try { still = File.Exists(p); } catch { still = true; }
-            if (!still) return;
+            // File.Exists meldet auch bei abgerissener Verbindung „nicht da“: nur bei erreichbarem Ordner gilt das Original als gelöscht
+            var dir = System.IO.Path.GetDirectoryName(p);
+            if (!File.Exists(p))
+            {
+                if (dir != null && Directory.Exists(dir)) return;
+                // Ordner nicht erreichbar: Kopie behalten (nichts geht verloren), aber nicht als verschoben melden
+                throw new IOException("Kopiert, aber das Original ließ sich nicht löschen (Ordner nicht erreichbar).");
+            }
             try { File.SetAttributes(p, attrs); } catch { }
             try { File.SetAttributes(target, FileAttributes.Normal); File.Delete(target); } catch { }
             throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
@@ -1154,9 +1159,15 @@ public sealed class Library : IDisposable
                 w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
+                _watchFailed.TryRemove("downloads", out _);
             }
         }
-        catch (Exception ex) { Log.Error("Watcher", ex); missing = true; }
+        catch (Exception ex)
+        {
+            // Nur beim ersten Mal protokollieren: der Neuversuch läuft alle 5 Minuten
+            if (_watchFailed.TryAdd("downloads", 0)) Log.Error("Watcher", ex);
+            missing = true;
+        }
         // Während des Aufsetzens beendet (Dispose kam nicht an die Sperre): selbst aufräumen
         if (_disposed)
         {

@@ -85,6 +85,8 @@ public sealed class Inventory
     private static void Normalize(Spool s)
     {
         if (s.Mount is not ("spool" or "refill")) s.Mount = "spool";
+        // Nur ein Refill sitzt auf einer Mehrwegspule
+        if (s.Mount != "refill") s.EmptyFrom = null;
         s.Brand = s.Brand.Trim();
         s.Material = s.Material.Trim();
         s.Variant = s.Variant.Trim();

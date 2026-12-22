@@ -113,6 +113,7 @@
     busy = [...busy, x.id]
     try {
       await app.run('shopping.save', { item: { ...x, quantity: n } })
+      await app.reload().catch(() => {})
     } finally {
       busy = busy.filter((id) => id !== x.id)
     }

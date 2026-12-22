@@ -1036,3 +1036,36 @@ public class UiRound16Tests
         Assert.Contains("col(r, 'Art', 'mount')", Web("pages/Settings.svelte"));
     }
 }
+
+public class Round16FollowUpTests
+{
+    private static string Web(string rel)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "web", "src", rel));
+    }
+
+    [Fact]
+    public void ASpoolThatIsNoLongerARefillForgetsItsReusableSpool()
+    {
+        var s = new Spool { Mount = "spool", EmptyFrom = "es1" };
+        Inventory.NormalizeSpool(s);
+        Assert.Null(s.EmptyFrom);
+        var r = new Spool { Mount = "refill", EmptyFrom = "es1" };
+        Inventory.NormalizeSpool(r);
+        Assert.Equal("es1", r.EmptyFrom);
+    }
+
+    [Fact]
+    public void DoubleClickGuardsHoldUntilTheNewStateIsLoaded()
+    {
+        // Die Brücke antwortet in Millisekunden, das Neuladen folgt erst nach store.changed: ohne Warten wäre die Sperre zu früh frei
+        var state = Web("lib/state.svelte.ts");
+        var once = state[state.IndexOf("private async once(")..];
+        Assert.True(once.IndexOf("await this.reload()") is > 0 and var i && i < once.IndexOf("finally"));
+        var qty = Web("pages/Shopping.svelte");
+        var q = qty[qty.IndexOf("async function qty(")..];
+        Assert.True(q.IndexOf("app.reload()") is > 0 and var j && j < q.IndexOf("finally"));
+    }
+}

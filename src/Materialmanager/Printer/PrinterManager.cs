@@ -1274,6 +1274,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     FailScheduled(sp, name, sp.Error is { Length: > 0 } last && ready ? last
                         : p.Link != "online" ? Tr.T($"{p.Config.Name} war nicht verbunden.", $"{p.Config.Name} was not connected.")
                         : !free ? Tr.T($"{p.Config.Name} war nicht frei.", $"{p.Config.Name} was not free.")
+                        : StartingNow(st) ? Tr.T($"{p.Config.Name} wartete noch auf die Bestätigung eines anderen Starts am Drucker.", $"{p.Config.Name} was still waiting for another start to be confirmed on the printer.")
                         : Tr.T($"Startzeit {at:HH:mm} verpasst (Programm lief nicht).", $"Start time {at:HH:mm} missed (app was not running)."));
                     continue;
                 }
