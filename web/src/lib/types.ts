@@ -33,7 +33,18 @@ export interface Spool {
   lastUsedAt: string | null
   lowStock?: number | null
   dryings?: DryEntry[]
+  pa?: PaEntry[]
+  flowRatio?: number | null
   log?: { at: string; text: string }[]
+}
+
+export interface PaEntry {
+  printerId: string
+  nozzle: string
+  k: number
+  caliIdx: number | null
+  at: string
+  source: 'printer' | 'manual'
 }
 
 export interface DryEntry {
@@ -125,7 +136,7 @@ export interface VideoFile {
   size: number
 }
 
-export type PushEvent = 'done' | 'failed' | 'almost' | 'firstlayer' | 'started' | 'low' | 'maint' | 'download' | 'update' | 'scheduled'
+export type PushEvent = 'done' | 'failed' | 'almost' | 'firstlayer' | 'started' | 'low' | 'maint' | 'download' | 'update' | 'scheduled' | 'cooled'
 
 export interface PrinterConfig {
   id: string
@@ -289,6 +300,25 @@ export interface Settings {
   duplicateCheck: boolean
   backupFolder: string
   backupKeepDays: number
+  kMode: 'select' | 'set' | 'off'
+  kLearn: boolean
+  coolNotify: boolean
+  coolTemp: number
+  coolLightOff: boolean
+  taskbarProgress: boolean
+  planGapMin: number
+  planWarnQuiet: boolean
+  showFileCost: boolean
+  forecastDays: number
+  forecastWarnDays: number
+  forecastToCart: boolean
+  webEnabled: boolean
+  webPort: number
+  webPin: string
+  webControl: boolean
+  webCamera: boolean
+  webLanOnly: boolean
+  language: 'de' | 'en'
 }
 
 export interface UpdateInfo {
@@ -346,6 +376,7 @@ export interface AppState {
   nozzles: Nozzle[]
   scheduled?: ScheduledPrint[]
   videos?: VideoFile[]
+  fileProjects?: { path: string; project: string }[]
 }
 
 export interface MaterialInfo {
@@ -418,6 +449,7 @@ export interface FileNote {
   tags: string[]
   note: string
   favorite: boolean
+  project?: string
   printed: number
   lastPrinted: string | null
 }
@@ -482,6 +514,8 @@ export interface TrayState {
   rfid: boolean
   active: boolean
   spoolId: string | null
+  k?: number | null
+  caliIdx?: number | null
 }
 
 export interface AmsState {
@@ -528,6 +562,7 @@ export interface PrinterStatus {
   printError: number
   printErrorCode?: string | null
   printErrorText?: string | null
+  skippedObjects?: number[]
   recording?: boolean
   recordingSince?: string | null
   recordingManual?: boolean

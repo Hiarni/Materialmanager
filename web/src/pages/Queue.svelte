@@ -9,7 +9,9 @@
   import MovePicker from '../dialogs/MovePicker.svelte'
   import type { FileEntry, FilamentUse } from '../lib/types'
   import { matchStock } from '../lib/match'
-  import { duration, shortDuration, grams, colorDistance } from '../lib/util'
+  import { duration, shortDuration, grams, colorDistance, money } from '../lib/util'
+  import { averagePrices, checkSlots, fileCost, planQueue, inQuiet } from '../lib/insights'
+  import { slotName } from '../lib/state.svelte'
   import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import PageTabs from '../lib/components/PageTabs.svelte'
@@ -63,6 +65,8 @@
     if (totals.g > 0) parts.push(grams(totals.g))
     const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced).length
     if (raw) parts.push(`${raw} nicht geslict`)
+    if (cfg.showFileCost && totalCost > 0) parts.push(`etwa ${money(totalCost, cfg.currency)}`)
+    if (lastEnd) parts.push(`alles fertig ${dayHm(lastEnd)}`)
     return parts.join(', ')
   })
 
@@ -94,6 +98,60 @@
   const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
   const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? 'Drucker'
   const missing = $derived(stock.filter((s) => !s.enough))
+
+  // ---- Kosten, Zeitplan und „Reicht die Spule?“
+  let clock = $state(Date.now())
+  $effect(() => {
+    const t = setInterval(() => (clock = Date.now()), 60000)
+    return () => clearInterval(t)
+  })
+  const cfg = $derived(app.data.settings)
+  const avg = $derived(averagePrices(app.data.spools))
+  const plateOf = (e: FileEntry) => e.info?.plates.find((x) => x.sliced)
+  const costOf = (e: FileEntry) => (cfg.showFileCost && e.info ? fileCost(needsOf(e), plateOf(e)?.printSec ?? e.info.printSec, app.data.spools, cfg, avg) : null)
+  const costs = $derived(new Map(items.map((e) => [e.path, costOf(e)])))
+  const totalCost = $derived([...costs.values()].reduce((a, c) => a + (c?.total ?? 0), 0))
+  // Geplante Dateien laufen zu ihrer Zeit, nicht in der Reihe
+  const timeline = $derived(planQueue(items.filter((e) => !planFor(e.path)).map((e) => ({ path: e.path, name: displayName(e), sec: plateOf(e)?.printSec ?? e.info?.printSec ?? null })), mainPrinter, cfg, new Date(clock)))
+  const planOf = $derived(new Map(timeline.map((p) => [p.path, p])))
+  const lastEnd = $derived(timeline.filter((p) => p.sec > 0).at(-1)?.end ?? null)
+  const hm = (d: Date) => d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })
+  const dayHm = (d: Date) => {
+    const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(clock).setHours(0, 0, 0, 0)) / 86400000)
+    return days === 0 ? hm(d) : days === 1 ? `morgen ${hm(d)}` : `${d.toLocaleDateString('de-AT', { weekday: 'short' })} ${hm(d)}`
+  }
+  const slotChecks = (e: FileEntry) => checkSlots(needsOf(e), mainPrinter, app.spoolsById)
+
+  // Zeitleiste: von jetzt bis zum Ende des letzten Drucks, mit Ruhezeit
+  const bar = $derived.by(() => {
+    const now = clock
+    const blocks = timeline.filter((p) => p.sec > 0)
+    const running = mainPrinter && ['RUNNING', 'PAUSE', 'PREPARE'].includes(mainPrinter.stage) ? mainPrinter.remainingMin * 60000 : 0
+    const end = Math.max(now + running, lastEnd?.getTime() ?? now)
+    const span = Math.max(end - now, 3600000)
+    const quiet: { l: number; w: number }[] = []
+    if (cfg.quietHours) {
+      let open: number | null = null
+      for (let t = now; t <= now + span; t += 5 * 60000) {
+        const q = inQuiet(new Date(t), cfg.quietFrom, cfg.quietTo)
+        if (q && open == null) open = t
+        if ((!q || t + 5 * 60000 > now + span) && open != null) {
+          quiet.push({ l: ((open - now) / span) * 100, w: ((t - open) / span) * 100 })
+          open = null
+        }
+      }
+    }
+    const ticks: { l: number; label: string }[] = []
+    const step = span > 36 * 3600000 ? 6 * 3600000 : span > 12 * 3600000 ? 3 * 3600000 : 3600000
+    const first = Math.ceil(now / step) * step
+    for (let t = first; t < now + span; t += step) ticks.push({ l: ((t - now) / span) * 100, label: hm(new Date(t)) })
+    return {
+      running: running ? (running / span) * 100 : 0,
+      blocks: blocks.map((p) => ({ p, i: items.findIndex((x) => x.path === p.path), l: ((p.start.getTime() - now) / span) * 100, w: Math.max(0.6, ((p.end.getTime() - p.start.getTime()) / span) * 100) })),
+      quiet,
+      ticks,
+    }
+  })
 
   // Reihenfolge per Ziehen ändern
   function dragStart(e: DragEvent, i: number) {
@@ -225,12 +283,28 @@
         </div>
       {/if}
 
+      {#if bar.blocks.length}
+        <div class="tl" aria-label="Zeitplan der Warteschlange">
+          <div class="tl-track">
+            {#each bar.quiet as q}<span class="tl-quiet" style:left="{q.l}%" style:width="{q.w}%" title="Ruhezeit {cfg.quietFrom}–{cfg.quietTo}"></span>{/each}
+            {#if bar.running}<span class="tl-run" style:width="{bar.running}%" title="{mainPrinter?.file}: läuft noch {duration((mainPrinter?.remainingMin ?? 0) * 60)}"><span class="ellipsis">{mainPrinter?.file}</span></span>{/if}
+            {#each bar.blocks as b (b.p.path)}
+              <button class="tl-b" class:quiet={b.p.quiet} style:left="{b.l}%" style:width="{b.w}%" title="{b.i + 1}. {b.p.name}: {dayHm(b.p.start)} bis {dayHm(b.p.end)}" onclick={() => (app.fileDrawer = b.p.path)}><span>{b.i + 1}</span></button>
+            {/each}
+          </div>
+          <div class="tl-ticks">{#each bar.ticks as t}<span style:left="{t.l}%">{t.label}</span>{/each}</div>
+        </div>
+      {/if}
+
       <ol class="list">
         {#each items as e, i (e.path)}
           {@const needs = needsOf(e)}
           {@const st = matchStock(needs, app.data.spools)}
           {@const nz = nozzleIssues(e)}
           {@const plan = planFor(e.path)}
+          {@const tp = planOf.get(e.path)}
+          {@const cost = costs.get(e.path)}
+          {@const slots = slotChecks(e).filter((x) => x.enough === false)}
           <li
             class="item"
             class:dragging={dragIdx === i}
@@ -253,8 +327,16 @@
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {e.info.plates.length} Platten</span>{/if}
                 {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">nicht geslict</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => x.replace('.', ',')).join(' / ')} mm</span>{/if}
-                {#if plan}<span class="planned"><Icon name="clock" size={13} /> geplant {when(plan.at)}</span>{/if}
+                {#if plan}<span class="planned"><Icon name="clock" size={13} /> geplant {when(plan.at)}</span>
+                {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? `Läuft in die Ruhezeit (${cfg.quietFrom}–${cfg.quietTo})` : `Start etwa ${dayHm(tp.start)}`}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> fertig {dayHm(tp.end)}</span>{/if}
+                {#if cost && cost.total > 0}<span title="Material {money(cost.material, cfg.currency)}{cost.energy ? `, Strom ${money(cost.energy, cfg.currency)}` : ''}{cost.estimated ? ' (teils mit Durchschnittspreis)' : ''}{cost.unknown ? ', ohne Preis für ein Filament' : ''}"><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, cfg.currency)}</span>{/if}
               </div>
+              {#each slots as sc}
+                <div class="nz" title={sc.backup ? 'Wenn die Spule leer ist, wechselt das AMS auf das Fach mit gleichem Material und gleicher Farbe (AMS-Nachfüllung in Bambu Studio einschalten).' : ''}>
+                  <Icon name="alert" size={13} /> {slotName(sc.tray!.slot)}: noch {grams(sc.remaining)}, braucht {grams(sc.need.grams)}
+                  {#if sc.backup}<span class="okc">· weiter mit {slotName(sc.backup.slot)}{sc.backupSpool ? ` (#${sc.backupSpool.number}, ${grams(sc.backupSpool.remaining)})` : ''}</span>{/if}
+                </div>
+              {/each}
               {#if nz.length}
                 <div class="nz" title={nz.join('\n')}><Icon name="alert" size={13} /> {nz[0]}{nz.length > 1 ? ` (+${nz.length - 1})` : ''}</div>
               {/if}
@@ -338,6 +420,77 @@
   }
   .planned {
     color: var(--accent);
+  }
+  .quietc {
+    color: var(--warn);
+  }
+  .okc {
+    color: var(--ok);
+    margin-left: 4px;
+  }
+  .tl {
+    margin: 0 0 16px;
+  }
+  .tl-track {
+    position: relative;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .tl-quiet {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--warn) 14%, transparent) 6px 8px);
+  }
+  .tl-run {
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    font-size: 11px;
+    color: var(--text-2);
+    position: absolute;
+    left: 0;
+    top: 4px;
+    bottom: 4px;
+    border-radius: 0 6px 6px 0;
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .tl-b {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--on-accent, #161a21);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+    overflow: hidden;
+    padding: 0;
+    box-shadow: inset -2px 0 0 var(--panel);
+  }
+  .tl-b.quiet {
+    background: var(--warn);
+  }
+  .tl-b:hover {
+    filter: brightness(1.12);
+  }
+  .tl-ticks {
+    position: relative;
+    height: 16px;
+    margin-top: 3px;
+  }
+  .tl-ticks span {
+    position: absolute;
+    transform: translateX(-50%);
+    font-size: 11px;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
   }
   .nz {
     display: inline-flex;

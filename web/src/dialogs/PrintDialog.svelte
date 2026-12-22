@@ -8,6 +8,8 @@
   import { duration, grams, fileStem, colorDistance } from '../lib/util'
   import { sameType } from '../lib/match'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
+  import { fileCost, overlapsQuiet } from '../lib/insights'
+  import { money } from '../lib/util'
 
   const req = app.printDialog!
   let entry = $state<FileEntry | null>(null)
@@ -86,6 +88,8 @@
       : nozzleProblems(info, needs.filter((f) => f.grams > 0 || needs.length === 1).map((f) => f.type), installedNozzles(printer, app.data.nozzles)),
   )
 
+  const cost = $derived(s.showFileCost && current ? fileCost(needs.filter((f) => f.grams > 0), current.printSec, app.data.spools, s) : null)
+
   const problems = $derived.by(() => {
     const p: string[] = []
     if (!printer) p.push('Kein Drucker gewählt.')
@@ -99,7 +103,20 @@
       else {
         const t = trays.find((x) => x.slot === slot)
         if (t && !sameType(t.type, f.type)) p.push(`Filament ${f.id}: ${f.type} im Projekt, aber ${t.type} im Fach.`)
+        // Reicht die Spule? Sonst ein Fach mit gleichem Material und ähnlicher Farbe als Ersatz nennen
+        const sp = t?.spoolId ? app.spoolsById.get(t.spoolId) : null
+        const left = sp ? sp.remaining : t && t.remain >= 0 && t.weight ? (t.weight * t.remain) / 100 : null
+        if (t && left != null && left < f.grams) {
+          const backup = trays.find((x) => x.slot !== slot && !x.empty && x.amsId < 128 && t.amsId < 128 && sameType(x.type, t.type)
+            && Math.min(...(x.colors.length ? x.colors : [x.color]).map((c) => colorDistance(c, t.color))) < 40 && !slots.includes(x.slot))
+          p.push(`${slotName(slot)}: noch ${grams(left)}, gebraucht ${grams(f.grams)}.` + (backup ? ` Ersatz liegt in ${slotName(backup.slot)}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.` : ' Kein Ersatz mit gleicher Farbe im AMS.'))
+        }
       }
+    }
+    if (s.planWarnQuiet && s.quietHours && current?.printSec) {
+      const start = later && atValid ? new Date(at) : new Date()
+      const end = new Date(start.getTime() + current.printSec * 1000)
+      if (overlapsQuiet(start, end, s.quietFrom, s.quietTo)) p.push(`Der Druck läuft in die Ruhezeit (${s.quietFrom}–${s.quietTo}), fertig etwa ${end.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })}.`)
     }
     return p
   })
@@ -172,6 +189,7 @@
         <div class="facts muted small num">
           <span><Icon name="clock" size={13} /> {duration(current?.printSec)}</span>
           <span><Icon name="weight" size={13} /> {grams(current?.grams, 1)}</span>
+          {#if cost && cost.total > 0}<span title="Material {money(cost.material, s.currency)}{cost.energy ? `, Strom ${money(cost.energy, s.currency)}` : ''}"><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, s.currency)}</span>{/if}
           {#if info.printerModel}<span><Icon name="printer" size={13} /> {info.printerModel}</span>{/if}
         </div>
       </div>

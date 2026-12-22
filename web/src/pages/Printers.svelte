@@ -7,12 +7,15 @@
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import PrinterSetup from '../dialogs/PrinterSetup.svelte'
   import TrayAssign from '../dialogs/TrayAssign.svelte'
+  import SkipObjects from '../dialogs/SkipObjects.svelte'
+  import { nozzleOf, savedK } from '../lib/insights'
   import MaintPanel from '../lib/components/MaintPanel.svelte'
   import type { PrinterConfig, RemoteFile, TrayState } from '../lib/types'
   import { stageLabel, duration, eta, num, bytes, date, grams, pct } from '../lib/util'
 
   let setup = $state<{ config: PrinterConfig | null } | null>(null)
   let assign = $state<TrayState | null>(null)
+  let skipOpen = $state(false)
   let camOn = $state(false)
   let frame = $state<string | null>(null)
   let camError = $state('')
@@ -243,6 +246,7 @@
                   <button class="btn" onclick={() => cmd('pause')}><Icon name="pause" size={16} /> Pause</button>
                 {/if}
                 <button class="btn danger" onclick={stop}><Icon name="stop" size={16} /> Abbrechen</button>
+                <button class="btn" title="Ein misslungenes Teil auslassen, der Rest druckt weiter" onclick={() => (skipOpen = true)}><Icon name="skip" size={16} /> Objekte{#if st.skippedObjects?.length}<span class="count">{st.skippedObjects.length}</span>{/if}</button>
                 <div class="seg speed" title="Geschwindigkeit">
                   {#each [1, 2, 3, 4] as l}<button class:on={st.speedLevel === l} onclick={() => cmd('speed', { level: l })}>{speedNames[l]}</button>{/each}
                 </div>
@@ -326,6 +330,10 @@
                     <strong class="small">{t.type}</strong>
                     <span class="muted small ellipsis">{sp ? `#${sp.number} ${sp.colorName}` : t.subBrand || 'nicht zugeordnet'}</span>
                     <span class="faint small num">{sp ? grams(sp.remaining) : t.remain >= 0 ? `${t.remain} %` : ''}</span>
+                    {#if t.k && t.k > 0}
+                      {@const sk = savedK(sp, st.id, nozzleOf(st))}
+                      <span class="kv-k num" class:diff={sk && Math.abs(sk.k - t.k) > 0.0005} title={sk && Math.abs(sk.k - t.k) > 0.0005 ? `An der Spule gespeichert: K ${sk.k.toFixed(3)}` : t.caliIdx != null && t.caliIdx >= 0 ? `Kalibrierprofil ${t.caliIdx}` : 'Standardwert des Druckers'}>K {t.k.toFixed(3)}</span>
+                    {/if}
                   {/if}
                 </button>
               {/each}
@@ -416,6 +424,7 @@
 
 {#if setup}<PrinterSetup config={setup.config} onclose={() => (setup = null)} />{/if}
 {#if assign && id}<TrayAssign printerId={id} tray={assign} onclose={() => (assign = null)} />{/if}
+{#if skipOpen && id}<SkipObjects printerId={id} onclose={() => (skipOpen = false)} />{/if}
 
 <style>
   .dot {
@@ -719,6 +728,22 @@
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(96px, 1fr));
     gap: 8px;
+  }
+  .kv-k {
+    font-size: 11px;
+    color: var(--faint);
+    letter-spacing: 0.02em;
+  }
+  .kv-k.diff {
+    color: var(--warn);
+  }
+  .ctrl .count {
+    margin-left: 4px;
+    font-size: 11px;
+    padding: 0 6px;
+    border-radius: 9px;
+    background: var(--bad);
+    color: #fff;
   }
   .tray {
     position: relative;

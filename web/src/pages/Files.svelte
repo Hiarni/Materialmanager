@@ -12,7 +12,8 @@
   import type { FileEntry, Listing } from '../lib/types'
   import { fileMenu, rename, remove, newFolder, enqueue, picker, displayName, moveTo, reportDuplicates } from '../lib/fileActions.svelte'
   import { renderThumb } from '../lib/render3d'
-  import { shortDuration, grams, bytes, date, debounce } from '../lib/util'
+  import { shortDuration, grams, bytes, date, debounce, money } from '../lib/util'
+  import { averagePrices, fileCost } from '../lib/insights'
 
   const firstLib = $derived(app.roots.find((r) => r.kind === 'library')?.path ?? app.roots[0]?.path ?? '')
   let path = $state(app.filesPath ?? '')
@@ -29,6 +30,39 @@
   let dropTarget = $state<string | null>(null)
   let rendering = $state<Set<string>>(new Set())
   let history: string[] = []
+
+  // ---- Projekte und Schlagwörter
+  type Coll = { name: string; count: number }
+  let colls = $state<{ projects: Coll[]; tags: Coll[] }>({ projects: [], tags: [] })
+  let coll = $state<{ kind: 'project' | 'tag'; name: string } | null>(null)
+  async function loadColls() {
+    try { colls = await call('files.collections') } catch { /* ohne Projekte weiter */ }
+  }
+  $effect(() => {
+    app.filesVersion
+    app.data.fileProjects
+    untrack(loadColls)
+  })
+  async function openColl(kind: 'project' | 'tag', name: string) {
+    coll = { kind, name }
+    query = ''
+    kind === 'project' ? (results = await call<FileEntry[]>('files.inCollection', { project: name })) : (results = await call<FileEntry[]>('files.inCollection', { tag: name }))
+  }
+  async function renameColl() {
+    if (!coll) return
+    const n = await app.prompt(coll.kind === 'project' ? 'Projekt umbenennen' : 'Schlagwort umbenennen', 'Leer lassen entfernt es von allen Dateien', coll.name)
+    if (n == null) return
+    await app.run('files.renameCollection', { kind: coll.kind, from: coll.name, to: n.trim() }, n.trim() ? 'Umbenannt' : 'Entfernt')
+    await loadColls()
+    if (n.trim()) openColl(coll.kind, n.trim())
+    else { coll = null; results = null }
+  }
+  const avg = $derived(averagePrices(app.data.spools))
+  const costOf = (e: FileEntry) => {
+    if (e.isDir || !e.info) return null
+    const p = e.info.plates.find((x) => x.sliced)
+    return fileCost((p?.filaments ?? e.info.filaments).filter((f) => f.grams > 0), p?.printSec ?? e.info.printSec, app.data.spools, app.data.settings, avg)
+  }
 
   const view = $derived(app.data.settings.fileView)
   const tsize = $derived(app.data.settings.thumbSize)
@@ -92,6 +126,7 @@
   })
 
   function go(p: string) {
+    if (coll) { coll = null; results = null }
     if (p === path) return
     history.push(path)
     path = p
@@ -267,6 +302,8 @@
     { id: 'grams', label: 'Gewicht', width: 90, align: 'right', sort: dirsFirst((a, b) => (a.info?.grams ?? 0) - (b.info?.grams ?? 0)) },
     { id: 'plates', label: 'Platten', width: 80, align: 'right', hidden: true },
     { id: 'printer', label: 'Drucker', width: 100, hidden: true },
+    { id: 'cost', label: 'Kosten', width: 90, align: 'right', sort: dirsFirst((a, b) => (costOf(a)?.total ?? 0) - (costOf(b)?.total ?? 0)) },
+    { id: 'project', label: 'Projekt', width: 140, sort: dirsFirst((a, b) => (a.note?.project ?? '').localeCompare(b.note?.project ?? '')) },
     { id: 'printed', label: 'Gedruckt', width: 90, align: 'right', hidden: true, sort: dirsFirst((a, b) => (a.note?.printed ?? 0) - (b.note?.printed ?? 0)) },
     { id: 'note', label: 'Notiz und Schlagworte', width: 200, hidden: true },
     { id: 'ext', label: 'Typ', width: 80, hidden: true },
@@ -332,6 +369,22 @@
         </button>
       {/each}
       <button class="place add" onclick={addLibrary}><Icon name="plus" size={16} /><span>Ordner hinzufügen</span></button>
+      {#if colls.projects.length}
+        <h4 class="phead">Projekte</h4>
+        {#each colls.projects as p (p.name)}
+          <button class="place" class:on={coll?.kind === 'project' && coll.name === p.name} onclick={() => openColl('project', p.name)}>
+            <Icon name="folder2" size={16} /><span class="grow ellipsis">{p.name}</span><span class="faint small num">{p.count}</span>
+          </button>
+        {/each}
+      {/if}
+      {#if colls.tags.length}
+        <h4 class="phead">Schlagwörter</h4>
+        <div class="tagcloud">
+          {#each colls.tags as t (t.name)}
+            <button class="tagc" class:on={coll?.kind === 'tag' && coll.name === t.name} onclick={() => openColl('tag', t.name)}>#{t.name}<span class="faint">{t.count}</span></button>
+          {/each}
+        </div>
+      {/if}
     </aside>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -347,7 +400,13 @@
     >
       <div class="crumbs">
         <button class="btn ghost icon sm" onclick={back} disabled={history.length === 0} title="Zurück (Rücktaste)"><Icon name="left" size={16} /></button>
-        {#if results}
+        {#if coll && results}
+          <Icon name={coll.kind === 'project' ? 'folder2' : 'tag'} size={16} />
+          <strong>{coll.kind === 'tag' ? '#' : ''}{coll.name}</strong>
+          <span class="muted">{results.length} {results.length === 1 ? 'Datei' : 'Dateien'}{(() => { const sum = results.reduce((a, x) => a + (costOf(x)?.total ?? 0), 0); return sum > 0 ? `, zusammen etwa ${money(sum, app.data.settings.currency)}` : '' })()}</span>
+          <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> Umbenennen</button>
+          <button class="btn sm ghost" onclick={() => { coll = null; results = null }}>Schließen</button>
+        {:else if results}
           <span class="muted">{results.length} Treffer{query ? ` für „${query}“` : ''}</span>
           <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>Suche beenden</button>
         {:else if listing}
@@ -464,6 +523,8 @@
               {:else if c === 'plates'}<span class="num muted">{e.info?.plates?.length || ''}</span>
               {:else if c === 'printer'}<span class="muted">{e.info?.printerModel ?? ''}</span>
               {:else if c === 'printed'}<span class="num muted">{e.note?.printed ? `${e.note.printed}×` : ''}</span>
+              {:else if c === 'cost'}{@const k = costOf(e)}<span class="num" class:muted={k?.estimated} title={k ? `Material ${money(k.material, app.data.settings.currency)}${k.energy ? `, Strom ${money(k.energy, app.data.settings.currency)}` : ''}${k.estimated ? ' (teils Durchschnittspreis)' : ''}` : ''}>{k && k.total > 0 ? (k.estimated || k.unknown ? '≈ ' : '') + money(k.total, app.data.settings.currency) : ''}</span>
+              {:else if c === 'project'}{#if e.note?.project}<button class="lnk proj" onclick={(ev) => { ev.stopPropagation(); openColl('project', e.note!.project!) }}>{e.note.project}</button>{/if}
               {:else if c === 'note'}<span class="muted">{[...(e.note?.tags ?? []), e.note?.note].filter(Boolean).join(' · ')}</span>
               {:else if c === 'modified'}<span class="muted">{date(e.modified, true)}</span>
               {:else if c === 'ext'}<span class="muted">{e.isDir ? 'Ordner' : e.ext.toUpperCase()}</span>
@@ -539,6 +600,45 @@
   .place.add {
     color: var(--muted);
     margin-top: 6px;
+  }
+  .phead {
+    margin: 16px 10px 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--faint);
+  }
+  .tagcloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 2px 6px;
+  }
+  .tagc {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    border: 1px solid var(--line);
+    background: none;
+    color: var(--text-2);
+    border-radius: 14px;
+    padding: 2px 9px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .tagc:hover {
+    background: var(--hover);
+  }
+  .tagc.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .lnk.proj {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    font: inherit;
   }
   .places :global(.warn) {
     color: var(--warn);

@@ -31,6 +31,10 @@ public sealed class TrayState
     public bool Rfid { get; set; }
     public bool Active { get; set; }
     public string? SpoolId { get; set; }
+    /// <summary>Druckausgleich (Pressure Advance), den der Drucker für dieses Fach meldet.</summary>
+    public double? K { get; set; }
+    /// <summary>Gewähltes Kalibrierprofil im Drucker; -1 = Standardwert.</summary>
+    public int? CaliIdx { get; set; }
     public string Fingerprint => $"{Type}|{Color}".ToUpperInvariant();
 }
 
@@ -102,6 +106,8 @@ public sealed class PrinterStatus
     /// <summary>Düse bei Druckern mit einer Düse (X1, P1, A1, P2S); bei mehreren stehen sie in Nozzles.</summary>
     public string? NozzleDiameter { get; set; }
     public string? NozzleType { get; set; }
+    /// <summary>Objekte, die im laufenden Druck übersprungen werden (identify_id aus slice_info).</summary>
+    public List<int> SkippedObjects { get; set; } = [];
     /// <summary>Läuft gerade eine Videoaufnahme (vom Programm, nicht der Zeitraffer des Druckers)?</summary>
     public bool Recording { get; set; }
     public string? RecordingSince { get; set; }
@@ -315,6 +321,8 @@ public sealed class BambuPrinter : IAsyncDisposable
             NozzleDiameter = Str(p, "nozzle_diameter"),
             NozzleType = Str(p, "nozzle_type"),
         };
+        if (p["s_obj"] is JsonArray sobj)
+            s.SkippedObjects = sobj.Select(x => x is JsonValue v && v.TryGetValue<int>(out var i) ? i : (int?)null).OfType<int>().ToList();
         if (s.PrintError != 0)
         {
             s.PrintErrorCode = $"{(uint)s.PrintError:X8}";
@@ -480,6 +488,8 @@ public sealed class BambuPrinter : IAsyncDisposable
             NozzleMax = Int(t, "nozzle_temp_max"),
             Weight = Dbl(t, "tray_weight"),
             Diameter = Dbl(t, "tray_diameter"),
+            K = Dbl(t, "k"),
+            CaliIdx = Int(t, "cali_idx"),
         };
         var col = Str(t, "tray_color");
         if (!string.IsNullOrEmpty(col) && col.Length >= 6) tr.Color = "#" + col[..6].ToUpperInvariant();
@@ -560,6 +570,48 @@ public sealed class BambuPrinter : IAsyncDisposable
                 ["setting_id"] = "",
             },
         });
+
+    private static int TrayIndex(int amsId, int trayId) => amsId == 255 ? 254 : amsId >= 128 ? amsId : amsId * 4 + trayId;
+
+    /// <summary>Wählt ein im Drucker gespeichertes Kalibrierprofil (K-Wert) für ein Fach; -1 = Standard.</summary>
+    public Task SelectCalibration(int amsId, int trayId, int caliIdx, string filamentId, string nozzle) =>
+        Send(new JsonObject
+        {
+            ["print"] = new JsonObject
+            {
+                ["command"] = "extrusion_cali_sel",
+                ["tray_id"] = TrayIndex(amsId, trayId),
+                ["ams_id"] = amsId,
+                ["slot_id"] = trayId,
+                ["cali_idx"] = caliIdx,
+                ["filament_id"] = filamentId,
+                ["nozzle_diameter"] = nozzle,
+            },
+        });
+
+    /// <summary>Setzt den K-Wert eines Fachs direkt (ältere Firmware-Form, n_coef wie Bambu Studio 1.4).</summary>
+    public Task SetK(int amsId, int trayId, double k) =>
+        Send(new JsonObject
+        {
+            ["print"] = new JsonObject
+            {
+                ["command"] = "extrusion_cali_set",
+                ["tray_id"] = TrayIndex(amsId, trayId),
+                ["k_value"] = Math.Round(k, 4),
+                ["n_coef"] = 1.4,
+            },
+        });
+
+    /// <summary>Überspringt Objekte im laufenden Druck (IDs aus slice_info.config der 3MF).</summary>
+    public Task SkipObjects(IEnumerable<int> ids)
+    {
+        var list = new JsonArray();
+        foreach (var i in ids.Distinct()) list.Add(i);
+        return Send(new JsonObject
+        {
+            ["print"] = new JsonObject { ["command"] = "skip_objects", ["obj_list"] = list, ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() },
+        });
+    }
 
     /// <summary>Startet eine bereits auf den Drucker geladene 3MF-Datei.</summary>
     public Task StartProject(string remoteName, int plate, List<(int amsId, int slotId)> mapping, bool useAms,

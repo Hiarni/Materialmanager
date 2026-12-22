@@ -337,6 +337,9 @@ public sealed class Library : IDisposable
     {
         var words = (query ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var found = new List<FileInfo>();
+        // Auch in Projekt, Schlagwörtern und Notiz suchen, nicht nur im Namen
+        var noteText = _store.Read(d => d.FileNotes.ToDictionary(n => n.Path,
+            n => $"{n.Project} {string.Join(' ', n.Tags)} {n.Note}".ToLowerInvariant(), StringComparer.OrdinalIgnoreCase));
         foreach (var r in AllRootPaths())
         {
             if (!Directory.Exists(r)) continue;
@@ -345,7 +348,7 @@ public sealed class Library : IDisposable
             {
                 if (!ModelReader.IsModelFile(f.Name)) continue;
                 if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
-                var n = f.FullName.ToLowerInvariant();
+                var n = f.FullName.ToLowerInvariant() + " " + noteText.GetValueOrDefault(f.FullName, "");
                 if (words.All(w => n.Contains(w)) && found.All(x => !x.FullName.Equals(f.FullName, StringComparison.OrdinalIgnoreCase)))
                     found.Add(f);
                 if (found.Count >= max) break;
@@ -647,6 +650,46 @@ public sealed class Library : IDisposable
     }
 
     // ------------------------------------------------------------ Notizen, Markierungen
+
+    /// <summary>Projekte und Schlagwörter mit der Zahl der Dateien, die es noch gibt.</summary>
+    public object Collections()
+    {
+        var notes = _store.Read(d => d.FileNotes.Select(n => (n.Path, n.Project, Tags: n.Tags.ToList())).ToList())
+            .Where(n => File.Exists(n.Path)).ToList();
+        return new
+        {
+            projects = notes.Where(n => n.Project.Length > 0).GroupBy(n => n.Project, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => new { name = g.First().Project, count = g.Count() }).OrderBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).ToList(),
+            tags = notes.SelectMany(n => n.Tags).Where(t => t.Length > 0).GroupBy(t => t, StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => new { name = g.First(), count = g.Count() }).OrderByDescending(x => x.count).ThenBy(x => x.name).ToList(),
+        };
+    }
+
+    /// <summary>Alle Dateien eines Projekts oder mit einem Schlagwort, quer durch Archiv, Warteschlange und Bibliotheken.</summary>
+    public List<FileEntry> InCollection(string? project, string? tag)
+    {
+        var paths = _store.Read(d => d.FileNotes
+            .Where(n => (project is { Length: > 0 } && n.Project.Equals(project, StringComparison.CurrentCultureIgnoreCase))
+                     || (tag is { Length: > 0 } && n.Tags.Contains(tag, StringComparer.CurrentCultureIgnoreCase)))
+            .Select(n => n.Path).ToList());
+        return Describe(paths.Where(File.Exists).Select(p => new FileInfo(p)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+    }
+
+    /// <summary>Projekt oder Schlagwort umbenennen; leerer neuer Name entfernt es.</summary>
+    public void RenameCollection(string kind, string from, string to)
+    {
+        to = to.Trim();
+        _store.Write(d =>
+        {
+            foreach (var n in d.FileNotes)
+            {
+                if (kind == "project" && n.Project.Equals(from, StringComparison.CurrentCultureIgnoreCase)) n.Project = to;
+                if (kind == "tag" && n.Tags.RemoveAll(t => t.Equals(from, StringComparison.CurrentCultureIgnoreCase)) > 0 && to.Length > 0 && !n.Tags.Contains(to, StringComparer.CurrentCultureIgnoreCase))
+                    n.Tags.Add(to);
+            }
+        });
+        FireChanged();
+    }
 
     public FileNote SetNote(string path, Action<FileNote> change)
     {

@@ -11,7 +11,7 @@ namespace Materialmanager.Util;
 /// </summary>
 public static class Push
 {
-    public static readonly string[] Events = ["done", "failed", "almost", "firstlayer", "started", "low", "maint", "download", "update", "scheduled"];
+    public static readonly string[] Events = ["done", "failed", "almost", "firstlayer", "started", "low", "maint", "download", "update", "scheduled", "cooled"];
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 

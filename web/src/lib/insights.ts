@@ -1,0 +1,338 @@
+// Auswertungen, die nur aus vorhandenen Daten rechnen: Kosten je Datei, „Reicht die Spule?“,
+// Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
+import type { FilamentUse, PrintJob, PrinterStatus, Settings, Spool, TrayState, UsageEntry } from './types'
+import { colorDistance } from './util'
+import { sameType } from './match'
+
+// ------------------------------------------------------------------ Kosten
+
+/** Preis je Gramm einer Spule; null ohne Preis. */
+export function pricePerGram(s: Spool): number | null {
+  return s.price != null && s.price > 0 && s.netWeight > 0 ? s.price / s.netWeight : null
+}
+
+/** Durchschnittspreis je Gramm je Material (nur Spulen mit Preis). */
+export function averagePrices(spools: Spool[]): Map<string, number> {
+  const sum = new Map<string, { p: number; n: number }>()
+  for (const s of spools) {
+    const g = pricePerGram(s)
+    if (g == null) continue
+    const k = s.material.toUpperCase()
+    const e = sum.get(k) ?? { p: 0, n: 0 }
+    e.p += g
+    e.n++
+    sum.set(k, e)
+  }
+  return new Map([...sum].map(([k, v]) => [k, v.p / v.n]))
+}
+
+export function energyCost(sec: number, st: Pick<Settings, 'energyPrice' | 'printWatts'>): number {
+  return st.energyPrice > 0 ? (st.printWatts / 1000) * (sec / 3600) * st.energyPrice : 0
+}
+
+export interface FileCost {
+  material: number
+  energy: number
+  total: number
+  /** Ein Teil des Materials ist mit dem Durchschnittspreis geschätzt. */
+  estimated: boolean
+  /** Für mindestens ein Filament gibt es gar keinen Preis. */
+  unknown: boolean
+}
+
+/**
+ * Kosten vor dem Druck: je Filament der Preis der passendsten Spule im Bestand (gleiches Material, ähnliche Farbe),
+ * sonst der Durchschnittspreis des Materials. Dazu Strom über die geschätzte Druckzeit.
+ */
+export function fileCost(needs: FilamentUse[], printSec: number | null | undefined, spools: Spool[], st: Settings, avg = averagePrices(spools)): FileCost | null {
+  const used = needs.filter((n) => n.grams > 0)
+  if (!used.length && !printSec) return null
+  let material = 0
+  let estimated = false
+  let unknown = false
+  const active = spools.filter((s) => s.status === 'active')
+  for (const n of used) {
+    const best = active
+      .filter((s) => sameType(s.material, n.type) && pricePerGram(s) != null)
+      .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, n.color))) }))
+      .sort((a, b) => a.d - b.d)[0]
+    if (best && best.d < 40) material += pricePerGram(best.s)! * n.grams
+    else {
+      const a = avg.get(n.type.toUpperCase()) ?? [...avg].find(([k]) => sameType(k, n.type))?.[1]
+      if (a != null) { material += a * n.grams; estimated = true } else unknown = true
+    }
+  }
+  const energy = energyCost(printSec ?? 0, st)
+  return { material, energy, total: material + energy, estimated, unknown }
+}
+
+// ------------------------------------------------------------------ Reicht die Spule?
+
+export interface SlotCheck {
+  need: FilamentUse
+  tray: TrayState | null
+  spool: Spool | null
+  /** Rest im Fach in Gramm (Spule oder AMS-Prozent); null = unbekannt. */
+  remaining: number | null
+  enough: boolean | null
+  /** Fach mit gleichem Material und ähnlicher Farbe, auf das der Drucker bei leerer Spule wechseln kann. */
+  backup: TrayState | null
+  backupSpool: Spool | null
+}
+
+function trayGrams(t: TrayState, s: Spool | null): number | null {
+  if (s) return s.remaining
+  if (t.remain >= 0 && t.weight) return (t.weight * t.remain) / 100
+  return null
+}
+
+/** Prüft, ob die geladenen Fächer eines Druckers für die Filamente einer Datei reichen. */
+export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null | undefined, spoolsById: Map<string, Spool>): SlotCheck[] {
+  if (!printer) return []
+  const trays = [...printer.ams.flatMap((a) => a.trays), ...printer.external].filter((t) => !t.empty)
+  const taken = new Set<string>()
+  return needs.filter((n) => n.grams > 0).map((need) => {
+    const cands = trays
+      .filter((t) => sameType(t.type, need.type))
+      .map((t) => ({ t, d: Math.min(...(t.colors.length ? t.colors : [t.color]).map((c) => colorDistance(c, need.color))) }))
+      .filter((c) => c.d < 40)
+      .sort((a, b) => a.d - b.d)
+    const main = cands.find((c) => !taken.has(c.t.slot))
+    if (!main) return { need, tray: null, spool: null, remaining: null, enough: null, backup: null, backupSpool: null }
+    taken.add(main.t.slot)
+    const spool = main.t.spoolId ? spoolsById.get(main.t.spoolId) ?? null : null
+    const remaining = trayGrams(main.t, spool)
+    const enough = remaining == null ? null : remaining >= need.grams
+    const other = cands.find((c) => c.t.slot !== main.t.slot && c.t.amsId < 128 && main.t.amsId < 128)
+    const backupSpool = other?.t.spoolId ? spoolsById.get(other.t.spoolId) ?? null : null
+    return { need, tray: main.t, spool, remaining, enough, backup: other?.t ?? null, backupSpool }
+  })
+}
+
+// ------------------------------------------------------------------ Nachkauf-Prognose
+
+export interface Forecast {
+  key: string
+  spools: Spool[]
+  remaining: number
+  /** Verbrauch in Gramm je Tag im Beobachtungszeitraum. */
+  perDay: number
+  /** Tage bis leer; null = kein Verbrauch im Zeitraum. */
+  days: number | null
+}
+
+export const sortKey = (s: Spool) => `${s.brand}|${s.material}|${s.variant}|${s.colorName}`.toLowerCase()
+
+/** Wann ist eine Sorte (Marke, Material, Variante, Farbe) aufgebraucht, gemessen am Verbrauch der letzten Tage? */
+export function forecasts(spools: Spool[], usage: UsageEntry[], days: number, now = Date.now()): Map<string, Forecast> {
+  const span = Math.max(7, days)
+  const from = now - span * 86400000
+  const byId = new Map(spools.map((s) => [s.id, s]))
+  const used = new Map<string, number>()
+  for (const u of usage) {
+    if (u.grams <= 0 || u.kind === 'weigh' || u.kind === 'rfid') continue
+    if (new Date(u.at).getTime() < from) continue
+    const s = byId.get(u.spoolId)
+    if (!s) continue
+    const k = sortKey(s)
+    used.set(k, (used.get(k) ?? 0) + u.grams)
+  }
+  // Nicht den ganzen Zeitraum ansetzen, wenn die älteste Spule der Sorte jünger ist
+  const out = new Map<string, Forecast>()
+  for (const s of spools.filter((x) => x.status === 'active')) {
+    const k = sortKey(s)
+    const f = out.get(k) ?? { key: k, spools: [], remaining: 0, perDay: 0, days: null }
+    f.spools.push(s)
+    f.remaining += s.remaining
+    out.set(k, f)
+  }
+  for (const f of out.values()) {
+    const g = used.get(f.key) ?? 0
+    const first = Math.min(...spools.filter((s) => sortKey(s) === f.key).map((s) => new Date(s.createdAt).getTime() || now))
+    const window = Math.max(7, Math.min(span, (now - first) / 86400000))
+    f.perDay = g / window
+    f.days = f.perDay > 0.05 ? f.remaining / f.perDay : null
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ Zeitplan
+
+export interface PlanItem {
+  path: string
+  name: string
+  start: Date
+  end: Date
+  sec: number
+  /** Druck fällt (ganz oder teilweise) in die Ruhezeit. */
+  quiet: boolean
+  scheduled?: boolean
+}
+
+function minutesOf(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map((x) => +x || 0)
+  return h * 60 + m
+}
+
+/** Liegt ein Zeitpunkt in der Ruhezeit (über Mitternacht möglich)? */
+export function inQuiet(d: Date, from: string, to: string): boolean {
+  const m = d.getHours() * 60 + d.getMinutes()
+  const a = minutesOf(from), b = minutesOf(to)
+  return a === b ? false : a < b ? m >= a && m < b : m >= a || m < b
+}
+
+/** Überschneidet sich [start, end] mit einer Ruhezeit? In 15-Minuten-Schritten geprüft. */
+export function overlapsQuiet(start: Date, end: Date, from: string, to: string): boolean {
+  for (let t = start.getTime(); t <= end.getTime(); t += 15 * 60000) if (inQuiet(new Date(t), from, to)) return true
+  return inQuiet(end, from, to)
+}
+
+/**
+ * Wann wäre jede Datei der Warteschlange fertig, wenn sie nacheinander auf einem Drucker laufen?
+ * Start: jetzt oder nach dem laufenden Druck; dazwischen die eingestellte Pause.
+ */
+export function planQueue(
+  items: { path: string; name: string; sec: number | null }[],
+  printer: PrinterStatus | null | undefined,
+  st: Settings,
+  now = new Date(),
+): PlanItem[] {
+  const gap = Math.max(0, st.planGapMin) * 60000
+  let t = now.getTime()
+  if (printer && ['RUNNING', 'PAUSE', 'PREPARE'].includes(printer.stage)) t += printer.remainingMin * 60000 + gap
+  const out: PlanItem[] = []
+  for (const it of items) {
+    const sec = it.sec ?? 0
+    const start = new Date(t)
+    const end = new Date(t + sec * 1000)
+    out.push({ path: it.path, name: it.name, start, end, sec, quiet: st.planWarnQuiet && st.quietHours && sec > 0 && overlapsQuiet(start, end, st.quietFrom, st.quietTo) })
+    t = end.getTime() + gap
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ Statistik
+
+export interface GroupStat {
+  name: string
+  jobs: number
+  failed: number
+  grams: number
+  cost: number
+  hours: number
+}
+
+/** Fehlgeschlagen = Abbruch durch Fehler oder als Ausschuss bewertet. Abgebrochene Drucke zählen nicht. */
+export const isFailed = (j: PrintJob) => j.result === 'failed' || (j.result === 'finished' && j.rating === 'bad')
+
+/** Drucke nach Marke oder Material der verwendeten Spulen (ein Druck mit zwei Marken zählt bei beiden). */
+export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 'brand' | 'material', st: Settings): GroupStat[] {
+  const m = new Map<string, GroupStat>()
+  for (const j of jobs) {
+    if (j.result === 'running' || j.result === 'cancelled') continue
+    const names = new Set<string>()
+    for (const f of j.filaments) {
+      const s = f.spoolId ? spoolsById.get(f.spoolId) : null
+      const name = by === 'brand' ? s?.brand || '' : s?.material || f.type || ''
+      if (!name) continue
+      names.add(name)
+      const g = m.get(name) ?? { name, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
+      g.grams += f.grams
+      if (s) g.cost += (pricePerGram(s) ?? 0) * f.grams
+      m.set(name, g)
+    }
+    for (const n of names) {
+      const g = m.get(n)!
+      g.jobs++
+      if (isFailed(j)) g.failed++
+      g.hours += (j.durationSec ?? 0) / 3600 / names.size
+    }
+  }
+  return [...m.values()].sort((a, b) => b.grams - a.grams)
+}
+
+/** Kosten und Drucke je Projekt (über den Dateipfad des Drucks). */
+export function groupProjects(jobs: PrintJob[], projects: Map<string, string>, spoolsById: Map<string, Spool>, st: Settings): GroupStat[] {
+  const m = new Map<string, GroupStat>()
+  for (const j of jobs) {
+    if (j.result === 'running' || !j.filePath) continue
+    const p = projects.get(j.filePath.toLowerCase())
+    if (!p) continue
+    const g = m.get(p) ?? { name: p, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
+    g.jobs++
+    if (isFailed(j)) g.failed++
+    g.hours += (j.durationSec ?? 0) / 3600
+    for (const f of j.filaments) {
+      g.grams += f.grams
+      const s = f.spoolId ? spoolsById.get(f.spoolId) : null
+      if (s) g.cost += (pricePerGram(s) ?? 0) * f.grams
+    }
+    g.cost += energyCost(j.durationSec ?? 0, st)
+    m.set(p, g)
+  }
+  return [...m.values()].sort((a, b) => b.cost - a.cost || b.jobs - a.jobs)
+}
+
+export interface YearReview {
+  year: number
+  jobs: number
+  ok: number
+  hours: number
+  grams: number
+  cost: number
+  longest: PrintJob | null
+  busiestMonth: [string, number] | null
+  topMaterial: string | null
+  topColor: string | null
+  spoolsEmptied: number
+  firstPrint: string | null
+}
+
+export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], spools: Spool[], spoolsById: Map<string, Spool>, st: Settings): YearReview {
+  const y = String(year)
+  const js = jobs.filter((j) => j.startedAt.startsWith(y) && j.result !== 'running')
+  const us = usage.filter((u) => u.at.startsWith(y) && u.grams > 0 && u.kind !== 'weigh')
+  const months = new Map<string, number>()
+  for (const j of js) months.set(j.startedAt.slice(0, 7), (months.get(j.startedAt.slice(0, 7)) ?? 0) + 1)
+  const mat = new Map<string, number>()
+  const col = new Map<string, number>()
+  let cost = 0
+  for (const u of us) {
+    const s = spoolsById.get(u.spoolId)
+    if (!s) continue
+    mat.set(s.material, (mat.get(s.material) ?? 0) + u.grams)
+    col.set(s.colorName || s.colors[0], (col.get(s.colorName || s.colors[0]) ?? 0) + u.grams)
+    cost += (pricePerGram(s) ?? 0) * u.grams
+  }
+  const hours = js.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
+  cost += energyCost(hours * 3600, st)
+  const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  return {
+    year,
+    jobs: js.length,
+    ok: js.filter((j) => j.result === 'finished' && j.rating !== 'bad').length,
+    hours,
+    grams: us.reduce((a, u) => a + u.grams, 0),
+    cost,
+    longest: js.filter((j) => j.result === 'finished').sort((a, b) => (b.durationSec ?? 0) - (a.durationSec ?? 0))[0] ?? null,
+    busiestMonth: [...months].sort((a, b) => b[1] - a[1])[0] ?? null,
+    topMaterial: top(mat),
+    topColor: top(col),
+    spoolsEmptied: spools.filter((s) => s.status !== 'active' && s.updatedAt.startsWith(y) && s.remaining <= 1).length,
+    firstPrint: js.map((j) => j.startedAt).sort()[0] ?? null,
+  }
+}
+
+// ------------------------------------------------------------------ K-Wert
+
+/** Düsendurchmesser wie der Drucker ihn meldet, als "0.4". */
+export function nozzleOf(p: PrinterStatus | null | undefined): string {
+  const raw = p?.nozzleDiameter ?? p?.nozzles?.find((n) => n.diameter)?.diameter ?? '0.4'
+  const d = parseFloat(String(raw))
+  return d > 0 ? String(+d.toFixed(2)) : '0.4'
+}
+
+/** Gespeicherter K-Wert einer Spule für Drucker und Düse. */
+export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string) {
+  return s?.pa?.find((e) => e.printerId === printerId && parseFloat(e.nozzle) === parseFloat(nozzle)) ?? null
+}

@@ -25,6 +25,7 @@ public sealed class AppHost : IAsyncDisposable
     public Library Library { get; }
     public Nozzles Nozzles { get; }
     public PrinterManager Printers { get; }
+    public WebRemote Web { get; }
     public Updater Updater { get; }
     private readonly HashSet<string> _lowNotified = new();
     private string _trayText = "";
@@ -40,6 +41,7 @@ public sealed class AppHost : IAsyncDisposable
             Store.Write(d => Inventory.SyncBrands(d));
         Library = new Library(Store);
         Printers = new PrinterManager(Store, Inventory, Library);
+        Web = new WebRemote(Store, Printers);
         Updater = new Updater(Store);
         Updater.Changed += OnUpdateChanged;
         // Spulen, die beim Start schon knapp sind, nicht gleich melden
@@ -61,6 +63,7 @@ public sealed class AppHost : IAsyncDisposable
     public void Start()
     {
         Printers.ApplyConfigs();
+        Web.Apply();
         UpdateTray();
         _ = Task.Delay(8000).ContinueWith(_ => CheckMaintenance());
         _ = Task.Delay(15000).ContinueWith(_ => Housekeeping());
@@ -144,21 +147,30 @@ public sealed class AppHost : IAsyncDisposable
     {
         string text;
         var all = Printers.All();
+        var bar = Taskbar.State.None;
+        var pct = 0;
         if (all.Count == 0) text = "Kein Drucker eingerichtet";
         else
         {
             var p = all.FirstOrDefault(x => x.Link == "online" && x.Stage is "RUNNING" or "PAUSE")
                     ?? all.FirstOrDefault(x => x.Link == "online") ?? all[0];
             text = p.Link != "online" ? $"{p.Name}: nicht verbunden"
-                : p.Stage == "RUNNING" ? $"{p.Name}: druckt, {p.Percent} %, noch {p.RemainingMin / 60}:{p.RemainingMin % 60:00} h"
+                : p.Stage == "RUNNING" ? $"{p.Name}: druckt, {p.Percent} %, noch {p.RemainingMin / 60}:{p.RemainingMin % 60:00} h, fertig {DateTime.Now.AddMinutes(p.RemainingMin):HH:mm}"
                 : p.Stage == "PAUSE" ? $"{p.Name}: pausiert bei {p.Percent} %"
+                : p.Stage == "FAILED" ? $"{p.Name}: Druck fehlgeschlagen"
                 : $"{p.Name}: bereit";
+            if (p.Link == "online")
+            {
+                pct = p.Percent;
+                bar = p.Stage switch { "RUNNING" => Taskbar.State.Normal, "PREPARE" => Taskbar.State.Indeterminate, "PAUSE" => Taskbar.State.Paused, _ => Taskbar.State.None };
+            }
         }
+        if (!Store.Read(d => d.Settings.TaskbarProgress)) bar = Taskbar.State.None;
         var ver = Updater.State is "available" or "ready" ? Updater.Latest : null;
-        var key = text + "|" + ver;
+        var key = text + "|" + ver + "|" + bar + "|" + pct;
         if (key == _trayText) return;
         _trayText = key;
-        _form.TrayStatus(text, ver);
+        _form.TrayStatus(text, ver, bar, pct);
     }
 
     private string? _updateNotified;
@@ -225,8 +237,30 @@ public sealed class AppHost : IAsyncDisposable
         PushEvent("maint", title, string.Join("\n", due.Take(5)), "maint", null);
     }
 
+    /// <summary>
+    /// K-Wert der Spule ins Fach bringen: gespeichertes Kalibrierprofil des Druckers wählen, sonst (Modus „set“) den Wert direkt setzen.
+    /// </summary>
+    private async Task<bool> ApplyK(string printerId, PrinterStatus st, TrayState tray, Spool spool, string filamentId, bool force = false)
+    {
+        var mode = Store.Read(d => d.Settings.KMode);
+        if (mode == "off" && !force) return false;
+        var nozzle = PrinterManager.NozzleOf(st);
+        var e = spool.Pa.FirstOrDefault(x => x.PrinterId == printerId && x.Nozzle == nozzle);
+        if (e == null) return false;
+        var pr = Printers.Get(printerId);
+        if (e.CaliIdx is >= 0 && mode != "set") await pr.SelectCalibration(tray.AmsId, tray.TrayId, e.CaliIdx.Value, filamentId, nozzle);
+        else await pr.SetK(tray.AmsId, tray.TrayId, e.K);
+        return true;
+    }
+
     private void NotifyWindows(string ev, object data)
     {
+        if (ev == "printer.cooled")
+        {
+            var c = JsonSerializer.SerializeToElement(data, Store.Json);
+            NotifyUser("Teil kann runter", $"{S(c, "name")} auf {S(c, "printer")}: Druckbett hat {c.GetProperty("temp").GetDouble():0} °C", "ok", "printers");
+            return;
+        }
         if (ev == "job.almost")
         {
             var a = JsonSerializer.SerializeToElement(data, Store.Json);
@@ -359,6 +393,7 @@ public sealed class AppHost : IAsyncDisposable
             maintenance = Data.Maintenance.View(d),
             scheduled = d.Scheduled,
             videos = d.Videos,
+            fileProjects = d.FileNotes.Where(n => n.Project.Length > 0).Select(n => new { n.Path, n.Project }).ToList(),
         }));
         On("app.info", _ => new
         {
@@ -392,6 +427,7 @@ public sealed class AppHost : IAsyncDisposable
                 d.Settings = s;
             });
             if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
+            Web.Apply();
             _form.ApplyShellSettings();
             var now = (s.QueueFolder, s.ArchiveFolder, string.Join("|", s.Libraries.Select(l => l.Path)), s.DownloadsFolder);
             if (Math.Abs(s.UiZoom - zoomBefore) > 0.001) _form.ApplyZoom(s.UiZoom);
@@ -406,6 +442,8 @@ public sealed class AppHost : IAsyncDisposable
         On("window.theme", p => { _form.ApplyChrome(B(p, "dark"), S(p, "bg"), S(p, "fg")); return null; });
         On("window.reset", _ => { _form.ResetWindow(); return null; });
         On("app.quit", _ => { _form.ExitApp(); return null; });
+        On("web.status", _ => new { running = Web.Running, port = Web.Port, urls = Web.Urls(), error = Web.Error });
+        On("web.newPin", _ => System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString());
 
         // ---- Programm-Update und Changelog
         On("update.status", _ => Updater.Snapshot());
@@ -599,6 +637,7 @@ public sealed class AppHost : IAsyncDisposable
                 var idx = !string.IsNullOrWhiteSpace(spool.TrayInfoIdx) ? spool.TrayInfoIdx! : Catalog.GenericIdx(spool.Material);
                 await Printers.Get(printerId).SetTray(tray.AmsId, tray.TrayId, idx, spool.Colors[0],
                     spool.NozzleMin ?? mat?.NozzleMin ?? 190, spool.NozzleMax ?? mat?.NozzleMax ?? 230, AmsType(spool));
+                await ApplyK(printerId, st, tray, spool, idx);
             }
             // Fingerabdruck: Typ/Farbe, die der Drucker für dieses Fach meldet (nach dem Senden die neuen Werte)
             var fp = spool != null && pushToAms && tray is { Rfid: false }
@@ -614,6 +653,69 @@ public sealed class AppHost : IAsyncDisposable
                     if (s != null) { s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }
                 }
             });
+            return null;
+        });
+        On("printer.applyK", async p =>
+        {
+            var printerId = S(p, "id");
+            var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
+            var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == S(p, "slot"))
+                ?? throw new InvalidOperationException("Dieses Fach gibt es nicht.");
+            var spool = tray.SpoolId == null ? null : Store.Snapshot(d => d.Spools.FirstOrDefault(s => s.Id == tray.SpoolId));
+            if (spool == null) throw new InvalidOperationException("Dem Fach ist keine Spule zugeordnet.");
+            var idx = !string.IsNullOrWhiteSpace(spool.TrayInfoIdx) ? spool.TrayInfoIdx! : tray.InfoIdx ?? Catalog.GenericIdx(spool.Material);
+            if (!await ApplyK(printerId, st, tray, spool, idx, force: true)) throw new InvalidOperationException("Für diese Spule und Düse ist noch kein K-Wert gespeichert.");
+            return null;
+        });
+        On("printer.learnK", p =>
+        {
+            // Den K-Wert, den das Fach gerade meldet, an der zugeordneten Spule speichern (auch den Standardwert)
+            var printerId = S(p, "id");
+            var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
+            var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == S(p, "slot"));
+            if (tray?.SpoolId == null) throw new InvalidOperationException("Dem Fach ist keine Spule zugeordnet.");
+            if (tray.K is not > 0) throw new InvalidOperationException("Der Drucker meldet für dieses Fach keinen K-Wert.");
+            var nozzle = PrinterManager.NozzleOf(st);
+            Store.Write(d =>
+            {
+                var sp = d.Spools.FirstOrDefault(x => x.Id == tray.SpoolId);
+                if (sp == null) return;
+                sp.Pa.RemoveAll(x => x.PrinterId == printerId && x.Nozzle == nozzle);
+                sp.Pa.Add(new PaEntry { PrinterId = printerId, Nozzle = nozzle, K = Math.Round(tray.K.Value, 4), CaliIdx = tray.CaliIdx is >= 0 ? tray.CaliIdx : null, Source = "printer" });
+            });
+            return Math.Round(tray.K.Value, 4);
+        });
+        On("printer.objects", async p =>
+        {
+            var printerId = S(p, "id");
+            var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
+            var job = Store.Read(d => d.Jobs.LastOrDefault(j => j.PrinterId == printerId && j.Result == "running"));
+            var plate = job?.Plate ?? 1;
+            var path = job?.FilePath is { } fp && File.Exists(fp) ? fp : null;
+            string? temp = null;
+            if (path == null && !string.IsNullOrWhiteSpace(st.File))
+            {
+                // Vom Drucker geholt: Bambu Studio legt die gesendete Datei unter dem Namen des Drucks ab
+                temp = Path.Combine(Path.GetTempPath(), "mm-obj-" + Guid.NewGuid().ToString("N")[..8] + ".3mf");
+                foreach (var remote in new[] { $"/{st.File}.gcode.3mf", $"/{st.File}.3mf", $"/cache/{st.File}.gcode.3mf", $"/cache/{st.File}.3mf" })
+                {
+                    try { await PrinterStorage.Download(Printers.Get(printerId).Config, remote, temp); path = temp; break; }
+                    catch { }
+                }
+            }
+            if (path == null) throw new InvalidOperationException("Die Datei des laufenden Drucks ist weder auf dem PC noch auf dem Drucker zu finden.");
+            try
+            {
+                var objs = ModelReader.PlateObjects(path, plate);
+                return new { plate, objects = objs.Select(o => new { id = o.Id, name = o.Name, skipped = st.SkippedObjects.Contains(o.Id) }).ToList() };
+            }
+            finally { if (temp != null) try { File.Delete(temp); } catch { } }
+        });
+        On("printer.skip", async p =>
+        {
+            var ids = p.GetProperty("objects").EnumerateArray().Select(x => x.GetInt32()).ToList();
+            if (ids.Count == 0) throw new InvalidOperationException("Kein Objekt gewählt.");
+            await Printers.Get(S(p, "id")).SkipObjects(ids);
             return null;
         });
         On("printer.files", async p => await PrinterStorage.List(Printers.Get(S(p, "id")).Config, S(p, "path") is { Length: > 0 } path ? path : "/"));
@@ -718,7 +820,23 @@ public sealed class AppHost : IAsyncDisposable
             if (p.TryGetProperty("tags", out _)) n.Tags = L(p, "tags");
             if (p.TryGetProperty("note", out _)) n.Note = S(p, "note");
             if (p.TryGetProperty("favorite", out _)) n.Favorite = B(p, "favorite");
+            if (p.TryGetProperty("project", out _)) n.Project = S(p, "project").Trim();
         }));
+        On("files.notes", p =>
+        {
+            // Mehrere Dateien auf einmal: Projekt setzen, Schlagwort hinzufügen oder entfernen
+            foreach (var path in L(p, "paths"))
+                Library.SetNote(path, n =>
+                {
+                    if (p.TryGetProperty("project", out _)) n.Project = S(p, "project").Trim();
+                    if (SN(p, "addTag") is { Length: > 0 } add && !n.Tags.Contains(add.Trim(), StringComparer.CurrentCultureIgnoreCase)) n.Tags.Add(add.Trim());
+                    if (SN(p, "removeTag") is { Length: > 0 } rem) n.Tags.RemoveAll(t => t.Equals(rem, StringComparison.CurrentCultureIgnoreCase));
+                });
+            return null;
+        });
+        On("files.collections", _ => Library.Collections());
+        On("files.inCollection", p => Library.InCollection(SN(p, "project"), SN(p, "tag")));
+        On("files.renameCollection", p => { Library.RenameCollection(S(p, "kind"), S(p, "from"), S(p, "to")); return null; });
         _h["files.import"] = (p, e) =>
         {
             var target = S(p, "target");
@@ -768,7 +886,9 @@ public sealed class AppHost : IAsyncDisposable
         {
             using var dlg = new SaveFileDialog { Title = S(p, "title"), Filter = S(p, "filter"), FileName = S(p, "name") };
             if (dlg.ShowDialog(_form) != DialogResult.OK) return null;
-            File.WriteAllText(dlg.FileName, S(p, "content"), new System.Text.UTF8Encoding(true));
+            // CSV mit BOM (Excel erkennt sonst die Umlaute nicht), JSON-Profile ohne (Slicer lesen es sonst nicht immer)
+            var bom = !(p.TryGetProperty("bom", out var b) && b.ValueKind == JsonValueKind.False);
+            File.WriteAllText(dlg.FileName, S(p, "content"), new System.Text.UTF8Encoding(bom));
             return dlg.FileName;
         }));
         On("data.readText", p => _form.Ui(() =>
@@ -837,6 +957,7 @@ public sealed class AppHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Web.Dispose();
         _storeTimer.Dispose();
         if (_housekeeping != null) await _housekeeping.DisposeAsync();
         await Printers.DisposeAsync();

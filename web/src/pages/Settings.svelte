@@ -16,15 +16,25 @@
     ['lib', 'Bibliothek'],
     ['mat', 'Material'],
     ['print', 'Druck und Verbrauch'],
+    ['plan', 'Planung und Kosten'],
     ['cam', 'Kamera und Aufnahmen'],
     ['notify', 'Hinweise'],
     ['push', 'Hinweise aufs Handy'],
+    ['web', 'Handy im Heimnetz'],
     ['apps', 'Programme'],
     ['data', 'Daten'],
     ['update', 'Programm-Update'],
-    ['about', 'Info'],
+    ['about', 'Über'],
   ] as const
   let current = $state('look')
+
+  const REPO = 'https://github.com/Hiarni/Materialmanager'
+  const REPO_LINKS = [
+    { icon: 'github', label: 'Quellcode auf GitHub', hint: 'github.com/Hiarni/Materialmanager', url: REPO },
+    { icon: 'download', label: 'Alle Versionen', hint: 'Setup und portable Ausgabe der aktuellen Version', url: REPO + '/releases' },
+    { icon: 'history', label: 'Was ist neu', hint: 'Der vollständige Changelog', url: REPO + '/blob/main/CHANGELOG.md' },
+    { icon: 'bug', label: 'Fehler melden oder Idee vorschlagen', hint: 'Öffnet ein neues Issue auf GitHub (braucht ein GitHub-Konto)', url: REPO + '/issues/new' },
+  ]
 
   const ACCENTS = ['#F2A33A', '#F26B3A', '#E8506A', '#B07CF0', '#4F8CF0', '#2BB3A8', '#6CC24A']
 
@@ -86,6 +96,7 @@
     ['failed', 'Druck abgebrochen oder fehlgeschlagen', 'mit Fehlertext und Foto'],
     ['almost', 'Druck fast fertig', 'die Minuten stehen unter „Druck und Verbrauch“'],
     ['firstlayer', 'Erste Schicht fertig', 'mit Foto, um die Haftung zu prüfen'],
+    ['cooled', 'Teil kann runter', 'Druckbett nach dem Druck abgekühlt'],
     ['started', 'Druck gestartet', ''],
     ['scheduled', 'Geplanter Druck', 'gestartet oder nicht gestartet'],
     ['low', 'Spule wird knapp', ''],
@@ -129,6 +140,32 @@
     } finally {
       hmsBusy = false
     }
+  }
+
+  // ---- Handy im Heimnetz
+  let web = $state<{ running: boolean; port: number; urls: string[]; error: string | null } | null>(null)
+  let showPin = $state(false)
+  async function loadWeb() {
+    try { web = await call('web.status') } catch { web = null }
+  }
+  $effect(() => {
+    s.webEnabled; s.webPort; s.webPin
+    const t = setTimeout(loadWeb, 400)
+    return () => clearTimeout(t)
+  })
+  async function newPin() {
+    const pin = await call<string>('web.newPin')
+    await save({ webPin: pin })
+    showPin = true
+  }
+  async function toggleWeb(on: boolean) {
+    if (on && s.webPin.trim().length < 4) {
+      const pin = await call<string>('web.newPin')
+      await save({ webEnabled: true, webPin: pin })
+      showPin = true
+      return
+    }
+    await save({ webEnabled: on })
   }
 
   const videoBytes = $derived((app.data.videos ?? []).reduce((a, v) => a + (v.size || 0), 0))
@@ -310,6 +347,14 @@
     document.getElementById('set-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  // Aus der Befehlssuche: direkt zum Abschnitt
+  $effect(() => {
+    const id = app.settingsJump
+    if (!id) return
+    app.settingsJump = null
+    requestAnimationFrame(() => jump(id))
+  })
+
   function onScroll(e: Event) {
     const el = e.currentTarget as HTMLElement
     const top = el.getBoundingClientRect().top
@@ -336,6 +381,13 @@
       <section id="set-look" class="group">
         <h2>Darstellung</h2>
         <div class="panel box">
+          <div class="line">
+            <div class="grow"><strong>Sprache</strong><span class="muted small">Language of the interface, notifications and the phone page.</span></div>
+            <div class="seg">
+              <button class:on={s.language !== 'en'} onclick={() => save({ language: 'de' })}>Deutsch</button>
+              <button class:on={s.language === 'en'} onclick={() => save({ language: 'en' })}>English</button>
+            </div>
+          </div>
           <div class="line">
             <div class="grow"><strong>Farbschema</strong><span class="muted small">„System“ folgt der Einstellung von Windows.</span></div>
             <div class="seg">
@@ -423,6 +475,10 @@
           <label class="line check-line sub" class:off={!s.trayIcon}>
             <div class="grow"><strong>Schließen in den Infobereich</strong><span class="muted small">Das Programm läuft weiter. Ganz beenden über das Menü am Symbol.</span></div>
             <input type="checkbox" class="toggle" disabled={!s.trayIcon} checked={s.closeToTray} onchange={(e) => save({ closeToTray: (e.currentTarget as HTMLInputElement).checked })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>Fortschritt in der Taskleiste</strong><span class="muted small">Grüner Balken im Programmsymbol, solange gedruckt wird; gelb bei Pause. Die Restzeit steht im Hinweis am Symbol im Infobereich.</span></div>
+            <input type="checkbox" class="toggle" checked={s.taskbarProgress} onchange={(e) => save({ taskbarProgress: checked(e) })} />
           </label>
           <label class="line check-line">
             <div class="grow"><strong>Seitenleiste eingeklappt</strong><span class="muted small">Nur Symbole, mehr Platz für Inhalte. <span class="kbd">Strg</span> + <span class="kbd">B</span> schaltet um.</span></div>
@@ -633,6 +689,18 @@
             </div>
           </div>
           <div class="line">
+            <div class="grow"><strong>K-Wert beim Zuordnen ins AMS</strong><span class="muted small">Der Druckausgleich (Pressure Advance) wird je Spule, Drucker und Düse gemerkt. „Profil wählen“ nimmt die Kalibrierung, die im Drucker gespeichert ist; „Wert setzen“ schreibt die Zahl direkt ins Fach.</span></div>
+            <div class="seg">
+              <button class:on={s.kMode === 'select'} onclick={() => save({ kMode: 'select' })}>Profil wählen</button>
+              <button class:on={s.kMode === 'set'} onclick={() => save({ kMode: 'set' })}>Wert setzen</button>
+              <button class:on={s.kMode === 'off'} onclick={() => save({ kMode: 'off' })}>Aus</button>
+            </div>
+          </div>
+          <label class="line check-line sub">
+            <div class="grow"><strong>K-Werte vom Drucker lernen</strong><span class="muted small">Kalibriert der Drucker ein Fach (oder wählst du in Bambu Studio ein Profil), merkt sich die Spule den Wert. So bleibt er auch nach dem Wechsel in ein anderes Fach.</span></div>
+            <input type="checkbox" class="toggle" checked={s.kLearn} onchange={(e) => save({ kLearn: checked(e) })} />
+          </label>
+          <div class="line">
             <div class="grow"><strong>Düse prüfen</strong><span class="muted small">Vergleicht vor dem Druck die Düse aus der Datei mit der eingebauten: Durchmesser und ob Edelstahl für CF- oder GF-Filament reicht.</span></div>
             <div class="seg">
               <button class:on={s.nozzleCheck === 'warn'} onclick={() => save({ nozzleCheck: 'warn' })}>Warnen</button>
@@ -656,6 +724,45 @@
             <div class="grow"><strong>Drucker</strong><span class="muted small">{app.data.printers.length ? `${app.data.printers.length} eingerichtet` : 'Noch keiner eingerichtet'}</span></div>
             <button class="btn sm" onclick={() => app.go('printers')}>Zu den Druckern</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Planung und Kosten -->
+      <section id="set-plan" class="group">
+        <h2>Planung und Kosten</h2>
+        <div class="panel box">
+          <label class="line check-line">
+            <div class="grow"><strong>Kosten je Datei zeigen</strong><span class="muted small">In Warteschlange, Archiv und Druckdialog: Material nach dem Preis der passenden Spule (sonst Durchschnitt des Materials){s.energyPrice > 0 ? ' und Strom' : ''}.</span></div>
+            <input type="checkbox" class="toggle" checked={s.showFileCost} onchange={(e) => save({ showFileCost: checked(e) })} />
+          </label>
+          <div class="line">
+            <div class="grow"><strong>Pause zwischen zwei Drucken</strong><span class="muted small">Für den Zeitplan der Warteschlange: Platte abnehmen, reinigen, aufheizen.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" max="240" step="5" value={s.planGapMin} onchange={(e) => save({ planGapMin: Math.max(0, Math.min(240, Math.round(num(e)))) })} />
+              <span class="unit">min</span>
+            </div>
+          </div>
+          <label class="line check-line sub" class:off={!s.quietHours}>
+            <div class="grow"><strong>Warnen, wenn ein Druck in die Ruhezeit läuft</strong><span class="muted small">{s.quietHours ? `Ruhezeit ${s.quietFrom} bis ${s.quietTo}, einstellbar unter „Hinweise“.` : 'Erst die Ruhezeit unter „Hinweise“ einschalten.'}</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.quietHours} checked={s.planWarnQuiet} onchange={(e) => save({ planWarnQuiet: checked(e) })} />
+          </label>
+          <div class="line">
+            <div class="grow"><strong>Nachkauf-Prognose: Zeitraum</strong><span class="muted small">Aus dem Verbrauch dieser Tage rechnet die App, wann eine Sorte leer ist.</span></div>
+            <div class="seg">
+              {#each [30, 90, 180, 365] as d}<button class:on={s.forecastDays === d} onclick={() => save({ forecastDays: d })}>{d} Tage</button>{/each}
+            </div>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Vorwarnung</strong><span class="muted small">Ab so vielen Tagen bis leer gilt eine Sorte als „bald leer“.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="1" max="180" step="1" value={s.forecastWarnDays} onchange={(e) => save({ forecastWarnDays: Math.max(1, Math.min(180, Math.round(num(e)))) })} />
+              <span class="unit">Tage</span>
+            </div>
+          </div>
+          <label class="line check-line sub">
+            <div class="grow"><strong>Auf die Einkaufsliste setzen</strong><span class="muted small">„Bald leer“ landet bei „Wird knapp“ auf der Übersicht, mit Shop-Link, auch wenn noch viel auf der Spule ist.</span></div>
+            <input type="checkbox" class="toggle" checked={s.forecastToCart} onchange={(e) => save({ forecastToCart: checked(e) })} />
+          </label>
         </div>
       </section>
 
@@ -747,6 +854,21 @@
             <input type="checkbox" class="toggle" checked={s.notifyAlmostDone} onchange={(e) => save({ notifyAlmostDone: checked(e) })} />
           </label>
           <label class="line check-line">
+            <div class="grow"><strong>Teil kann runter</strong><span class="muted small">Nach einem fertigen Druck, sobald das Druckbett abgekühlt ist. Abgekühlt löst sich das Teil leichter und die Platte verzieht sich nicht.</span></div>
+            <input type="checkbox" class="toggle" checked={s.coolNotify} onchange={(e) => save({ coolNotify: checked(e) })} />
+          </label>
+          <div class="line sub" class:off={!s.coolNotify}>
+            <div class="grow"><strong>Abgekühlt unter</strong><span class="muted small">PLA löst sich auf der Texturplatte meist ab etwa 30 °C, PETG eher bei Raumtemperatur.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="20" max="60" step="1" disabled={!s.coolNotify} value={s.coolTemp} onchange={(e) => save({ coolTemp: Math.max(20, Math.min(60, Math.round(num(e)))) })} />
+              <span class="unit">°C</span>
+            </div>
+          </div>
+          <label class="line check-line sub" class:off={!s.coolNotify}>
+            <div class="grow"><strong>Danach das Licht ausschalten</strong><span class="muted small">Die Kammerbeleuchtung geht aus, sobald der Hinweis kommt.</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.coolNotify} checked={s.coolLightOff} onchange={(e) => save({ coolLightOff: checked(e) })} />
+          </label>
+          <label class="line check-line">
             <div class="grow"><strong>Ruhezeit</strong><span class="muted small">In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben.</span></div>
             <input type="checkbox" class="toggle" checked={s.quietHours} onchange={(e) => save({ quietHours: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
@@ -814,6 +936,51 @@
       </section>
 
       <!-- Programme -->
+      <!-- Handy im Heimnetz -->
+      <section id="set-web" class="group">
+        <h2>Handy im Heimnetz</h2>
+        <div class="panel box">
+          <label class="line check-line">
+            <div class="grow"><strong>Seite fürs Handy</strong><span class="muted small">Status, Kamerabild, Pause und Abbrechen im Browser des Handys, solange es im selben WLAN ist. Beim ersten Einschalten fragt die Windows-Firewall nach; dort nur „Private Netzwerke“ erlauben.</span></div>
+            <input type="checkbox" class="toggle" checked={s.webEnabled} onchange={(e) => toggleWeb(checked(e))} />
+          </label>
+          {#if s.webEnabled}
+            <div class="line sub">
+              <div class="grow">
+                {#if web?.error}<strong class="badc">Läuft nicht</strong><span class="muted small">{web.error}</span>
+                {:else if web?.running}<strong>Erreichbar unter</strong>
+                  <span class="small urls">{#each web.urls as u}<button class="lnk" title="Adresse kopieren" onclick={() => { navigator.clipboard.writeText(u); app.toast('Adresse kopiert', 'ok') }}>{u}</button>{:else}<span class="muted">Kein Netzwerk gefunden</span>{/each}</span>
+                {:else}<strong>Startet …</strong>{/if}
+              </div>
+            </div>
+          {/if}
+          <div class="line sub" class:off={!s.webEnabled}>
+            <div class="grow"><strong>PIN</strong><span class="muted small">Mindestens 4 Zeichen. Das Handy bleibt 30 Tage angemeldet; nach 5 falschen Versuchen ist es einige Minuten gesperrt.</span></div>
+            <div class="input-group">
+              <input class="input pin" type={showPin ? 'text' : 'password'} autocomplete="off" maxlength="32" disabled={!s.webEnabled} value={s.webPin} onchange={(e) => save({ webPin: (e.currentTarget as HTMLInputElement).value.trim() })} />
+              <button class="btn icon sm" title={showPin ? 'PIN verbergen' : 'PIN zeigen'} disabled={!s.webEnabled} onclick={() => (showPin = !showPin)}><Icon name={showPin ? 'eyeOff' : 'eye'} size={15} /></button>
+            </div>
+            <button class="btn sm" disabled={!s.webEnabled} onclick={newPin}>Neue PIN</button>
+          </div>
+          <div class="line sub" class:off={!s.webEnabled}>
+            <div class="grow"><strong>Port</strong><span class="muted small">Nur ändern, wenn ein anderes Programm ihn schon nutzt.</span></div>
+            <input class="input num w" type="number" min="1024" max="65535" disabled={!s.webEnabled} value={s.webPort} onchange={(e) => save({ webPort: Math.max(1024, Math.min(65535, Math.round(num(e)))) })} />
+          </div>
+          <label class="line check-line sub" class:off={!s.webEnabled}>
+            <div class="grow"><strong>Steuern erlauben</strong><span class="muted small">Pause, Fortsetzen, Abbrechen und Licht. Aus: das Handy sieht nur zu.</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.webEnabled} checked={s.webControl} onchange={(e) => save({ webControl: checked(e) })} />
+          </label>
+          <label class="line check-line sub" class:off={!s.webEnabled}>
+            <div class="grow"><strong>Kamerabild zeigen</strong><span class="muted small">Ein Standbild alle paar Sekunden, damit das WLAN nicht leidet.</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.webEnabled} checked={s.webCamera} onchange={(e) => save({ webCamera: checked(e) })} />
+          </label>
+          <label class="line check-line sub" class:off={!s.webEnabled}>
+            <div class="grow"><strong>Nur aus dem eigenen Netz</strong><span class="muted small">Lässt nur private Adressen zu (192.168.…, 10.…, auch Tailscale). Aus nur, wenn du weißt, warum.</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.webEnabled} checked={s.webLanOnly} onchange={(e) => save({ webLanOnly: checked(e) })} />
+          </label>
+        </div>
+      </section>
+
       <section id="set-apps" class="group">
         <h2>Programme</h2>
         <div class="panel box">
@@ -1031,9 +1198,9 @@
         </div>
       {/snippet}
 
-      <!-- Info -->
+      <!-- Über -->
       <section id="set-about" class="group">
-        <h2>Info</h2>
+        <h2>Über Materialmanager</h2>
         <div class="panel box about">
           <div class="brand">
             <svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true">
@@ -1047,6 +1214,37 @@
             </div>
           </div>
           <p class="muted">Filament, Modelle und Drucker an einem Ort. Läuft komplett auf diesem PC: kein Konto, keine Cloud. Mit Bambu-Lab-Druckern spricht die App direkt im Heimnetz (LAN-Modus).</p>
+        </div>
+        <div class="panel box links">
+          {#each REPO_LINKS as l}
+            <button class="line lnkrow" onclick={() => call('app.openUrl', { url: l.url })}>
+              <span class="lic"><Icon name={l.icon} size={18} /></span>
+              <div class="grow"><strong>{l.label}</strong><span class="muted small">{l.hint}</span></div>
+              <Icon name="external" size={14} />
+            </button>
+          {/each}
+        </div>
+        <div class="panel box">
+          <div class="line">
+            <div class="grow">
+              <strong>Lizenz</strong>
+              <span class="muted small">GNU General Public License 3.0: frei nutzen, ändern und weitergeben, Änderungen bleiben unter derselben Lizenz.</span>
+            </div>
+            <button class="btn sm" onclick={() => call('app.openUrl', { url: REPO + '/blob/main/LICENSE' })}>Lizenztext <Icon name="external" size={12} /></button>
+          </div>
+          <div class="line">
+            <div class="grow">
+              <strong>Gebaut mit</strong>
+              <span class="muted small">.NET 10, WebView2, Svelte 5, MQTTnet, FluentFTP und ffmpeg, jeweils unter ihrer eigenen Lizenz. Die Fehlertexte der Drucker stammen von Bambu Lab.</span>
+            </div>
+            <button class="btn ghost sm" onclick={() => call('app.openUrl', { url: REPO + '/blob/main/THIRD-PARTY-NOTICES.md' })}>Lizenzen der Bausteine <Icon name="external" size={12} /></button>
+          </div>
+          <div class="line">
+            <div class="grow">
+              <strong>Kein Bezug zu Bambu Lab</strong>
+              <span class="muted small">Ein unabhängiges Projekt. Bambu Lab, Bambu Studio und AMS sind Marken der jeweiligen Inhaber.</span>
+            </div>
+          </div>
         </div>
       </section>
       <div style="height:40vh"></div>
@@ -1233,6 +1431,31 @@
   .about p {
     margin: 0;
     max-width: 62ch;
+  }
+  .lnkrow {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .lnkrow:hover {
+    background: var(--hover);
+  }
+  .lnkrow > :global(svg:last-child) {
+    color: var(--faint);
+  }
+  .lic {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .line.sub {
     padding-left: 22px;
@@ -1441,5 +1664,27 @@
     .toggle::after {
       transition: none;
     }
+  }
+  .urls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 2px;
+  }
+  .urls .lnk {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 13px;
+  }
+  .badc {
+    color: var(--bad);
+  }
+  .input.pin {
+    width: 150px;
+    letter-spacing: 0.12em;
   }
 </style>

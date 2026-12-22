@@ -44,8 +44,25 @@ public sealed class Spool
     /// <summary>Eigene Warngrenze in Gramm; null = die allgemeine aus den Einstellungen.</summary>
     public double? LowStock { get; set; }
     public List<DryEntry> Dryings { get; set; } = [];
+    /// <summary>Druckausgleich (K) je Drucker und Düse; die Sicherung der Kalibrierwerte.</summary>
+    public List<PaEntry> Pa { get; set; } = [];
+    /// <summary>Flussrate für das Studio-Profil; null = Vorgabe des Materials.</summary>
+    public double? FlowRatio { get; set; }
     /// <summary>Was mit der Spule passiert ist (Ort, Zustand, angelegt). Verbrauch steht in Usage.</summary>
     public List<SpoolEvent> Log { get; set; } = [];
+}
+
+public sealed class PaEntry
+{
+    public string PrinterId { get; set; } = "";
+    /// <summary>Düsendurchmesser wie der Drucker ihn meldet, z. B. "0.4".</summary>
+    public string Nozzle { get; set; } = "0.4";
+    public double K { get; set; }
+    /// <summary>Index des Kalibrierprofils im Drucker; null, wenn nur der Wert bekannt ist.</summary>
+    public int? CaliIdx { get; set; }
+    public string At { get; set; } = Now.Iso();
+    /// <summary>printer (vom Drucker gelernt) | manual</summary>
+    public string Source { get; set; } = "printer";
 }
 
 public sealed class DryEntry
@@ -183,6 +200,8 @@ public sealed class FileNote
     public string Path { get; set; } = "";
     public List<string> Tags { get; set; } = [];
     public string Note { get; set; } = "";
+    /// <summary>Projekt, zu dem die Datei gehört (frei benannt, eine je Datei).</summary>
+    public string Project { get; set; } = "";
     public bool Favorite { get; set; }
     public int Printed { get; set; }
     public string? LastPrinted { get; set; }
@@ -330,6 +349,46 @@ public sealed class Settings
     /// <summary>Zusätzlicher Ordner für die tägliche Sicherung (OneDrive, USB-Stick …); leer = nur im Programmordner.</summary>
     public string BackupFolder { get; set; } = "";
     public int BackupKeepDays { get; set; } = 14;
+
+    // ---- K-Wert (Druckausgleich)
+    /// <summary>select (Kalibrierprofil des Druckers wählen) | set (Wert direkt setzen) | off</summary>
+    public string KMode { get; set; } = "select";
+    /// <summary>K-Werte, die der Drucker für ein zugeordnetes Fach meldet, an der Spule merken.</summary>
+    public bool KLearn { get; set; } = true;
+
+    // ---- Nach dem Druck
+    /// <summary>Hinweis „Teil kann runter“, sobald das Druckbett abgekühlt ist.</summary>
+    public bool CoolNotify { get; set; } = true;
+    public int CoolTemp { get; set; } = 30;
+    public bool CoolLightOff { get; set; }
+
+    // ---- Taskleiste
+    public bool TaskbarProgress { get; set; } = true;
+
+    // ---- Zeitplan und Kosten
+    /// <summary>Minuten zwischen zwei Drucken (Platte abnehmen, Bett reinigen, Aufheizen).</summary>
+    public int PlanGapMin { get; set; } = 10;
+    public bool PlanWarnQuiet { get; set; } = true;
+    /// <summary>Kosten je Datei: Material immer, Strom nur mit Strompreis.</summary>
+    public bool ShowFileCost { get; set; } = true;
+
+    // ---- Nachkauf-Prognose
+    public int ForecastDays { get; set; } = 90;
+    public int ForecastWarnDays { get; set; } = 21;
+    public bool ForecastToCart { get; set; } = true;
+
+    // ---- Handy-Seite im Heimnetz
+    public bool WebEnabled { get; set; }
+    public int WebPort { get; set; } = 8787;
+    public string WebPin { get; set; } = "";
+    public bool WebControl { get; set; } = true;
+    public bool WebCamera { get; set; } = true;
+    /// <summary>Nur Geräte aus dem eigenen Netz (private Adressen) zulassen.</summary>
+    public bool WebLanOnly { get; set; } = true;
+
+    // ---- Sprache
+    /// <summary>de | en</summary>
+    public string Language { get; set; } = "de";
 }
 
 /// <summary>Eine Filamentmarke. Wird beim Anlegen einer Spule mit neuer Marke selbst ergänzt.</summary>

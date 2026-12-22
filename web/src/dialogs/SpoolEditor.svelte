@@ -7,7 +7,9 @@
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
   import { shopUrlFor, BRAND_NAMES, VARIANTS, type CatalogEntry } from '../lib/filaments'
   import type { Spool } from '../lib/types'
-  import { NAMED_COLORS, colorName, grams, meters } from '../lib/util'
+  import { NAMED_COLORS, colorName, grams, meters, date } from '../lib/util'
+  import { nozzleOf } from '../lib/insights'
+  import { exportStudioProfile } from '../lib/fileActions.svelte'
 
   const ed = app.spoolEditor!
   let s = $state<Spool>($state.snapshot(ed.spool) as Spool)
@@ -72,6 +74,17 @@
   }
 
   const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0)
+
+  // ---- K-Werte je Drucker und Düse
+  if (!s.pa) s.pa = []
+  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? 'Gelöschter Drucker'
+  function addK() {
+    const p = app.data.printers[0]
+    if (!p) return app.toast('Erst einen Drucker einrichten', 'info')
+    const nozzle = nozzleOf(app.printers[p.id])
+    if (s.pa!.some((e) => e.printerId === p.id && e.nozzle === nozzle)) return app.toast(`Für ${p.name} mit ${nozzle} mm gibt es schon einen Wert`, 'info')
+    s.pa!.push({ printerId: p.id, nozzle, k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
+  }
 
   async function save() {
     if (!valid || saving) return
@@ -244,6 +257,32 @@
             <div class="input-group"><input class="input num" type="number" step="0.01" bind:value={s.density} placeholder={mat ? String(mat.density) : '1,24'} /><span class="unit">g/cm³</span></div>
           </label>
           <label class="field">
+            <span>Flussrate</span>
+            <div class="input-group"><input class="input num" type="number" step="0.005" min="0.8" max="1.2" bind:value={s.flowRatio} placeholder="0,98" /><span class="unit">×</span></div>
+            <small>Für das Profil in Bambu Studio.</small>
+          </label>
+          <div class="field span2 kfield">
+            <span>K-Wert (Druckausgleich) <small class="faint">je Drucker und Düse</small></span>
+            {#if s.pa?.length}
+              <ul class="klist">
+                {#each s.pa as e, i (e.printerId + e.nozzle)}
+                  <li>
+                    {#if app.data.printers.length > 1}
+                      <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>
+                    {:else}<span class="grow ellipsis">{printerName(e.printerId)}</span>{/if}
+                    <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label="Düse" /><span class="unit">mm</span></div>
+                    <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="0.001" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = new Date().toISOString() }} /></div>
+                    <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? 'von Hand' : e.caliIdx != null ? `Profil ${e.caliIdx}` : 'gelernt'}</span>
+                    <button type="button" class="btn icon sm ghost" title="Entfernen" onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <small>Noch keiner. Kalibriert der Drucker ein Fach mit dieser Spule, merkt sie sich den Wert von selbst.</small>
+            {/if}
+            <button type="button" class="btn sm ghost addk" onclick={addK}><Icon name="plus" size={14} /> Wert eintragen</button>
+          </div>
+          <label class="field">
             <span>Geöffnet am</span>
             <input class="input" type="date" bind:value={s.openedAt} />
           </label>
@@ -282,6 +321,10 @@
   <datalist id="mm-locations">{#each locations as l}<option value={l}></option>{/each}</datalist>
 
   {#snippet footer()}
+    {#if !ed.isNew && !picking}
+      <button class="btn ghost" title="Filamentprofil für Bambu Studio oder OrcaSlicer speichern" onclick={() => exportStudioProfile($state.snapshot(s) as Spool)}><Icon name="export" size={16} /> Für Bambu Studio</button>
+      <span class="grow"></span>
+    {/if}
     <button class="btn ghost" onclick={() => (app.spoolEditor = null)}>Abbrechen</button>
     {#if !picking}
     <button class="btn primary" type="submit" form="spool-form" disabled={!valid || saving}>
@@ -292,6 +335,40 @@
 </Modal>
 
 <style>
+  .klist {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .klist li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .klist select {
+    flex: 1;
+    min-width: 0;
+  }
+  .klist .n {
+    width: 92px;
+  }
+  .klist .k {
+    width: 120px;
+  }
+  .klist .src {
+    width: 64px;
+  }
+  .addk {
+    align-self: flex-start;
+    margin-top: 6px;
+  }
+  .kfield {
+    display: flex;
+    flex-direction: column;
+  }
   .layout {
     display: grid;
     grid-template-columns: 230px 1fr;

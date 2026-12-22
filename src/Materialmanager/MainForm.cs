@@ -183,7 +183,7 @@ public sealed class MainForm : Form
         });
     }
 
-    public void TrayStatus(string text, string? updateVersion)
+    public void TrayStatus(string text, string? updateVersion, Util.Taskbar.State bar = Util.Taskbar.State.None, int percent = 0)
     {
         if (IsDisposed) return;
         try
@@ -192,6 +192,7 @@ public sealed class MainForm : Form
             {
                 _tray.SetStatus(text);
                 _tray.SetUpdate(updateVersion);
+                if (IsHandleCreated) Util.Taskbar.Set(Handle, bar, percent);
             });
         }
         catch (InvalidOperationException) { }

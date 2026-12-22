@@ -52,6 +52,13 @@
   const hasPrices = $derived(app.activeSpools.some((s) => s.price != null))
 
   const lows = $derived([...app.lowStock].sort((a, b) => a.remaining - b.remaining).slice(0, 6))
+  /** „Bald leer“ nach dem Verbrauch, nur wenn die Prognose auf die Einkaufsliste soll; je Sorte die leerste Spule. */
+  const soon = $derived(
+    app.data.settings.forecastToCart
+      ? app.soonEmpty.slice(0, Math.max(0, 6 - lows.length)).map((f) => ({ f, s: [...f.spools].sort((a, b) => a.remaining - b.remaining)[0] }))
+      : [],
+  )
+  const weeks = (d: number) => (d < 1 ? 'heute' : d < 14 ? `in ${Math.round(d)} Tagen` : `in ${Math.round(d / 7)} Wochen`)
   const running = $derived(app.printerList.filter((p) => p.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(p.stage)))
   const queueTime = $derived(queue.reduce((a, q) => a + (q.info?.printSec ?? 0), 0))
 
@@ -66,7 +73,7 @@
   async function copyShoppingList() {
     const seen = new Set<string>()
     const lines: string[] = []
-    for (const s of app.lowStock) {
+    for (const s of [...app.lowStock, ...soon.map((x) => x.s)]) {
       const key = `${s.brand}|${s.material}|${s.variant}|${s.colorName}`.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
@@ -238,13 +245,13 @@
       <div class="panel card">
         <div class="section-title">
           <h2>Wird knapp</h2>
-          {#if app.lowStock.length}
+          {#if app.lowStock.length || soon.length}
             <button class="btn ghost sm" title="Einkaufsliste in die Zwischenablage kopieren" onclick={copyShoppingList}><Icon name="copy" size={14} /> Liste</button>
           {:else}
             <span class="muted small">unter {grams(app.data.settings.lowStockGrams)}</span>
           {/if}
         </div>
-        {#if lows.length === 0}
+        {#if lows.length === 0 && soon.length === 0}
           <p class="muted">Alles gut gefüllt.</p>
         {:else}
           <ul class="lows">
@@ -254,6 +261,16 @@
                   <SpoolGraphic colors={s.colors} pct={pct(s)} size={34} variant={s.variant} />
                   <span class="grow"><strong>{s.colorName}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
                   <span class="num warnc">{grams(s.remaining)}</span>
+                </button>
+                <button class="buy" title="Nachkaufen: {shopUrlFor(s).label} öffnen" aria-label="Nachkaufen" onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
+              </li>
+            {/each}
+            {#each soon as { f, s } (f.key)}
+              <li class="soonrow">
+                <button onclick={() => app.openSpool(s.id)} title="{grams(f.perDay * 7)} je Woche verbraucht, noch {grams(f.remaining)}{f.spools.length > 1 ? ` auf ${f.spools.length} Spulen` : ''}">
+                  <SpoolGraphic colors={s.colors} pct={pct(s)} size={34} variant={s.variant} />
+                  <span class="grow"><strong>{s.colorName}</strong><br /><span class="muted small">{[s.brand, spoolTitle(s)].filter(Boolean).join(' ')}</span></span>
+                  <span class="soonc small">leer {weeks(f.days ?? 0)}</span>
                 </button>
                 <button class="buy" title="Nachkaufen: {shopUrlFor(s).label} öffnen" aria-label="Nachkaufen" onclick={() => call('app.openUrl', { url: shopUrlFor(s).url })}><Icon name="cart" size={16} /></button>
               </li>
@@ -611,5 +628,9 @@
   }
   .mats .bar {
     height: 8px;
+  }
+  .soonc {
+    color: var(--warn);
+    white-space: nowrap;
   }
 </style>

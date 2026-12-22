@@ -1,5 +1,6 @@
 import { call, on, inApp } from './api'
 import { dryState, lowLimit } from './util'
+import { forecasts, sortKey } from './insights'
 import type { AppInfo, AppState, Nozzle, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
 export type Page = 'home' | 'spools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
@@ -34,6 +35,9 @@ interface PromptReq {
 
 const emptyState: AppState = {
   settings: {
+    kMode: 'select', kLearn: true, coolNotify: true, coolTemp: 30, coolLightOff: false, taskbarProgress: true,
+    planGapMin: 10, planWarnQuiet: true, showFileCost: true, forecastDays: 90, forecastWarnDays: 21, forecastToCart: true,
+    webEnabled: false, webPort: 8787, webPin: '', webControl: true, webCamera: true, webLanOnly: true, language: 'de',
     theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200,
     defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
     queueFolder: '', downloadsFolder: '', notifyDownloads: true, archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], usageBooking: 'ask',
@@ -72,6 +76,9 @@ class AppStore {
   dryDialog = $state<string | null>(null)
   labelSpools = $state<string[] | null>(null)
   fileDrawer = $state<string | null>(null)
+  /** Abschnitt der Einstellungen, zu dem beim Öffnen gesprungen wird (Befehlssuche). */
+  settingsJump = $state<string | null>(null)
+  palette = $state(false)
   filesPath = $state<string | null>(null)
   spoolFilter = $state<{ material?: string; location?: string; low?: boolean } | null>(null)
   printerTab = $state<string | null>(null)
@@ -88,6 +95,20 @@ class AppStore {
   spoolsById = $derived(new Map(this.data.spools.map((s) => [s.id, s])))
   activeSpools = $derived(this.data.spools.filter((s) => s.status === 'active'))
   lowStock = $derived(this.activeSpools.filter((s) => s.remaining < lowLimit(s, this.data.settings)))
+  /** Nachkauf-Prognose je Sorte (Marke, Material, Variante, Farbe). */
+  forecast = $derived(forecasts(this.data.spools, this.data.usage, this.data.settings.forecastDays))
+  /** Sorten, die nach dem bisherigen Verbrauch bald leer sind, aber noch nicht unter der Warngrenze liegen. */
+  soonEmpty = $derived(
+    [...this.forecast.values()]
+      .filter((f) => f.days != null && f.days <= this.data.settings.forecastWarnDays)
+      .filter((f) => !f.spools.some((s) => this.lowStock.includes(s)))
+      .sort((a, b) => (a.days ?? 0) - (b.days ?? 0)),
+  )
+  forecastOf(s: Spool) {
+    return this.forecast.get(sortKey(s)) ?? null
+  }
+  /** Projekt je Dateipfad (klein geschrieben). */
+  projects = $derived(new Map((this.data.fileProjects ?? []).map((x) => [x.path.toLowerCase(), x.project])))
   dryDue = $derived(this.data.settings.dryReminder ? this.activeSpools.filter((s) => dryState(s, this.data.settings)?.due) : [])
   maintDue = $derived((this.data.maintenance ?? []).filter((m) => m.due))
   totalGrams = $derived(this.activeSpools.reduce((a, s) => a + s.remaining, 0))

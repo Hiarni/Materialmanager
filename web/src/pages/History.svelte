@@ -5,6 +5,7 @@
   import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
+  import { groupJobs, groupProjects, yearReview, type GroupStat } from '../lib/insights'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
   let viewer = $state<{ title: string; subtitle: string; items: MediaItem[]; start: number } | null>(null)
@@ -102,6 +103,22 @@
       top: Object.entries(app.data.jobs.filter((j) => j.result === 'finished' && inRange(j.startedAt)).reduce((m, j) => ((m[j.name] = (m[j.name] ?? 0) + 1), m), {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 6),
     }
   })
+  // ---- Nach Marke, Material, Projekt und Jahresrückblick
+  let groupBy = $state<'brand' | 'material' | 'project'>('brand')
+  const rangeJobs = $derived(app.data.jobs.filter((j) => inRange(j.startedAt)))
+  const groups = $derived<GroupStat[]>(
+    groupBy === 'project'
+      ? groupProjects(rangeJobs, app.projects, app.spoolsById, app.data.settings)
+      : groupJobs(rangeJobs, app.spoolsById, groupBy, app.data.settings),
+  )
+  const years = $derived([...new Set(app.data.jobs.map((j) => +j.startedAt.slice(0, 4)))].sort((a, b) => b - a))
+  let year = $state(new Date().getFullYear())
+  $effect(() => {
+    if (years.length && !years.includes(year)) year = years[0]
+  })
+  const review = $derived(yearReview(year, app.data.jobs, app.data.usage, app.data.spools, app.spoolsById, app.data.settings))
+  const failPct = (g: GroupStat) => (g.jobs ? Math.round((g.failed / g.jobs) * 100) : 0)
+
   const maxMonth = $derived(Math.max(1, ...stats.months.map((m) => m[1])))
   const maxMat = $derived(Math.max(1, ...stats.byMat.map((m) => m[1])))
 
@@ -281,6 +298,62 @@
               {#each stats.byFam as [f, g]}<li><span class="swatch" style:background={FAMILY_SWATCH[f]}></span>{f}<span class="grow"></span><span class="num muted">{grams(g)}</span></li>{/each}
             </ul>
           {:else}<p class="muted">Noch keine Daten.</p>{/if}
+        </div>
+        <div class="panel card wide">
+          <div class="ghead">
+            <h2>{groupBy === 'project' ? 'Nach Projekt' : groupBy === 'brand' ? 'Nach Marke' : 'Nach Material'}</h2>
+            <div class="seg sm">
+              <button class:on={groupBy === 'brand'} onclick={() => (groupBy = 'brand')}>Marke</button>
+              <button class:on={groupBy === 'material'} onclick={() => (groupBy = 'material')}>Material</button>
+              <button class:on={groupBy === 'project'} onclick={() => (groupBy = 'project')}>Projekt</button>
+            </div>
+          </div>
+          {#if groups.length}
+            <table class="gt">
+              <thead><tr><th>{groupBy === 'project' ? 'Projekt' : groupBy === 'brand' ? 'Marke' : 'Material'}</th><th class="r">Drucke</th><th>Fehldrucke</th><th class="r">Filament</th><th class="r">Stunden</th><th class="r">Kosten</th></tr></thead>
+              <tbody>
+                {#each groups as g (g.name)}
+                  <tr>
+                    <td><strong>{g.name}</strong></td>
+                    <td class="r num">{g.jobs}</td>
+                    <td><span class="fail"><i style:width="{failPct(g)}%" class:hi={failPct(g) >= 20}></i></span><span class="num small" class:badc={failPct(g) >= 20}>{g.failed ? `${g.failed} · ${failPct(g)} %` : '0'}</span></td>
+                    <td class="r num">{grams(g.grams)}</td>
+                    <td class="r num">{g.hours.toFixed(1)}</td>
+                    <td class="r num">{g.cost > 0 ? money(g.cost, app.data.settings.currency) : '–'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+            <p class="faint small">Fehldruck = vom Drucker abgebrochen oder von dir als Ausschuss bewertet. Ein Druck mit zwei Marken zählt bei beiden.{groupBy === 'project' ? ' Kosten mit Strom.' : ''}</p>
+          {:else}
+            <p class="muted">{groupBy === 'project' ? 'Noch keine Datei einem Projekt zugeordnet. Rechtsklick auf eine Datei im Archiv → „Zu Projekt hinzufügen“.' : 'Noch keine Drucke mit zugeordneten Spulen.'}</p>
+          {/if}
+        </div>
+        <div class="panel card wide review">
+          <div class="ghead">
+            <h2>Jahresrückblick</h2>
+            {#if years.length > 1}
+              <div class="seg sm">{#each years.slice(0, 5) as y}<button class:on={year === y} onclick={() => (year = y)}>{y}</button>{/each}</div>
+            {/if}
+          </div>
+          {#if review.jobs}
+            <div class="rv">
+              <div><strong class="display-num">{review.jobs}</strong><span class="muted small">Drucke, {review.ok} gelungen</span></div>
+              <div><strong class="display-num">{kg(review.grams)}<small> kg</small></strong><span class="muted small">Filament verdruckt</span></div>
+              <div><strong class="display-num">{Math.round(review.hours)}<small> h</small></strong><span class="muted small">gedruckt, {(review.hours / 24).toFixed(1)} Tage am Stück</span></div>
+              {#if review.cost > 0}<div><strong class="display-num">{money(review.cost, app.data.settings.currency)}</strong><span class="muted small">Material{app.data.settings.energyPrice > 0 ? ' und Strom' : ''}</span></div>{/if}
+            </div>
+            <ul class="facts">
+              {#if review.longest}<li><span class="muted">Längster Druck</span><strong>{review.longest.name}</strong><span class="num">{duration(review.longest.durationSec)}</span></li>{/if}
+              {#if review.busiestMonth}<li><span class="muted">Fleißigster Monat</span><strong>{new Date(review.busiestMonth[0] + '-01').toLocaleDateString('de-AT', { month: 'long' })}</strong><span class="num">{review.busiestMonth[1]} Drucke</span></li>{/if}
+              {#if review.topMaterial}<li><span class="muted">Liebstes Material</span><strong>{review.topMaterial}</strong><span></span></li>{/if}
+              {#if review.topColor}<li><span class="muted">Liebste Farbe</span><strong>{review.topColor}</strong><span></span></li>{/if}
+              {#if review.spoolsEmptied}<li><span class="muted">Spulen leer gedruckt</span><strong>{review.spoolsEmptied}</strong><span></span></li>{/if}
+              {#if review.firstPrint}<li><span class="muted">Erster Druck</span><strong>{date(review.firstPrint)}</strong><span></span></li>{/if}
+            </ul>
+          {:else}
+            <p class="muted">Für {year} gibt es noch keine Drucke.</p>
+          {/if}
         </div>
         <div class="panel card">
           <h2>Am häufigsten gedruckt</h2>
@@ -671,5 +744,96 @@
   }
   .plus {
     color: var(--ok);
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+  .ghead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .ghead h2 {
+    margin: 0;
+  }
+  .gt {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .gt th {
+    text-align: left;
+    font-weight: 560;
+    color: var(--muted);
+    font-size: 12px;
+    padding: 0 8px 6px;
+  }
+  .gt td {
+    padding: 7px 8px;
+    border-top: 1px solid var(--line);
+  }
+  .gt .r {
+    text-align: right;
+  }
+  .fail {
+    display: inline-block;
+    width: 70px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hover);
+    margin-right: 8px;
+    vertical-align: middle;
+    overflow: hidden;
+  }
+  .fail i {
+    display: block;
+    height: 100%;
+    background: var(--muted);
+  }
+  .fail i.hi {
+    background: var(--bad);
+  }
+  .badc {
+    color: var(--bad);
+  }
+  .rv {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .rv div {
+    display: flex;
+    flex-direction: column;
+  }
+  .rv strong {
+    font-size: 30px;
+    line-height: 1.1;
+  }
+  .rv small {
+    font-size: 15px;
+  }
+  .facts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 0 28px;
+  }
+  .facts li {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 7px 0;
+    border-top: 1px solid var(--line);
+    align-items: baseline;
+  }
+  .facts strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

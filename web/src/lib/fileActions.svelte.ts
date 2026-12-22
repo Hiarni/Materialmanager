@@ -1,6 +1,6 @@
 import { app } from './state.svelte'
 import { call } from './api'
-import type { FileEntry } from './types'
+import type { FileEntry, Spool } from './types'
 import type { MenuItem } from './components/ContextMenu.svelte'
 import { fileStem } from './util'
 
@@ -120,6 +120,18 @@ export function fileMenu(e: FileEntry, selection: string[], opts: { onOpen?: () 
   if (!e.isDir) {
     const fav = !!e.note?.favorite
     items.push({ label: fav ? 'Favorit entfernen' : 'Als Favorit merken', icon: 'star', run: async () => { await call('files.note', { path: e.path, favorite: !fav }); opts.onChanged?.() }, disabled: many })
+    items.push({ label: many ? `Projekt für ${selection.length} festlegen …` : e.note?.project ? `Projekt: ${e.note.project} …` : 'Zu Projekt hinzufügen …', icon: 'folder2', run: async () => {
+      const n = await app.prompt('Projekt', 'Name des Projekts; leer lassen nimmt die Datei aus dem Projekt', e.note?.project ?? '')
+      if (n == null) return
+      await app.run('files.notes', { paths: selection, project: n.trim() }, n.trim() ? `Im Projekt „${n.trim()}“` : 'Aus dem Projekt genommen')
+      opts.onChanged?.()
+    } })
+    items.push({ label: many ? `Schlagwort für ${selection.length} …` : 'Schlagwort hinzufügen …', icon: 'tag', run: async () => {
+      const n = await app.prompt('Schlagwort hinzufügen', 'z. B. Geschenk, Ersatzteil, Gridfinity', '')
+      if (!n?.trim()) return
+      await app.run('files.notes', { paths: selection, addTag: n.trim() }, `#${n.trim()} hinzugefügt`)
+      opts.onChanged?.()
+    } })
   }
   items.push({ sep: true })
   items.push({ label: many ? `${selection.length} löschen` : 'Löschen', icon: 'trash', danger: true, hint: 'Entf', run: async () => { if (await remove(selection)) opts.onChanged?.() } })
@@ -128,4 +140,17 @@ export function fileMenu(e: FileEntry, selection: string[], opts: { onOpen?: () 
 
 export function displayName(e: FileEntry) {
   return e.isDir ? e.name : fileStem(e.name)
+}
+
+/** Filamentprofil einer Spule für Bambu Studio / OrcaSlicer speichern. */
+export async function exportStudioProfile(s: Spool) {
+  const { studioProfile, profileFileName } = await import('./studio')
+  const { nozzleOf, savedK } = await import('./insights')
+  const mat = app.info?.catalog.materials.find((m) => m.name.toLowerCase() === s.material.trim().toLowerCase())
+  const p = app.data.printers[0]
+  const k = p ? savedK(s, p.id, nozzleOf(app.printers[p.id]))?.k ?? null : null
+  const json = JSON.stringify(studioProfile(s, mat, { k }), null, 4)
+  const saved = await app.run<string | null>('data.saveText', { title: 'Filamentprofil speichern', filter: 'Bambu-Studio-Profil|*.json', name: profileFileName(s), content: json, bom: false })
+  if (saved !== undefined && saved !== null)
+    app.toast('Profil gespeichert. In Bambu Studio: Datei → Importieren → Konfiguration importieren.', 'ok')
 }

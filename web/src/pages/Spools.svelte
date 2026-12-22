@@ -8,6 +8,7 @@
   import type { BrandInfo, Spool } from '../lib/types'
   import { grams, pct, spoolTitle, colorFamily, FAMILY_SWATCH, relative, money, pricePerKg, toCsv, today, lowLimit, date, kg } from '../lib/util'
   import { brandShop, catalogSorts } from '../lib/filaments'
+  import { exportStudioProfile } from '../lib/fileActions.svelte'
 
   let query = $state('')
   let material = $state<string | null>(app.spoolFilter?.material ?? null)
@@ -30,6 +31,7 @@
   const cardSize = $derived(s.spoolCardSize || 184)
   const browse = $derived(forceAll || query.trim() ? 'all' : s.spoolBrowse)
   const isLowSpool = (x: Spool) => x.status === 'active' && x.remaining < lowLimit(x, s)
+  const daysText = (d: number | null | undefined) => d == null ? '–' : d < 1 ? 'heute' : d < 14 ? `${Math.round(d)} Tagen` : d < 90 ? `${Math.round(d / 7)} Wochen` : d < 730 ? `${Math.round(d / 30)} Monaten` : 'über 2 Jahre'
   const NO_BRAND = '\u0000'
   const sortKey = (m: string, v: string) => `${m}|${v}`
   const sortName = (m: string, v: string) => [m, v].filter(Boolean).join(' ')
@@ -228,6 +230,7 @@
         { label: 'Wiegen', icon: 'scale', run: () => (app.weighDialog = x.id), disabled: many },
         { label: 'Duplizieren', icon: 'copy', run: () => app.run('spools.duplicate', { id: x.id, count: 1 }, 'Spule dupliziert'), disabled: many },
         { label: 'Nachkaufen', icon: 'cart', run: () => window.open(shopFor(x), '_blank'), disabled: many },
+        { label: 'Für Bambu Studio exportieren', icon: 'export', run: () => exportStudioProfile(x), disabled: many },
         { sep: true },
         { label: many ? `Etiketten drucken (${ids.length})` : 'Etikett drucken', icon: 'qr', run: () => (app.labelSpools = ids) },
         { label: 'Ort festlegen …', icon: 'pin', run: () => setLocation(ids) },
@@ -312,6 +315,7 @@
     { id: 'price', label: 'Preis', width: 80, align: 'right', hidden: true, sort: (a, b) => (a.price ?? 0) - (b.price ?? 0) },
     { id: 'bought', label: 'Gekauft', width: 100, hidden: true, sort: (a, b) => (a.purchaseDate ?? '').localeCompare(b.purchaseDate ?? '') },
     { id: 'shop', label: 'Shop', width: 120, hidden: true },
+    { id: 'forecast', label: 'Leer in', width: 100, align: 'right', sort: (a, b) => (app.forecastOf(a)?.days ?? 1e9) - (app.forecastOf(b)?.days ?? 1e9) },
     { id: 'used', label: 'Zuletzt benutzt', width: 130, sort: (a, b) => (a.lastUsedAt ?? '').localeCompare(b.lastUsedAt ?? '') },
     { id: 'added', label: 'Angelegt', width: 110, hidden: true, sort: (a, b) => a.createdAt.localeCompare(b.createdAt) },
     { id: 'opened', label: 'Geöffnet', width: 110, hidden: true, sort: (a, b) => (a.openedAt ?? '').localeCompare(b.openedAt ?? '') },
@@ -570,6 +574,7 @@
           {:else if c === 'price'}<span class="num">{money(x.price, s.currency)}</span>
           {:else if c === 'bought'}<span class="muted">{date(x.purchaseDate)}</span>
           {:else if c === 'shop'}<span class="muted">{x.shop || '–'}</span>
+          {:else if c === 'forecast'}{@const f = app.forecastOf(x)}<span class="num" class:muted={!f?.days || f.days > s.forecastWarnDays} class:soon={f?.days != null && f.days <= s.forecastWarnDays} title={f?.perDay ? `${grams(f.perDay * 7)} je Woche verbraucht, ${f.spools.length > 1 ? `${f.spools.length} Spulen dieser Sorte` : 'eine Spule'}` : 'Im Zeitraum nicht verbraucht'}>{daysText(f?.days)}</span>
           {:else if c === 'used'}<span class="muted">{relative(x.lastUsedAt)}</span>
           {:else if c === 'added'}<span class="muted">{date(x.createdAt)}</span>
           {:else if c === 'opened'}<span class="muted">{date(x.openedAt)}</span>
@@ -866,6 +871,9 @@
   }
   .amount .display-num {
     font-size: 21px;
+  }
+  .soon {
+    color: var(--warn);
   }
   .low {
     color: var(--warn);

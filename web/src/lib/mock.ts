@@ -68,6 +68,7 @@ function makeSpools(): Spool[] {
     favorite: i === 0 || i === 6, rfidUuid: brand === 'Bambu Lab' ? 'RF' + i : null, trayInfoIdx: null,
     openedAt: iso((30 + i) * DAY), driedAt: null, tags: [], createdAt: iso((40 + i * 9) * DAY), updatedAt: iso(i * DAY),
     lastUsedAt: i < 9 ? iso(i * 0.7 * DAY) : null,
+    pa: i < 5 ? [{ printerId: 'pr1', nozzle: '0.4', k: [0.02, 0.022, 0.035, 0.018, 0.04][i], caliIdx: i < 3 ? i + 1 : null, at: iso((i + 2) * DAY), source: (i === 3 ? 'manual' : 'printer') as 'manual' | 'printer' }] : [],
   }))
 }
 
@@ -121,7 +122,8 @@ function entry(name: string, dir: string, location: FileEntry['location']): File
     path: dir + '\\' + name, name, ext, kind: ext, isDir: false, size: 380000 + i * 91000,
     modified: iso(i * 2.3 * DAY), count: null, thumb: modelSvg(COLORS[i % COLORS.length], MODELS[i][2]),
     needsRender: false, location, info: info(name, i),
-    note: i === 3 ? { path: '', tags: ['Geschenk'], note: 'Für Leon, in Grün drucken', favorite: true, printed: 2, lastPrinted: iso(12 * DAY) } : null,
+    note: i === 3 ? { path: '', tags: ['Geschenk'], project: 'Weihnachten', note: 'Für Leon, in Grün drucken', favorite: true, printed: 2, lastPrinted: iso(12 * DAY) }
+      : i % 4 === 1 ? { path: '', tags: ['Werkstatt'], project: 'Werkstatt-Ordnung', note: '', favorite: false, printed: 1, lastPrinted: iso(20 * DAY) } : null,
   }
 }
 
@@ -162,6 +164,7 @@ function trays(): TrayState[] {
       slot: `ams:0:${t}`, amsId: 0, trayId: t, empty, type: s.material, subBrand: s.variant, color: s.colors[0], colors: s.colors,
       remain: Math.round((s.remaining / s.netWeight) * 100), uuid: s.rfidUuid, tagUid: null, infoIdx: null, nozzleMin: 190, nozzleMax: 230,
       weight: 1000, diameter: 1.75, rfid: s.brand === 'Bambu Lab', active: t === 4, spoolId: s.id,
+      k: [0.02, 0.022, 0.035, 0.02, 0.04, 0.02, 0.02, 0.02, 0.02][t], caliIdx: t < 3 ? t + 1 : -1,
     }
   })
 }
@@ -183,7 +186,7 @@ function printer(pct: number): PrinterStatus {
       { code: '0700-2000-0002-0003', url: 'https://wiki.bambulab.com/', text: 'Das Trockenmittel im AMS ist feucht. Bitte tauschen oder trocknen.', severity: 'common' },
       { code: '0500-0300-0002-0002', url: 'https://wiki.bambulab.com/', text: 'Die Kamera des Werkzeugkopfs ist verschmutzt, die Erkennung der ersten Schicht ist ungenauer.', severity: 'info' },
     ],
-    nozzleDiameter: '0.4', nozzleType: 'hardened_steel', recording: true, recordingSince: iso(pct * 4.6 * 60000), recordingManual: false,
+    nozzleDiameter: '0.4', nozzleType: 'hardened_steel', skippedObjects: [], recording: true, recordingSince: iso(pct * 4.6 * 60000), recordingManual: false,
   }
 }
 
@@ -239,6 +242,9 @@ export function createMock(dispatch: Dispatch) {
       sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
       nozzleCheck: 'warn', pushDiscord: '', pushNtfy: '', pushTelegramToken: '', pushTelegramChat: '', pushEvents: ['done', 'failed', 'almost', 'firstlayer', 'low', 'maint'], pushPhoto: true, pushQuiet: true,
       almostDoneMinutes: 10, notifyAlmostDone: false, jobPhoto: true, firstLayerPhoto: false, photoKeepDays: 365, fetchTimelapse: true, timelapseFolder: '', deleteTimelapseOnPrinter: false,
+      kMode: 'select', kLearn: true, coolNotify: true, coolTemp: 30, coolLightOff: false, taskbarProgress: true,
+      planGapMin: 10, planWarnQuiet: true, showFileCost: true, forecastDays: 90, forecastWarnDays: 21, forecastToCart: true,
+      webEnabled: true, webPort: 8787, webPin: '482915', webControl: true, webCamera: true, webLanOnly: true, language: 'de',
       recordVideo: true, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupKeepDays: 14,
     },
     spools, usage, jobs,
@@ -248,6 +254,7 @@ export function createMock(dispatch: Dispatch) {
       { name: 'Fiberlogy', url: 'https://fiberlogy.com/en/', notes: 'Noch nichts im Regal, nur gemerkt', sorts: [{ material: 'PETG', variant: 'Easy PET-G' }] },
     ],
     nozzles: makeNozzles(),
+    fileProjects: MODELS.map((m, i) => ({ path: ADIR + '\\' + m[0], project: i === 3 ? 'Weihnachten' : i % 4 === 1 ? 'Werkstatt-Ordnung' : i % 5 === 2 ? 'Gartenhaus' : '' })).filter((x) => x.project),
     scheduled: [
       { id: 'sc1', path: QDIR + '\\' + QUEUE[1], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(3600000) },
     ],
@@ -451,6 +458,16 @@ export function createMock(dispatch: Dispatch) {
     'data.saveText': () => null,
     'data.readText': () => null,
     'push.test': () => ({ errors: [] }),
+    'web.status': () => ({ running: state.settings.webEnabled, port: state.settings.webPort, urls: [`http://192.168.1.42:${state.settings.webPort}`], error: null }),
+    'web.newPin': () => String(100000 + Math.floor(Math.random() * 900000)),
+    'printer.applyK': () => null,
+    'printer.learnK': () => 0.02,
+    'printer.objects': () => ({ plate: 1, objects: ['Drache Körper', 'Flügel links', 'Flügel rechts', 'Schwanz', 'Sockel'].map((name, i) => ({ id: 100 + i * 17, name, skipped: false })) }),
+    'printer.skip': () => null,
+    'files.collections': () => ({ projects: [{ name: 'Weihnachten', count: 1 }, { name: 'Werkstatt-Ordnung', count: 3 }], tags: [{ name: 'Werkstatt', count: 3 }, { name: 'Geschenk', count: 1 }] }),
+    'files.inCollection': (p) => MODELS.filter((_, i) => (p.project === 'Weihnachten' || p.tag === 'Geschenk' ? i === 3 : i % 4 === 1)).map((m) => entry(m[0], LIB + '\\' + m[1], 'library')),
+    'files.notes': () => null,
+    'files.renameCollection': () => null,
     'hms.refresh': () => ({ count: 2423 }),
     'backup.now': () => [info.backups],
     'record.cleanup': () => 0,

@@ -6,6 +6,7 @@
   import Overlays from './lib/components/Overlays.svelte'
   import { reportDuplicates } from './lib/fileActions.svelte'
   import SpoolGraphic from './lib/components/SpoolGraphic.svelte'
+  import CommandPalette from './lib/components/CommandPalette.svelte'
   import Home from './pages/Home.svelte'
   import Spools from './pages/Spools.svelte'
   import Files from './pages/Files.svelte'
@@ -102,6 +103,12 @@
   // Tastenkürzel Strg+1..7, Strg+B klappt die Seitenleiste
   function keys(e: KeyboardEvent) {
     if (scanner(e)) return
+    // Strg+K (oder Strg+P wie in vielen Programmen): Befehle und Suche
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
+      app.palette = !app.palette
+      e.preventDefault()
+      return
+    }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
       toggleSidebar()
       e.preventDefault()
@@ -180,6 +187,11 @@
           </div>
         {/if}
       </div>
+
+      <button class="finder" class:icon={collapsed} onclick={() => (app.palette = true)} title="Suchen und Befehle (Strg+K)">
+        <Icon name="search" size={16} />
+        {#if !collapsed}<span class="grow">Suchen</span><span class="kbd">Strg K</span>{/if}
+      </button>
 
       <div class="links">
         {#each nav as n}
@@ -265,6 +277,7 @@
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}
   {#if app.dryDialog}<DryDialog id={app.dryDialog} />{/if}
   {#if app.labelSpools}<LabelPrint ids={app.labelSpools} />{/if}
+  {#if app.palette}<CommandPalette onclose={() => (app.palette = false)} />{/if}
 {/if}
 
 <Overlays />
@@ -389,6 +402,33 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .finder {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 34px;
+    margin: 0 0 10px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--hover);
+    color: var(--muted);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .finder:hover {
+    color: var(--text);
+    border-color: var(--line-2, var(--line));
+  }
+  .finder.icon {
+    justify-content: center;
+    padding: 0;
+  }
+  .finder .kbd {
+    font-size: 10.5px;
   }
   .link {
     display: flex;

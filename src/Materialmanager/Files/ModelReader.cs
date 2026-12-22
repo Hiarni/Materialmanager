@@ -30,6 +30,8 @@ public sealed class PlateInfo
     public List<FilamentUse> Filaments { get; set; } = [];
 }
 
+public sealed record PlateObject(int Id, string Name);
+
 public sealed class ModelInfo
 {
     public string Kind { get; set; } = "other";
@@ -69,6 +71,25 @@ public static class ModelReader
     }
 
     public static bool IsModelFile(string path) => KindOf(path) is "3mf" or "stl" or "obj" or "step" or "gcode" or "cad";
+
+    /// <summary>Objekte einer geslicten Platte (identify_id und Name) für „Objekte überspringen“.</summary>
+    public static List<PlateObject> PlateObjects(string path, int plate)
+    {
+        using var zip = ZipFile.OpenRead(path);
+        var e = zip.GetEntry("Metadata/slice_info.config");
+        if (e == null) return [];
+        using var s = e.Open();
+        var x = XDocument.Load(s);
+        var p = x.Descendants("plate").FirstOrDefault(pl =>
+            pl.Elements("metadata").Any(m => (string?)m.Attribute("key") == "index" && (string?)m.Attribute("value") == plate.ToString()))
+            ?? x.Descendants("plate").FirstOrDefault();
+        if (p == null) return [];
+        return p.Elements("object")
+            .Select(o => (Id: ToInt((string?)o.Attribute("identify_id")), Name: (string?)o.Attribute("name") ?? ""))
+            .Where(o => o.Id != null)
+            .Select(o => new PlateObject(o.Id!.Value, o.Name))
+            .ToList();
+    }
 
     public static ModelInfo Read(string path)
     {

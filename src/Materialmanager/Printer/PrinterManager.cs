@@ -31,6 +31,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly object _enrichGate = new();
     // Je Druck nur einmal: „fast fertig“ und Foto nach der ersten Schicht
     private readonly ConcurrentDictionary<string, byte> _almostSent = new();
+    /// <summary>Drucker, deren Bett nach dem Druck beobachtet wird: (seit, Name des Drucks).</summary>
+    private readonly ConcurrentDictionary<string, (DateTime Since, string Name)> _coolWatch = new();
     private readonly ConcurrentDictionary<string, byte> _firstLayerSent = new();
     // Zeitraffer, die beim Druckstart schon auf dem Drucker lagen
     private readonly ConcurrentDictionary<string, HashSet<string>> _timelapseBefore = new();
@@ -224,11 +226,43 @@ public sealed class PrinterManager : IAsyncDisposable
                     t.SpoolId = link.SpoolId;
             }
         }
+        // K-Werte merken, die der Drucker für zugeordnete Fächer meldet (nur echte Kalibrierungen, nicht den Standard)
+        if (s.KLearn)
+        {
+            var nozzle = NozzleOf(st);
+            var learn = trays.Where(t => t.SpoolId != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0).ToList();
+            if (learn.Count > 0)
+            {
+                var known = _store.Read(d => learn.ToDictionary(t => t.Slot, t =>
+                    d.Spools.FirstOrDefault(x => x.Id == t.SpoolId)?.Pa.FirstOrDefault(e => e.PrinterId == st.Id && e.Nozzle == nozzle)));
+                foreach (var t in learn)
+                {
+                    var e = known[t.Slot];
+                    if (e != null && Math.Abs(e.K - t.K!.Value) < 0.0005 && e.CaliIdx == t.CaliIdx) continue;
+                    var (sid, k, idx) = (t.SpoolId!, t.K!.Value, t.CaliIdx);
+                    changes.Add(d =>
+                    {
+                        var sp = d.Spools.FirstOrDefault(x => x.Id == sid);
+                        if (sp == null) return;
+                        sp.Pa.RemoveAll(x => x.PrinterId == st.Id && x.Nozzle == nozzle);
+                        sp.Pa.Add(new PaEntry { PrinterId = st.Id, Nozzle = nozzle, K = Math.Round(k, 4), CaliIdx = idx, Source = "printer" });
+                    });
+                }
+            }
+        }
         if (changes.Count > 0)
             _store.Write(d => { foreach (var c in changes) c(d); });
         if (created.Count > 0)
             Notify?.Invoke("toast", new { kind = "info", text = $"Neue Bambu-Spule erkannt und angelegt: {string.Join(", ", created)}" });
         return st;
+    }
+
+    /// <summary>Düsendurchmesser als Text wie der Drucker ihn meldet ("0.4"); bei zwei Düsen die erste.</summary>
+    public static string NozzleOf(PrinterStatus st)
+    {
+        var raw = st.NozzleDiameter ?? st.Nozzles.FirstOrDefault(n => !string.IsNullOrEmpty(n.Diameter))?.Diameter ?? "0.4";
+        return double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0
+            ? d.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) : "0.4";
     }
 
     private static Spool SpoolFromTray(TrayState t, Settings s)
@@ -283,8 +317,24 @@ public sealed class PrinterManager : IAsyncDisposable
             {
                 var result = st.Stage switch { "FINISH" => "finished", "FAILED" => "failed", _ => "cancelled" };
                 Finish(running, result, st);
+                if (result == "finished" && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
         }
+        WatchCooling(p, st, printing);
+    }
+
+    /// <summary>„Teil kann runter“: einmal melden, sobald das Bett nach einem fertigen Druck unter die Grenze fällt.</summary>
+    private void WatchCooling(BambuPrinter p, PrinterStatus st, bool printing)
+    {
+        if (!_coolWatch.TryGetValue(st.Id, out var w)) return;
+        var s = _store.Read(d => d.Settings);
+        if (printing || !s.CoolNotify || DateTime.Now - w.Since > TimeSpan.FromHours(4)) { _coolWatch.TryRemove(st.Id, out _); return; }
+        if (st.Bed is not double bed || bed > s.CoolTemp) return;
+        if (!_coolWatch.TryRemove(st.Id, out _)) return;
+        var name = Library.StripExt(w.Name);
+        Notify?.Invoke("printer.cooled", new { id = st.Id, printer = st.Name, name, temp = Math.Round(bed) });
+        PushRequest?.Invoke("cooled", "Teil kann runter", $"{name} auf {st.Name}: Druckbett hat {Math.Round(bed)} °C", "ok", null);
+        if (s.CoolLightOff && st.Light == true) _ = p.SetLight(false).ContinueWith(t => Log.Error("Licht", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
     }
 
     private string StartJob(BambuPrinter p, PrinterStatus st)

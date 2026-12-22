@@ -7,7 +7,8 @@
   import FileThumb from '../lib/components/FileThumb.svelte'
   import type { FileEntry, ModelInfo, PrintJob } from '../lib/types'
   import { matchStock } from '../lib/match'
-  import { duration, grams, bytes, date, fileStem, debounce } from '../lib/util'
+  import { duration, grams, bytes, date, fileStem, debounce, money } from '../lib/util'
+  import { fileCost } from '../lib/insights'
   import { canPrint, startPrint, enqueue, archive, rename, remove } from '../lib/fileActions.svelte'
 
   let { path, onchanged }: { path: string; onchanged?: () => void } = $props()
@@ -20,6 +21,8 @@
   let mode = $state<'image' | '3d'>('image')
   let note = $state('')
   let tags = $state('')
+  let project = $state('')
+  const knownProjects = $derived([...new Set((app.data.fileProjects ?? []).map((x) => x.project))].sort((a, b) => a.localeCompare(b)))
   let error = $state('')
 
   async function load() {
@@ -31,6 +34,7 @@
       plateUrl = d.plateUrl
       note = d.entry.note?.note ?? ''
       tags = d.entry.note?.tags.join(', ') ?? ''
+      project = d.entry.note?.project ?? ''
       const first = d.info.plates.find((p) => p.sliced) ?? d.info.plates[0]
       plate = first?.index ?? 1
       error = ''
@@ -50,11 +54,12 @@
   const current = $derived(info?.plates.find((p) => p.index === plate))
   const needs = $derived(current?.filaments.filter((f) => f.grams > 0) ?? [])
   const stock = $derived(matchStock(needs, app.data.spools))
+  const cost = $derived(app.data.settings.showFileCost && info ? fileCost(needs, current?.printSec ?? info.printSec, app.data.spools, app.data.settings) : null)
   const mainColor = $derived(needs[0]?.color ?? info?.filaments[0]?.color ?? '#C9D1DC')
 
   const saveNote = debounce(async () => {
     try {
-      await call('files.note', { path, note, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) })
+      await call('files.note', { path, note, project: project.trim(), tags: tags.split(',').map((t) => t.trim()).filter(Boolean) })
     } catch (e) {
       app.error(e)
     }
@@ -194,11 +199,14 @@
       <dt>Größe</dt><dd>{bytes(entry.size)}</dd>
       <dt>Geändert</dt><dd>{date(entry.modified, true)}</dd>
       {#if entry.note?.printed}<dt>Gedruckt</dt><dd>{entry.note.printed}×, zuletzt {date(entry.note.lastPrinted)}</dd>{/if}
+      {#if cost && cost.total > 0}<dt>Kosten</dt><dd title={cost.estimated ? 'Teils mit dem Durchschnittspreis des Materials gerechnet' : ''}>{cost.estimated || cost.unknown ? 'etwa ' : ''}{money(cost.total, app.data.settings.currency)}<span class="faint small"> · Material {money(cost.material, app.data.settings.currency)}{cost.energy ? `, Strom ${money(cost.energy, app.data.settings.currency)}` : ''}</span></dd>{/if}
     </dl>
 
     <h3 class="sub">Notizen</h3>
     <textarea class="input" rows="3" bind:value={note} oninput={saveNote} placeholder="z. B. Stützen nötig, mit 4 Wänden drucken"></textarea>
     <input class="input tags" bind:value={tags} oninput={saveNote} placeholder="Schlagwörter, mit Komma getrennt" />
+    <input class="input tags" list="mm-projects" bind:value={project} oninput={saveNote} placeholder="Projekt, z. B. Gartenhaus" />
+    <datalist id="mm-projects">{#each knownProjects as p}<option value={p}></option>{/each}</datalist>
 
     {#if jobs.length}
       <h3 class="sub">Bisherige Drucke</h3>

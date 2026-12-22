@@ -6,6 +6,8 @@
   import type { TrayState } from '../lib/types'
   import { grams, pct, spoolTitle, colorDistance, colorName } from '../lib/util'
   import { sameType } from '../lib/match'
+  import { nozzleOf, savedK } from '../lib/insights'
+  import { date } from '../lib/util'
 
   let { printerId, tray, onclose }: { printerId: string; tray: TrayState; onclose: () => void } = $props()
 
@@ -22,6 +24,30 @@
       .sort((a, b) => a.score - b.score)
       .map((x) => x.s)
   })
+
+  // ---- K-Wert (Druckausgleich)
+  const printer = $derived(app.printers[printerId])
+  const nozzle = $derived(nozzleOf(printer))
+  const chosenSpool = $derived(chosen ? app.spoolsById.get(chosen) ?? null : null)
+  const stored = $derived(savedK(chosenSpool, printerId, nozzle))
+  const trayK = $derived(tray.k != null && tray.k > 0 ? tray.k : null)
+  const isDefault = $derived(tray.caliIdx == null || tray.caliIdx < 0)
+  const linked = $derived(!!chosen && chosen === tray.spoolId)
+  const kModeText = $derived(
+    app.data.settings.kMode === 'off' ? 'Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).'
+    : !stored ? 'Ohne gespeicherten Wert bleibt der K-Wert im Fach, wie er ist.'
+    : app.data.settings.kMode === 'select' && stored.caliIdx != null ? `Beim Übernehmen wählt die App das Kalibrierprofil ${stored.caliIdx} im Drucker.`
+    : 'Beim Übernehmen schreibt die App den gespeicherten Wert direkt ins Fach.',
+  )
+
+  async function learnK() {
+    const k = await app.run<number>('printer.learnK', { id: printerId, slot: tray.slot })
+    if (k != null) app.toast(`K ${k.toFixed(3)} an der Spule gespeichert`, 'ok')
+  }
+
+  async function applyK() {
+    await app.run('printer.applyK', { id: printerId, slot: tray.slot }, 'K-Wert ans Fach gesendet')
+  }
 
   async function save() {
     await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? 'Spule zugeordnet' : 'Zuordnung entfernt')
@@ -68,6 +94,25 @@
       </button>
     {/each}
   </div>
+  {#if !tray.empty && (trayK != null || stored)}
+    <div class="kbox">
+      <div class="kcol">
+        <span class="muted small">Im Fach (Drucker)</span>
+        <strong class="num">{trayK != null ? trayK.toFixed(3) : '–'}</strong>
+        <span class="faint small">{trayK == null ? 'nicht gemeldet' : isDefault ? 'Standardwert' : `Profil ${tray.caliIdx}`}</span>
+      </div>
+      <div class="kcol">
+        <span class="muted small">An der Spule, Düse {nozzle} mm</span>
+        <strong class="num">{stored ? stored.k.toFixed(3) : '–'}</strong>
+        <span class="faint small">{stored ? `${stored.source === 'manual' ? 'von Hand' : 'vom Drucker gelernt'}, ${date(stored.at)}` : chosenSpool ? 'noch keiner gespeichert' : 'keine Spule gewählt'}</span>
+      </div>
+      <div class="kact">
+        {#if linked && trayK != null}<button class="btn sm" onclick={learnK} title="Den Wert aus dem Fach an der Spule speichern">An Spule merken</button>{/if}
+        {#if linked && stored}<button class="btn sm" onclick={applyK} title="Den gespeicherten Wert jetzt ins Fach senden">Ins Fach senden</button>{/if}
+      </div>
+      <p class="faint small kfoot">{kModeText}</p>
+    </div>
+  {/if}
   {#if !tray.rfid && !tray.empty}
     <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>Material, Farbe und Temperatur ans AMS senden, damit der Drucker das Fach richtig kennt</span></label>
   {:else if !tray.rfid && tray.empty}
@@ -117,5 +162,33 @@
   .pushc {
     margin-top: 14px;
     font-size: 13px;
+  }
+  .kbox {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 4px 18px;
+    align-items: center;
+    margin-top: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--panel-2, var(--hover));
+  }
+  .kcol {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .kcol strong {
+    font-size: 18px;
+  }
+  .kact {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kfoot {
+    grid-column: 1 / -1;
+    margin: 6px 0 0;
   }
 </style>
