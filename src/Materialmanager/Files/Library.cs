@@ -687,16 +687,7 @@ public sealed class Library : IDisposable
                 if (SameVolume(p, target)) File.Move(p, target);
                 else
                 {
-                    // Über Laufwerke selbst kopieren und löschen: nur wenn das Löschen des Originals wirklich scheitert
-                    // (Rechte, NAS, Virenscanner), die Kopie wieder weg. Alles bleibt dann, wie es war.
-                    // Nie nachträglich mit File.Exists prüfen: eine zum Löschen vorgemerkte Datei gibt es da noch.
-                    File.Copy(p, target);
-                    try { File.Delete(p); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        try { File.Delete(target); } catch { }
-                        throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
-                    }
+                    CopyThenDelete(p, target);
                 }
                 RenameInQueue(p, target);
                 MoveNotes(p, target);
@@ -704,6 +695,26 @@ public sealed class Library : IDisposable
             result.Add(target);
         }
         return result;
+    }
+
+    /// <summary>Verschieben über Laufwerke: kopieren, dann das Original löschen. Nur wenn das Löschen wirklich scheitert
+    /// (Rechte, NAS, Virenscanner), die Kopie wieder weg: alles bleibt, wie es war. Nie nachträglich mit File.Exists prüfen,
+    /// eine zum Löschen vorgemerkte Datei gibt es da noch. Schreibschutz verhindert das Verschieben nicht (wie auf einem Laufwerk).</summary>
+    public static void CopyThenDelete(string p, string target)
+    {
+        File.Copy(p, target);
+        var attrs = File.GetAttributes(p);
+        try
+        {
+            if (attrs.HasFlag(FileAttributes.ReadOnly)) File.SetAttributes(p, attrs & ~FileAttributes.ReadOnly);
+            File.Delete(p);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { if (File.Exists(p)) File.SetAttributes(p, attrs); } catch { }
+            try { File.SetAttributes(target, FileAttributes.Normal); File.Delete(target); } catch { }
+            throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
+        }
     }
 
     public static bool SameVolume(string a, string b) =>
@@ -1066,9 +1077,10 @@ public sealed class Library : IDisposable
     {
         // Beim Beenden kann der Start im Hintergrund (NAS mit langer Wartezeit) noch laufen: dann keine neuen Wächter
         if (_disposed) return;
+        var missing = false;
         foreach (var r in AllRootPaths())
         {
-            if (!Directory.Exists(r)) continue;
+            if (!Directory.Exists(r)) { missing = true; continue; }
             // verschachtelte Wurzeln nur einmal überwachen
             if (AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase))) continue;
             try
@@ -1084,7 +1096,7 @@ public sealed class Library : IDisposable
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
             }
-            catch (Exception ex) { Log.Error("Watcher", ex); }
+            catch (Exception ex) { Log.Error("Watcher", ex); missing = true; }
             if (_disposed) break;
         }
         // Download-Ordner nur oberste Ebene, ohne Unterordner
@@ -1109,15 +1121,19 @@ public sealed class Library : IDisposable
             foreach (var w in _watchers) w.Dispose();
             _watchers.Clear();
         }
+        // Ein Ordner fehlt (NAS bootet noch, ist aus): alle 5 Minuten wieder versuchen, nicht erst in der stündlichen Runde
+        else if (missing) RestartWatchersLater(TimeSpan.FromMinutes(5));
     }
 
     private int _restartPending;
 
     /// <summary>Wächter fällt aus (NAS weg, Netzwerk getrennt): in einer Minute alle neu aufsetzen.</summary>
-    private void RestartWatchersLater()
+    private void RestartWatchersLater() => RestartWatchersLater(TimeSpan.FromMinutes(1));
+
+    private void RestartWatchersLater(TimeSpan delay)
     {
         if (Interlocked.Exchange(ref _restartPending, 1) == 1) return;
-        Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
+        Task.Delay(delay).ContinueWith(_ =>
         {
             Interlocked.Exchange(ref _restartPending, 0);
             if (_disposed) return;

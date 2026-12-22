@@ -743,3 +743,52 @@ public class ScheduleRound15Tests
         Assert.False(PrinterManager.BusyAtStart(jobs, "p", new DateTime(2026, 12, 22, 8, 2, 0)));
     }
 }
+
+public class DataRound15Tests
+{
+    [Fact]
+    public void ManySelfReferencesAtEachLevelFinishQuickly()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-emit2-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "boese.3mf");
+            var comps = string.Concat(Enumerable.Repeat("<component objectid=\"1\"/>", 20000));
+            var xml = "<?xml version=\"1.0\"?><model xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>"
+                      + $"<object id=\"1\" type=\"model\"><components>{comps}</components></object></resources>"
+                      + "<build><item objectid=\"1\"/></build></model>";
+            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(zip.CreateEntry("3D/3dmodel.model").Open()))
+                w.Write(xml);
+            var run = Task.Run(() => { try { ModelReader.ThreeMfToStl(path); } catch { } });
+            Assert.True(run.Wait(TimeSpan.FromSeconds(10)), "Vorschau hängt");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AReadOnlyFileMovesAndALockedOneStaysWithoutACopy()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-ctd-").FullName;
+        try
+        {
+            var src = Path.Combine(dir, "teil.3mf");
+            File.WriteAllText(src, "x");
+            File.SetAttributes(src, FileAttributes.ReadOnly);
+            var dst = Path.Combine(dir, "ziel.3mf");
+            Library.CopyThenDelete(src, dst);
+            Assert.False(File.Exists(src));
+            Assert.True(File.Exists(dst));
+            File.SetAttributes(dst, FileAttributes.Normal);
+
+            var locked = Path.Combine(dir, "offen.3mf");
+            File.WriteAllText(locked, "y");
+            var dst2 = Path.Combine(dir, "ziel2.3mf");
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => Library.CopyThenDelete(locked, dst2));
+            Assert.True(File.Exists(locked));
+            Assert.False(File.Exists(dst2));
+        }
+        finally { foreach (var f in Directory.GetFiles(dir)) File.SetAttributes(f, FileAttributes.Normal); Directory.Delete(dir, true); }
+    }
+}

@@ -574,11 +574,15 @@ public static class ModelReader
 
     private static void Emit(Dictionary<string, Dictionary<string, MeshObj>> files, string file, string id, Mat m, List<float> tris, int max, int depth, ref int budget)
     {
-        if (depth > 16 || tris.Count >= max || --budget < 0) return;
+        // Das Budget zuerst: auch Aufrufe, die an der Tiefengrenze enden, kosten (20.000 Selbstverweise je Ebene)
+        if (--budget < 0 || depth > 16 || tris.Count >= max) return;
         if (!files.TryGetValue(file, out var objs) || !objs.TryGetValue(id, out var o)) return;
         if (o.Vertices != null) AppendMesh(o, m, tris, max);
         foreach (var c in o.Components)
+        {
+            if (budget < 0) break;
             Emit(files, c.Path ?? file, c.ObjectId, c.M.Then(m), tris, max, depth + 1, ref budget);
+        }
     }
 
     private static void AppendMesh(MeshObj o, Mat m, List<float> tris, int max)
