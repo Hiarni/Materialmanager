@@ -1161,12 +1161,14 @@ public sealed class PrinterManager : IAsyncDisposable
                     FailScheduled(sp, name, wrong);
                     continue;
                 }
+                var attempt = DateTime.MaxValue;
                 try
                 {
                     startedNow.Add(sp.PrinterId);
                     _lastScheduledStart[sp.PrinterId] = DateTime.Now;
                     // Schon vor dem Senden „geschickt“: meldet der Drucker den Start, bevor StartPrint zurückkommt, findet ConfirmScheduled ihn
                     _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.State = "started"; x.SentAt = Now.Iso(); x.Error = null; } });
+                    attempt = DateTime.Now;
                     await StartPrint(sp.PrinterId, sp.Path, sp.Plate, sp.Slots, sp.BedLeveling, sp.FlowCali, sp.VibrationCali, sp.Timelapse, _ => { });
                     // Erst gestartet, wenn der Drucker ihn meldet (ConfirmScheduled); lehnt er ab, 10 Minuten nach dem Senden als gescheitert
                     var still = false;
@@ -1182,7 +1184,15 @@ public sealed class PrinterManager : IAsyncDisposable
                     // die 30-Minuten-Regel greift trotzdem
                     var msg = (ex is Library.ReadFailedException ? Tr.T("Datei gerade nicht lesbar: ", "File not readable right now: ")
                         : Tr.T("Hochladen fehlgeschlagen: ", "Upload failed: ")) + Tr.Message(ex.Message);
-                    _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is { } x) { x.Error = msg; x.State = "waiting"; x.SentAt = null; } });
+                    // Fehler erst beim Startbefehl (Datei war schon oben): der Drucker kann trotzdem starten, also nicht noch einmal
+                    // schicken; „geschickt“ bleibt, nach 10 Minuten entscheidet SeenStarted
+                    var reached = _pending.TryGetValue(sp.PrinterId, out var pe) && pe.At >= attempt && pe.LocalPath.Equals(sp.Path, StringComparison.OrdinalIgnoreCase);
+                    _store.Write(d =>
+                    {
+                        if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id) is not { } x) return;
+                        x.Error = msg;
+                        if (!reached) { x.State = "waiting"; x.SentAt = null; }
+                    });
                 }
                 catch (Exception ex)
                 {
