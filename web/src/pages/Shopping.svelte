@@ -7,7 +7,7 @@
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import type { ShoppingItem, Spool } from '../lib/types'
-  import { shopUrlFor } from '../lib/filaments'
+  import { catalogSpoolWeight, shopUrlFor } from '../lib/filaments'
   import { date, grams, lowLimit, money } from '../lib/util'
   import { t, tn } from '../lib/i18n.svelte'
 
@@ -98,7 +98,7 @@
     if (busy.includes(x.id)) return
     busy = [...busy, x.id]
     try {
-      const made = await app.run<Spool[]>('shopping.buy', { id: x.id, location: '', useEmpty: s.refillUsesEmpty !== false })
+      const made = await app.run<Spool[]>('shopping.buy', { id: x.id, location: '', useEmpty: s.refillUsesEmpty !== false, spoolWeight: catalogSpoolWeight(x.brand) })
       if (made) app.toast(tn(made.length, '{n} Spule im Bestand angelegt', '{n} Spulen im Bestand angelegt'), 'ok', made.length === 1 ? { label: t('Öffnen'), run: () => (app.spoolDrawer = made[0].id) } : undefined)
     } finally {
       busy = busy.filter((id) => id !== x.id)

@@ -9,7 +9,7 @@ public sealed class Inventory
 
     /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
     /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
-    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null)
+    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false)
     {
         return _store.Write(d =>
         {
@@ -22,7 +22,8 @@ public sealed class Inventory
             if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
             Normalize(input);
             input.UpdatedAt = Now.Iso();
-            if (existing == null) return AddNewIn(d, input);
+            if (existing == null)
+                return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null);
             var idx = d.Spools.IndexOf(existing);
             input.CreatedAt = existing.CreatedAt;
             input.Number = existing.Number;
@@ -38,7 +39,9 @@ public sealed class Inventory
             if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
             AutoStatus(input);
             d.Spools[idx] = input;
-            LearnBrandWeight(d, input);
+            // Nur ein im Editor geändertes Gewicht (oder eine andere Marke) sagt etwas über die Spulen der Marke
+            if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05 || !string.Equals(existing.Brand, input.Brand, StringComparison.OrdinalIgnoreCase))
+                LearnBrandWeight(d, input);
             SyncBrands(d);
             return input;
         });
@@ -60,6 +63,16 @@ public sealed class Inventory
         else input.Pa.AddRange(existing.Pa.Where(e => !touched.Contains(Key(e))));
     }
 
+    /// <summary>Ein neues, volles Refill kommt auf eine leere Mehrwegspule: die fehlt dann bei den leeren Spulen. Ein angebrochenes
+    /// sitzt schon auf einer, die dort nicht mitgezählt ist.</summary>
+    public static bool TakeEmptyFor(AppData d, Spool s)
+    {
+        if (s.Mount != "refill" || s.EmptyFrom != null || s.Remaining < s.NetWeight) return false;
+        if (Shopping.TakeEmpty(d, s.Brand) is not { } empty) return false;
+        s.EmptyFrom = empty.Id;
+        return true;
+    }
+
     private static void LearnBrandWeight(AppData d, Spool s)
     {
         // Ein Refill sitzt auf einer fremden Mehrwegspule: deren Gewicht sagt nichts über die Spulen der Marke
@@ -68,14 +81,14 @@ public sealed class Inventory
     }
 
     /// <summary>Legt eine neue Spule an (Nummer, Verlauf, Marke lernen). Normalisiert muss sie schon sein.</summary>
-    public static Spool AddNewIn(AppData d, Spool input, string? logText = null)
+    public static Spool AddNewIn(AppData d, Spool input, string? logText = null, bool learnWeight = true)
     {
         if (input.Number <= 0 || d.Spools.Any(s => s.Number == input.Number)) input.Number = d.NextSpoolNumber++;
         else d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, input.Number + 1);
         input.CreatedAt = input.UpdatedAt = Now.Iso();
         input.Log = [new SpoolEvent { Text = logText ?? "Angelegt" + (input.Location.Length > 0 ? $" ({input.Location})" : "") }];
         d.Spools.Add(input);
-        LearnBrandWeight(d, input);
+        if (learnWeight) LearnBrandWeight(d, input);
         SyncBrands(d);
         return input;
     }
@@ -87,6 +100,8 @@ public sealed class Inventory
         if (s.Mount is not ("spool" or "refill")) s.Mount = "spool";
         // Nur ein Refill sitzt auf einer Mehrwegspule
         if (s.Mount != "refill") s.EmptyFrom = null;
+        // Ein geleertes Datumsfeld kommt als leerer Text: ohne Datum heißt null, sonst setzt das Programm später keines mehr
+        ClearEmptyDates(s);
         s.Brand = s.Brand.Trim();
         s.Material = s.Material.Trim();
         s.Variant = s.Variant.Trim();
@@ -98,6 +113,13 @@ public sealed class Inventory
         s.Tags = s.Tags.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    public static void ClearEmptyDates(Spool s)
+    {
+        if (string.IsNullOrWhiteSpace(s.OpenedAt)) s.OpenedAt = null;
+        if (string.IsNullOrWhiteSpace(s.DriedAt)) s.DriedAt = null;
+        if (string.IsNullOrWhiteSpace(s.PurchaseDate)) s.PurchaseDate = null;
+    }
+
     private static void AutoStatus(Spool s)
     {
         if (s.Status == "archived") return;
@@ -107,9 +129,12 @@ public sealed class Inventory
         s.Status = next;
     }
 
-    public List<Spool> Duplicate(string id, int count)
+    /// <param name="asEntered">Mehrere gleiche Spulen auf einmal anlegen: Rest, Ort und Daten wie eingegeben. Sonst ist die Kopie
+    /// eine neue, volle Spule.</param>
+    public List<Spool> Duplicate(string id, int count, bool asEntered = false) => _store.Write(d => DuplicateIn(d, id, count, asEntered));
+
+    public static List<Spool> DuplicateIn(AppData d, string id, int count, bool asEntered = false)
     {
-        return _store.Write(d =>
         {
             var src = d.Spools.First(s => s.Id == id);
             var list = new List<Spool>();
@@ -119,23 +144,34 @@ public sealed class Inventory
                 var c = System.Text.Json.JsonSerializer.Deserialize<Spool>(json, Store.Json)!;
                 c.Id = Now.Id();
                 c.Number = d.NextSpoolNumber++;
-                c.Remaining = c.NetWeight;
-                c.Status = "active";
                 c.RfidUuid = null;
                 c.EmptyFrom = null;
+                if (asEntered)
+                {
+                    if (src.EmptyFrom != null) TakeEmptyFor(d, c);
+                    AddCopy(d, c, src, list);
+                    continue;
+                }
+                c.Remaining = c.NetWeight;
+                c.Status = "active";
                 // Die Kopie ist eine neue, verpackte Spule: steckt das Original im AMS, liegt sie trotzdem noch im Regal
                 if (string.Equals(c.Location, "AMS", StringComparison.OrdinalIgnoreCase)) c.Location = "";
                 c.OpenedAt = null;
                 c.LastUsedAt = null;
                 c.DriedAt = null;
                 c.Dryings = [];
-                c.Log = [new SpoolEvent { Text = $"Angelegt als Kopie von #{src.Number}" }];
-                c.CreatedAt = c.UpdatedAt = Now.Iso();
-                d.Spools.Add(c);
-                list.Add(c);
+                AddCopy(d, c, src, list);
             }
             return list;
-        });
+        }
+    }
+
+    private static void AddCopy(AppData d, Spool c, Spool src, List<Spool> list)
+    {
+        c.Log = [new SpoolEvent { Text = $"Angelegt als Kopie von #{src.Number}" }];
+        c.CreatedAt = c.UpdatedAt = Now.Iso();
+        d.Spools.Add(c);
+        list.Add(c);
     }
 
     public void Delete(IEnumerable<string> ids)
@@ -257,16 +293,22 @@ public sealed class Inventory
         });
     }
 
-    public void DeleteUsage(string usageId, bool revert)
+    public void DeleteUsage(string usageId, bool revert) => _store.Write(d => DeleteUsageIn(d, usageId, revert));
+
+    public static void DeleteUsageIn(AppData d, string usageId, bool revert)
     {
-        _store.Write(d =>
         {
-            var u = d.Usage.FirstOrDefault(x => x.Id == usageId);
-            if (u == null) return;
+            var at = d.Usage.FindIndex(x => x.Id == usageId);
+            if (at < 0) return;
+            var u = d.Usage[at];
             if (revert)
             {
                 var s = d.Spools.FirstOrDefault(x => x.Id == u.SpoolId);
-                if (s != null)
+                // Danach gewogen (oder vom AMS gemessen): der Rest stimmt schon. Nur die Differenz jener Messung ändert sich,
+                // denn sie enthielt den Fehler der Buchung (die Liste wird nur angehängt)
+                if (d.Usage.FindIndex(at + 1, x => x.SpoolId == u.SpoolId && x.Kind is "weigh" or "rfid") is >= 0 and var later)
+                    d.Usage[later].Grams = Math.Round(d.Usage[later].Grams + u.Grams, 1);
+                else if (s != null)
                 {
                     s.Remaining = Math.Round(Math.Clamp(s.Remaining + u.Grams, 0, s.NetWeight * 1.5), 1);
                     AutoStatus(s);
@@ -274,7 +316,7 @@ public sealed class Inventory
             }
             d.Usage.Remove(u);
             UnbookIfEmpty(d, u);
-        });
+        }
     }
 
     /// <summary>Letzte Buchung eines Drucks zurückgenommen: der Druck gilt wieder als nicht gebucht und lässt sich neu buchen.</summary>
@@ -328,6 +370,8 @@ public sealed class Inventory
                     s.Brand = input.Name;
                     s.UpdatedAt = Now.Iso();
                 }
+                foreach (var x in d.Shopping.Where(x => x.Brand.Trim().Equals(old.Name, StringComparison.OrdinalIgnoreCase))) x.Brand = input.Name;
+                foreach (var e in d.EmptySpools.Where(e => e.Brand.Trim().Equals(old.Name, StringComparison.OrdinalIgnoreCase))) e.Brand = input.Name;
                 if (d.Settings.BrandSpoolWeights.Remove(old.Name, out var w)) d.Settings.BrandSpoolWeights[input.Name] = w;
             }
             if (old != null) d.Brands[d.Brands.IndexOf(old)] = input;

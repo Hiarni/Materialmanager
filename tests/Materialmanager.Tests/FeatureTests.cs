@@ -1328,3 +1328,136 @@ public sealed class PrinterRound18Tests
         Assert.False(PrinterManager.FetchDue(5, Now.AddHours(-5), Now));
     }
 }
+
+/// <summary>Audit 5ad02f8, Daten und Dateien.</summary>
+public sealed class DataRound18Tests
+{
+    private static ShoppingItem Item(string brand, string mount = "spool") => new() { Brand = brand, Material = "PLA", Mount = mount };
+
+    [Fact]
+    public void BuyingUsesAKnownEmptyWeightAndDoesNotLearnAGuess()
+    {
+        var d = new AppData();
+        d.Settings.DefaultSpoolWeight = 200;
+        ShoppingItem a = Item("Unbekannt"), b = Item("Polymaker"), c = Item("eSun");
+        d.Settings.BrandSpoolWeights["eSun"] = 224;
+        d.Shopping.AddRange([a, b, c]);
+        Assert.Equal(200, Shopping.BuyIn(d, a.Id, "", true)[0].SpoolWeight);
+        Assert.Equal(140, Shopping.BuyIn(d, b.Id, "", true, 140)[0].SpoolWeight);
+        Assert.Equal(224, Shopping.BuyIn(d, c.Id, "", true, 999)[0].SpoolWeight);
+        Assert.Equal(["eSun"], d.Settings.BrandSpoolWeights.Keys);
+    }
+
+    [Fact]
+    public void ARefillTemplateDoesNotPassOnTheWeightOfItsReusableSpool()
+    {
+        var d = new AppData();
+        d.Settings.BrandSpoolWeights["Sunlu"] = 165;
+        var old = new Spool { Brand = "Sunlu", Material = "PLA", Mount = "refill", SpoolWeight = 250, NozzleMin = 200 };
+        d.Spools.Add(old);
+        var item = Item("Sunlu"); item.FromSpoolId = old.Id;
+        d.Shopping.Add(item);
+        var s = Shopping.BuyIn(d, item.Id, "", true)[0];
+        Assert.Equal(165, s.SpoolWeight);
+        Assert.Equal(200, s.NozzleMin);
+    }
+
+    [Fact]
+    public void RenamingABrandAlsoRenamesShoppingListAndEmptySpools()
+    {
+        var d = new AppData();
+        d.Spools.Add(new Spool { Brand = "Bambulab" });
+        d.Shopping.Add(Item("bambulab"));
+        d.EmptySpools.Add(new EmptySpool { Brand = "Bambulab" });
+        d.EmptySpools.Add(new EmptySpool { Brand = "Sunlu" });
+        Inventory.SaveBrandIn(d, "Bambulab", new BrandInfo { Name = "Bambu Lab" });
+        Assert.Equal("Bambu Lab", d.Shopping[0].Brand);
+        Assert.Equal(["Bambu Lab", "Sunlu"], d.EmptySpools.Select(e => e.Brand));
+    }
+
+    [Fact]
+    public void UndoingABookingKeepsALaterWeighing()
+    {
+        var d = new AppData();
+        var s = new Spool { NetWeight = 1000, Remaining = 1000 };
+        d.Spools.Add(s);
+        Inventory.ConsumeIn(d, s.Id, 100, "print", "", "j1");
+        // Gewogen: 1000 g sind da, die Buchung war falsch
+        s.Remaining = 1000;
+        d.Usage.Add(new UsageEntry { SpoolId = s.Id, Grams = -100, Kind = "weigh" });
+        Inventory.DeleteUsageIn(d, d.Usage[0].Id, true);
+        Assert.Equal(1000, s.Remaining);
+        Assert.Equal(0, Assert.Single(d.Usage).Grams);
+        // Buchung nach der Wägung: wird gutgeschrieben wie immer
+        Inventory.ConsumeIn(d, s.Id, 50, "manual", "");
+        Inventory.DeleteUsageIn(d, d.Usage[1].Id, true);
+        Assert.Equal(1000, s.Remaining);
+    }
+
+    [Fact]
+    public void SeveralSpoolsAtOnceKeepTheEnteredAmount()
+    {
+        var d = new AppData();
+        var s = new Spool { NetWeight = 1000, Remaining = 500, OpenedAt = "2026-12-01", Location = "Regal" };
+        d.Spools.Add(s);
+        var copies = Inventory.DuplicateIn(d, s.Id, 2, asEntered: true);
+        Assert.All(copies, c => { Assert.Equal(500, c.Remaining); Assert.Equal("2026-12-01", c.OpenedAt); Assert.Equal("Regal", c.Location); });
+        // „Duplizieren“ bleibt eine neue, volle Spule
+        var fresh = Assert.Single(Inventory.DuplicateIn(d, s.Id, 1));
+        Assert.Equal(1000, fresh.Remaining);
+        Assert.Null(fresh.OpenedAt);
+    }
+
+    [Fact]
+    public void AClearedDateIsNoDate()
+    {
+        var s = new Spool { OpenedAt = "", DriedAt = " ", PurchaseDate = "" };
+        Inventory.NormalizeSpool(s);
+        Assert.Null(s.OpenedAt);
+        Assert.Null(s.DriedAt);
+        Assert.Null(s.PurchaseDate);
+        var d = new AppData();
+        d.Spools.Add(s);
+        Inventory.ConsumeIn(d, s.Id, 10, "print", "");
+        Assert.NotNull(s.OpenedAt);
+    }
+
+    [Fact]
+    public void ANewFullRefillTakesAnEmptySpoolAndGivesItBack()
+    {
+        var d = new AppData();
+        d.EmptySpools.Add(new EmptySpool { Brand = "Bambu Lab", Reusable = true, Count = 2, Weight = 250 });
+        var open = new Spool { Brand = "Sunlu", Mount = "refill", Remaining = 400 };
+        Assert.False(Inventory.TakeEmptyFor(d, open));   // sitzt schon auf einer
+        Assert.False(Inventory.TakeEmptyFor(d, new Spool()));
+        var full = new Spool { Brand = "Sunlu", Mount = "refill", SpoolWeight = 250 };
+        Assert.True(Inventory.TakeEmptyFor(d, full));
+        d.Spools.Add(full);
+        Inventory.DuplicateIn(d, full.Id, 1, asEntered: true);
+        Assert.Equal(0, d.EmptySpools[0].Count);
+        foreach (var s in d.Spools.ToList()) Shopping.KeepEmptyIn(d, s.Id);
+        Assert.Equal(2, Assert.Single(d.EmptySpools).Count);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void EveryMetadataEntryOfA3mfIsRead(int count)
+    {
+        var f = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".3mf");
+        try
+        {
+            string[] all = ["Application", "Copyright", "Designer", "Title", "License"];
+            using (var zip = System.IO.Compression.ZipFile.Open(f, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(zip.CreateEntry("3D/3dmodel.model").Open()))
+                w.Write("<?xml version=\"1.0\"?><model xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n"
+                    + string.Join("\n", all.Take(count).Select(n => $"<metadata name=\"{n}\">{n}-Wert</metadata>"))
+                    + "<resources><metadata name=\"Title\">falsch</metadata></resources><build/></model>");
+            var info = Materialmanager.Files.ModelReader.Read(f);
+            Assert.Equal("Title-Wert", info.Title);
+            Assert.Equal("Designer-Wert", info.Designer);
+            Assert.Equal("Application-Wert", info.Application);
+        }
+        finally { File.Delete(f); }
+    }
+}

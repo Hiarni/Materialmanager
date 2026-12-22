@@ -134,10 +134,12 @@ public static class ModelReader
             {
                 using var s = model.Open();
                 using var xr = XmlReader.Create(s, new XmlReaderSettings { IgnoreWhitespace = true, DtdProcessing = DtdProcessing.Ignore });
-                while (xr.Read())
+                // ReadElementContentAsString steht danach schon auf dem nächsten Element: dort nicht noch einmal weiterlesen,
+                // sonst fehlt jeder zweite Eintrag
+                var more = xr.Read();
+                while (more && !xr.EOF)
                 {
-                    if (xr.NodeType != XmlNodeType.Element) continue;
-                    if (xr.LocalName == "metadata")
+                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "metadata")
                     {
                         var name = xr.GetAttribute("name");
                         var val = xr.ReadElementContentAsString().Trim();
@@ -147,8 +149,10 @@ public static class ModelReader
                             case "Designer": if (val.Length > 0) info.Designer = val; break;
                             case "Application": info.Application = val; break;
                         }
+                        continue;
                     }
-                    else if (xr.LocalName is "resources" or "build") break; // Metadaten stehen immer vorne
+                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName is "resources" or "build") break; // Metadaten stehen immer vorne
+                    more = xr.Read();
                 }
             }
             catch (Exception e) when (!IsIo(e)) { }

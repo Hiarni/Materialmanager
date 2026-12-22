@@ -55,7 +55,7 @@
   }
 
   async function undo(uid: string) {
-    const ok = await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben.'), t('Zurücknehmen'))
+    const ok = await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben. Wurde sie danach gewogen, bleibt der gewogene Rest.'), t('Zurücknehmen'))
     if (ok) await app.run('usage.delete', { id: uid, revert: true })
   }
 

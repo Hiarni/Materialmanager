@@ -17,6 +17,8 @@ export default {
 
   // Spulenverlauf
   'Angelegt aus der Einkaufsliste': 'Added from the shopping list',
+  'Angelegt, auf eine leere Mehrwegspule gesetzt': 'Added, put on an empty reusable spool',
+  'Eine leere Mehrwegspule wird dabei abgezogen.': 'One empty reusable spool is deducted.',
   'Angelegt aus der Einkaufsliste, auf eine leere Mehrwegspule gesetzt': 'Added from the shopping list, put on an empty reusable spool',
   'Archiviert, leere Spule aufgehoben': 'Archived, empty spool kept',
 
@@ -139,8 +141,8 @@ export default {
   'Mehrwegspulen prüfen': 'Check reusable spools',
   'Stehen mehr Refills auf der Einkaufsliste, als leere Mehrwegspulen da sind, kommt ein Hinweis.': 'A notice appears when there are more refills on the shopping list than empty reusable spools.',
   'Refill nimmt eine leere Mehrwegspule': 'A refill takes an empty reusable spool',
-  'Beim Übernehmen eines gekauften Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.':
-    'When a bought refill is added to the inventory, one empty reusable spool is taken; its weight counts as the empty weight.',
+  'Beim Übernehmen oder Anlegen eines vollen Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.':
+    'Taking over or adding a full refill uses up one empty reusable spool; its weight counts as the empty weight.',
   'Vorschläge auf der Einkaufsliste': 'Suggestions on the shopping list',
   'Spulen, die knapp werden oder bald leer sind, erscheinen oben auf der Liste zum Hinzufügen.': 'Spools running low or soon empty appear at the top of the list, ready to add.',
   'Gekaufte Einträge behalten': 'Keep bought entries',

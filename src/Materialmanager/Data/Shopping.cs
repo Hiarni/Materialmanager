@@ -90,9 +90,10 @@ public sealed class Shopping
 
     /// <summary>Gekauft: so viele Spulen wie bestellt in den Bestand. Refills nehmen, wenn gewünscht, je eine leere
     /// Mehrwegspule (deren Gewicht gilt dann als Spulengewicht).</summary>
-    public List<Spool> Buy(string id, string location, bool useEmpty) => _store.Write(d => BuyIn(d, id, location, useEmpty));
+    public List<Spool> Buy(string id, string location, bool useEmpty, double? catalogWeight = null) => _store.Write(d => BuyIn(d, id, location, useEmpty, catalogWeight));
 
-    public static List<Spool> BuyIn(AppData d, string id, string location, bool useEmpty)
+    /// <param name="catalogWeight">Leergewicht der Marke laut Filament-Liste, wenn es eines gibt.</param>
+    public static List<Spool> BuyIn(AppData d, string id, string location, bool useEmpty, double? catalogWeight = null)
     {
         var item = d.Shopping.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diesen Eintrag gibt es nicht mehr.");
         if (item.Status == "bought") throw new InvalidOperationException("Dieser Eintrag ist schon in den Bestand übernommen.");
@@ -107,16 +108,19 @@ public sealed class Shopping
                 Mount = item.Mount, NetWeight = item.NetWeight, Remaining = item.NetWeight, Diameter = item.Diameter, Price = item.Price,
                 Shop = item.Shop, ShopUrl = item.ShopUrl, PurchaseDate = DateTime.Now.ToString("yyyy-MM-dd"),
                 Location = location.Trim(),
+                SpoolWeight = d.Settings.BrandSpoolWeights.FirstOrDefault(kv => Eq(kv.Key, item.Brand)) is { Value: > 0 } learned ? learned.Value
+                    : item.Mount == "spool" && catalogWeight is > 0 and < 5000 ? catalogWeight.Value : d.Settings.DefaultSpoolWeight,
             };
             // Nachkauf: Temperaturen, Dichte, Flussrate und Spulengewicht wie bei der alten Spule
             if (model != null)
             {
-                s.SpoolWeight = model.SpoolWeight; s.NozzleMin = model.NozzleMin; s.NozzleMax = model.NozzleMax;
+                // Ein Refill saß auf einer fremden Mehrwegspule: ihr Gewicht gilt nicht für die Spule mit Spulenkörper (und umgekehrt)
+                if (model.Mount == item.Mount) s.SpoolWeight = model.SpoolWeight;
+                s.NozzleMin = model.NozzleMin; s.NozzleMax = model.NozzleMax;
                 s.BedTemp = model.BedTemp; s.Density = model.Density; s.FlowRatio = model.FlowRatio;
                 // Die alte Spule steckt meist im AMS, die neue liegt verpackt im Regal
                 if (s.Location.Length == 0 && !string.Equals(model.Location, "AMS", StringComparison.OrdinalIgnoreCase)) s.Location = model.Location;
             }
-            else if (d.Settings.BrandSpoolWeights.FirstOrDefault(kv => Eq(kv.Key, s.Brand)) is { Value: > 0 } learned) s.SpoolWeight = learned.Value;
             var note = "Angelegt aus der Einkaufsliste";
             if (s.Mount == "refill" && useEmpty && TakeEmpty(d, s.Brand) is { } empty)
             {
@@ -125,7 +129,8 @@ public sealed class Shopping
                 note = "Angelegt aus der Einkaufsliste, auf eine leere Mehrwegspule gesetzt";
             }
             Inventory.NormalizeSpool(s);
-            made.Add(Inventory.AddNewIn(d, s, note));
+            // Das Leergewicht hat hier niemand gemessen oder eingetippt: nicht als Gewicht der Marke merken
+            made.Add(Inventory.AddNewIn(d, s, note, learnWeight: false));
         }
         item.Status = "bought";
         item.OrderedAt ??= Now.Iso();

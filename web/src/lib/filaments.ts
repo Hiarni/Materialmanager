@@ -140,6 +140,12 @@ function fill(tpl: string, q: string) {
 }
 
 /** Preisvergleich als Ausweichlösung, wenn es keinen Hersteller-Shop gibt. */
+/** Leergewicht der Marke laut Liste, null bei unbekannter Marke. */
+export function catalogSpoolWeight(brand: string): number | null {
+  const b = brand.trim().toLowerCase()
+  return Object.entries(BRANDS).find(([k]) => k.toLowerCase() === b)?.[1].spool ?? null
+}
+
 export function compareUrl(q: string): string {
   return fill('https://geizhals.de/?fs={q}', q)
 }

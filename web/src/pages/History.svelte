@@ -405,7 +405,7 @@
               <td>{kindLabel[u.kind] ? t(kindLabel[u.kind]) : u.kind}</td>
               <td class="muted ellipsis" style="max-width:320px">{logText(u.note ?? '')}</td>
               <td class="num" style="text-align:right" class:plus={u.grams < 0}>{u.grams > 0 ? '−' : '+'}{grams(Math.abs(u.grams), 1)}</td>
-              <td style="width:40px"><button class="btn ghost icon sm" title={t('Zurücknehmen')} onclick={async () => { if (await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben.'), t('Zurücknehmen'))) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
+              <td style="width:40px"><button class="btn ghost icon sm" title={t('Zurücknehmen')} onclick={async () => { if (await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben. Wurde sie danach gewogen, bleibt der gewogene Rest.'), t('Zurücknehmen'))) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
             </tr>
           {:else}
             <tr><td colspan="6" class="muted">{t('Keine Buchungen in diesem Zeitraum.')}</td></tr>

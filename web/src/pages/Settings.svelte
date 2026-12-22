@@ -685,7 +685,7 @@
             <input type="checkbox" class="toggle" checked={s.refillSpoolCheck !== false} onchange={(e) => save({ refillSpoolCheck: checked(e) })} />
           </label>
           <label class="line check-line">
-            <div class="grow"><strong>{t('Refill nimmt eine leere Mehrwegspule')}</strong><span class="muted small">{t('Beim Übernehmen eines gekauften Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.')}</span></div>
+            <div class="grow"><strong>{t('Refill nimmt eine leere Mehrwegspule')}</strong><span class="muted small">{t('Beim Übernehmen oder Anlegen eines vollen Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.refillUsesEmpty !== false} onchange={(e) => save({ refillUsesEmpty: checked(e) })} />
           </label>
           <label class="line check-line">

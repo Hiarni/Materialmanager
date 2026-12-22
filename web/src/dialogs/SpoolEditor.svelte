@@ -81,9 +81,16 @@
   // Refill: das Leergewicht ist das der Mehrwegspule, auf die es kommt (erste passende leere Spule, sonst bleibt es)
   function setRefill() {
     s.mount = 'refill'
-    const reuse = (app.data.emptySpools ?? []).find((e) => e.reusable && e.brand.toLowerCase() === s.brand.trim().toLowerCase()) ?? (app.data.emptySpools ?? []).find((e) => e.reusable)
+    // Wie Shopping.TakeEmpty: vorhandene zuerst, darunter die eigene Marke
+    const all = (app.data.emptySpools ?? []).filter((e) => e.reusable)
+    const own = (e: { brand: string }) => e.brand.trim().toLowerCase() === s.brand.trim().toLowerCase()
+    const reuse = all.find((e) => e.count > 0 && own(e)) ?? all.find((e) => e.count > 0) ?? all.find(own) ?? all[0]
     if (reuse && ed.isNew) s.spoolWeight = reuse.weight
   }
+
+  // Wie Inventory.TakeEmptyFor: nur ein neues, volles Refill nimmt eine leere Mehrwegspule
+  const takesEmpty = $derived(ed.isNew && app.data.settings.refillUsesEmpty !== false && s.mount === 'refill' && s.remaining >= s.netWeight
+    && (app.data.emptySpools ?? []).some((e) => e.reusable && e.count > 0))
 
   const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0 && s.spoolWeight != null && s.remaining != null)
 
@@ -128,8 +135,8 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool) })
-      if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1 })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false })
+      if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
     } catch (e) {
@@ -222,7 +229,7 @@
               <button type="button" class:on={(s.mount ?? 'spool') === 'spool'} onclick={() => (s.mount = 'spool')}><Icon name="spool" size={15} /> {t('Mit Spule')}</button>
               <button type="button" class="refill-opt" class:on={s.mount === 'refill'} onclick={setRefill}><Icon name="refill" size={15} /> {t('Refill ohne Spule')}</button>
             </div>
-            {#if s.mount === 'refill'}<small>{t('Sitzt auf einer Mehrwegspule; als Leergewicht gilt deren Gewicht.')}</small>{/if}
+            {#if s.mount === 'refill'}<small>{t('Sitzt auf einer Mehrwegspule; als Leergewicht gilt deren Gewicht.')}{takesEmpty ? ' ' + t('Eine leere Mehrwegspule wird dabei abgezogen.') : ''}</small>{/if}
           </div>
 
           <div class="field span2">

@@ -694,8 +694,8 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Spulen
         On("spools.save", p => Inventory.Save(R(p.Deserialize<Spool>(Store.Json)!),
             p.TryGetProperty("baseRemaining", out var br) && br.ValueKind == JsonValueKind.Number ? br.GetDouble() : null,
-            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null));
-        On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count")));
+            p.TryGetProperty("opened", out var op) && op.ValueKind == JsonValueKind.Object ? R(op.Deserialize<Spool>(Store.Json)) : null, B(p, "useEmpty")));
+        On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count"), B(p, "asEntered")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
         On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), R(p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!)));
         On("brands.delete", p => { Inventory.DeleteBrand(S(p, "name")); return null; });
@@ -707,7 +707,8 @@ public sealed class AppHost : IAsyncDisposable
         On("shopping.delete", p => { Shopping.Delete(L(p, "ids")); return null; });
         On("shopping.status", p => { Shopping.SetStatus(L(p, "ids"), S(p, "status")); return null; });
         On("shopping.fromSpool", p => Shopping.AddFromSpool(S(p, "id"), p.TryGetProperty("quantity", out var q) && q.ValueKind == JsonValueKind.Number ? (int)q.GetDouble() : 1));
-        On("shopping.buy", p => Shopping.Buy(S(p, "id"), S(p, "location"), !p.TryGetProperty("useEmpty", out var u) || u.ValueKind != JsonValueKind.False));
+        On("shopping.buy", p => Shopping.Buy(S(p, "id"), S(p, "location"), !p.TryGetProperty("useEmpty", out var u) || u.ValueKind != JsonValueKind.False,
+            p.TryGetProperty("spoolWeight", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetDouble() : null));
         On("emptySpools.save", p => Shopping.SaveEmpty(R(p.GetProperty("item").Deserialize<EmptySpool>(Store.Json)!)));
         On("emptySpools.delete", p => { Shopping.DeleteEmpty(L(p, "ids")); return null; });
         On("emptySpools.adjust", p => Shopping.AdjustEmpty(S(p, "id"), (int)D(p, "delta")));

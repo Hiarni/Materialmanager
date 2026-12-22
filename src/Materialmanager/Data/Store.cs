@@ -319,6 +319,7 @@ public sealed class Store : IDisposable
             s.Colors ??= ["#FFFFFF"];
             if (s.Colors.Count == 0) s.Colors.Add("#FFFFFF");
             s.Tags ??= [];
+            Inventory.ClearEmptyDates(s);   // bis 1.0.0 als leerer Text gespeichert
             if (s.Number <= 0) s.Number = d.NextSpoolNumber++;
         }
         if (d.Spools.Count > 0) d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, d.Spools.Max(s => s.Number) + 1);

@@ -51,7 +51,7 @@ public sealed class Library : IDisposable
     private readonly Store _store;
     private readonly ConcurrentDictionary<string, CacheItem> _cache = new(StringComparer.OrdinalIgnoreCase);
     // Neue Fassung des Cache-Formats: neuer Name, der alte Index wird einmal verworfen (z. B. Düsen beider Extruder)
-    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index-3.json");
+    private readonly string _cacheFile = Path.Combine(AppPaths.Local, "dateien-index-4.json");
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly System.Threading.Timer _changeTimer;
     private readonly System.Threading.Timer _saveTimer;
@@ -1250,7 +1250,8 @@ public sealed class Library : IDisposable
     {
         try
         {
-            try { File.Delete(Path.Combine(AppPaths.Local, "dateien-index.json")); } catch { }
+            foreach (var old in new[] { "dateien-index.json", "dateien-index-2.json", "dateien-index-3.json" })
+                try { File.Delete(Path.Combine(AppPaths.Local, old)); } catch { }
             if (!File.Exists(_cacheFile)) return;
             var d = JsonSerializer.Deserialize<Dictionary<string, CacheItem>>(File.ReadAllText(_cacheFile), Store.Json);
             if (d != null) foreach (var kv in d) _cache[kv.Key] = kv.Value;

@@ -51,7 +51,7 @@ export default {
   'Gekauft am': 'Purchased on',
   'Buchen': 'Deduct',
   'Buchung zurücknehmen?': 'Undo this entry?',
-  'Die Menge wird der Spule wieder gutgeschrieben.': 'The amount will be added back to the spool.',
+  'Die Menge wird der Spule wieder gutgeschrieben. Wurde sie danach gewogen, bleibt der gewogene Rest.': 'The amount will be added back to the spool. If it was weighed afterwards, the weighed amount stays.',
   'Nachkaufen: {shop} öffnen': 'Reorder: open {shop}',
   'Angaben': 'Details',
   'Nicht buchen': 'Don’t deduct',
