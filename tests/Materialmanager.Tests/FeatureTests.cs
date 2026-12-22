@@ -727,11 +727,21 @@ public class ScheduleRound15Tests
     [Fact]
     public void AFinishOfAnUnknownFileIsAForeignPrint()
     {
-        var jobs = new[] { new PrintJob { PrinterId = "p", Name = "Benchy.gcode.3mf", StartedAt = "2026-12-22T10:00:00", EndedAt = "2026-12-22T11:00:00" } };
-        Assert.True(PrinterManager.ForeignEnd(jobs, Status("FINISH", "Drache")));
-        Assert.False(PrinterManager.ForeignEnd(jobs, Status("FINISH", "Benchy.gcode")));
-        Assert.False(PrinterManager.ForeignEnd(jobs, Status("IDLE", "Drache")));
-        Assert.True(PrinterManager.ForeignEnd([], Status("FAILED", "Drache")));
+        var none = new Dictionary<string, string>();
+        // Der zuletzt angelegte zählt, auch wenn sein geschätzter Beginn früher liegt
+        var jobs = new List<PrintJob>
+        {
+            new() { PrinterId = "p", Name = "X.gcode.3mf", StartedAt = "2026-12-22T10:00:00" },
+            new() { PrinterId = "p", Name = "Benchy.gcode.3mf", StartedAt = "2026-12-22T09:09:00" },
+        };
+        Assert.True(PrinterManager.ForeignEnd(jobs, none, Status("FINISH", "Drache")));
+        Assert.False(PrinterManager.ForeignEnd(jobs, none, Status("FINISH", "Benchy.gcode")));
+        Assert.False(PrinterManager.ForeignEnd(jobs, none, Status("IDLE", "Drache")));
+        // Noch nie ein Druck bekannt: kein Eintrag für ein altes Ende
+        Assert.False(PrinterManager.ForeignEnd([], none, Status("FAILED", "Drache")));
+        // Schon verarbeitet (Eintrag gelöscht): kommt nicht wieder
+        var seen = new Dictionary<string, string> { ["p"] = PrinterManager.EndKey(Status("FINISH", "Drache")) };
+        Assert.False(PrinterManager.ForeignEnd(jobs, seen, Status("FINISH", "Drache")));
     }
 
     [Fact]

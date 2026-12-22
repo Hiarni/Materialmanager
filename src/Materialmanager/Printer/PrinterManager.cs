@@ -51,6 +51,8 @@ public sealed class PrinterManager : IAsyncDisposable
     // Wann das Ende eines Drucks erkannt wurde (nicht, wann er endete): nach einer Lücke liegt das Ende vor der Startzeit,
     // das Teil aber trotzdem noch auf der Platte
     private readonly ConcurrentDictionary<string, byte> _starting = new();
+    /// <summary>Fremdes Druckende, zuerst gesehen um: erst nach 30 Sekunden gleichem Stand gilt es.</summary>
+    private readonly ConcurrentDictionary<string, (string Key, DateTime At)> _endCandidate = new();
     private readonly ConcurrentDictionary<string, DateTime> _seenStored = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _usedSlots = new();
@@ -417,20 +419,33 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (result == "finished" && !late && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
             // Gedruckt, ohne dass die App es sah: im Verlauf festhalten, damit geplante Drucke nicht auf sein Teil drucken
-            else if (!printing && running == null && _store.Read(d => ForeignEnd(d.Jobs, st)))
+            // Nicht während eines Starts (die Antwort darauf kann schon den neuen Namen bei altem Stand tragen), und erst,
+            // wenn derselbe Stand 30 Sekunden lang gemeldet wurde
+            else if (!printing && running == null && !_pending.ContainsKey(st.Id) && !_starting.ContainsKey(st.Id)
+                     && _store.Read(d => ForeignEnd(d.Jobs, d.EndsSeen, st)))
             {
-                var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
-                _store.Write(d =>
+                var key = EndKey(st);
+                var cand = _endCandidate.AddOrUpdate(st.Id, _ => (key, DateTime.Now), (_, old) => old.Key == key ? old : (key, DateTime.Now));
+                if (DateTime.Now - cand.At >= TimeSpan.FromSeconds(30))
                 {
-                    if (!ForeignEnd(d.Jobs, st)) return;
-                    d.Jobs.Add(new PrintJob
+                    var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+                    var result = EndResult(st.Stage, st.PrintErrorCode);
+                    _store.Write(d =>
                     {
-                        Name = st.File, PrinterId = st.Id, StartedAt = now, EndedAt = now, EndSeenAt = now,
-                        Result = st.Stage == "FINISH" ? "finished" : "failed", Percent = st.Percent, Booked = true,
-                        Note = Tr.T("Gedruckt, während die App nicht zusah. Dauer und Verbrauch sind unbekannt.", "Printed while the app was not watching. Duration and usage are unknown."),
+                        if (!ForeignEnd(d.Jobs, d.EndsSeen, st)) return;
+                        d.EndsSeen[st.Id] = key;
+                        d.Jobs.Add(new PrintJob
+                        {
+                            Name = st.File, PrinterId = st.Id, StartedAt = now, EndedAt = now, EndSeenAt = now,
+                            Result = result, Percent = st.Percent, Booked = true,
+                            Note = Tr.T("Gedruckt, während die App nicht zusah. Dauer und Verbrauch sind unbekannt.", "Printed while the app was not watching. Duration and usage are unknown."),
+                        });
+                        Data.Maintenance.TrimJobs(d, 3000);
                     });
-                });
+                    _endCandidate.TryRemove(st.Id, out _);
+                }
             }
+            else _endCandidate.TryRemove(st.Id, out _);
         }
         WatchCooling(p, st, printing);
     }
@@ -574,15 +589,20 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Der Drucker meldet „fertig“ oder „abgebrochen“ für eine Datei, die nicht sein letzter bekannter Druck ist: gedruckt,
     /// während die App nicht zusah (PC schlief, Start am Drucker oder per Handy). Sein Teil kann noch auf der Platte liegen.</summary>
-    public static bool ForeignEnd(IEnumerable<PrintJob> jobs, PrinterStatus st)
+    public static bool ForeignEnd(IReadOnlyList<PrintJob> jobs, IReadOnlyDictionary<string, string> endsSeen, PrinterStatus st)
     {
         if (st.Stage is not ("FINISH" or "FAILED") || string.IsNullOrWhiteSpace(st.File)) return false;
-        // Läuft bei jeder Meldung im Ruhezustand: einmal durch, ohne zu sortieren
+        // Schon verarbeitet (auch wenn der Eintrag inzwischen gelöscht ist)
+        if (endsSeen.TryGetValue(st.Id, out var seen) && seen == EndKey(st)) return false;
+        // Der zuletzt angelegte Druck dieses Druckers (die Liste wird nur angehängt; geschätzte Beginnzeiten taugen nicht zum Sortieren)
         PrintJob? last = null;
-        foreach (var j in jobs)
-            if (j.PrinterId == st.Id && (last == null || string.CompareOrdinal(j.StartedAt, last.StartedAt) > 0)) last = j;
-        return last == null || !string.Equals(Library.StripExt(last.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase);
+        for (var i = jobs.Count - 1; i >= 0 && last == null; i--)
+            if (jobs[i].PrinterId == st.Id) last = jobs[i];
+        // Noch nie ein Druck bekannt (neu eingerichtet): das gemeldete Ende ist meist alt, kein Eintrag mit heutigem Datum
+        return last != null && !string.Equals(Library.StripExt(last.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase);
     }
+
+    public static string EndKey(PrinterStatus st) => $"{st.Stage}|{Library.StripExt(st.File)}";
 
     /// <summary>Derselbe Dateiname, aber ein neuer Durchlauf: Fortschritt um mehr als 20 Punkte gesunken.</summary>
     public static bool NewRunOfSameFile(int? storedPercent, PrinterStatus st) =>
@@ -637,6 +657,16 @@ public sealed class PrinterManager : IAsyncDisposable
         var gm = Regex.Match(st.GcodeFile ?? "", @"plate_(\d+)\.gcode", RegexOptions.IgnoreCase);
         int? reportedPlate = gm.Success ? int.Parse(gm.Groups[1].Value) : null;
         var fromPlan = false;
+        // Lange Vormerkung (geplanter Druck, Bestätigung am Bildschirm): nur, wenn der Plan noch besteht und die Platte passt,
+        // sonst ist es ein späterer Handstart derselben Datei mit eigener Platte und eigenen Fächern
+        if (pend != null && DateTime.Now - pend.At > TimeSpan.FromMinutes(15))
+        {
+            var p0 = pend;
+            if ((reportedPlate == null || reportedPlate == p0.Plate)
+                && _store.Read(d => d.Scheduled.Any(x => Confirmable(x, st.Id, DateTime.Now) && x.Path.Equals(p0.LocalPath, StringComparison.OrdinalIgnoreCase))))
+                fromPlan = true;
+            else { _pending.TryRemove(new(st.Id, p0)); pend = null; }
+        }
         if (pend == null && _store.Read(d => d.Scheduled.FirstOrDefault(x => x.State == "started" && Confirmable(x, st.Id, DateTime.Now)
                 && SameName(st.File, x.Path) && (reportedPlate == null || reportedPlate == x.Plate))) is { } plan)
         {
@@ -918,6 +948,7 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
             if (j != null) j.EndSeenAt = seenEnd;
+            if (st.Stage is "FINISH" or "FAILED") d.EndsSeen[st.Id] = EndKey(st);
             if (j == null) return;
             j.Result = result;
             if (result != "finished")
@@ -1149,7 +1180,11 @@ public sealed class PrinterManager : IAsyncDisposable
 
     public void Unschedule(string id)
     {
-        _store.Write(d => d.Scheduled.RemoveAll(x => x.Id == id));
+        ScheduledPrint? gone = null;
+        _store.Write(d => { gone = d.Scheduled.FirstOrDefault(x => x.Id == id); d.Scheduled.RemoveAll(x => x.Id == id); });
+        // Seine Vormerkung gehört keinem Druck mehr (sonst bekäme ein späterer Handstart Platte und Fächer des Plans)
+        if (gone != null && _pending.TryGetValue(gone.PrinterId, out var pe) && pe.LocalPath.Equals(gone.Path, StringComparison.OrdinalIgnoreCase))
+            _pending.TryRemove(new(gone.PrinterId, pe));
         Notify?.Invoke("schedule.changed", new { });
     }
 
@@ -1224,7 +1259,19 @@ public sealed class PrinterManager : IAsyncDisposable
                         // danach scheitert der Plan über die Regel oben mit diesem Text
                         var plateError = Tr.Message("Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und neu planen.");
                         if (sp.Error != plateError)
+                        {
+                            var first = sp.Error == null;
                             _store.Write(d => { if (d.Scheduled.FirstOrDefault(x => x.Id == sp.Id && x.State == "waiting") is { } x) x.Error = plateError; });
+                            Notify?.Invoke("schedule.changed", new { });
+                            // Einmal melden (nicht nach einem Sprachwechsel): wer nicht vor der Warteschlange sitzt, soll es erfahren
+                            if (first)
+                            {
+                                var text = Tr.T($"Geplanter Druck „{name}“ wartet: Liegt noch etwas auf der Platte von {p.Config.Name}? Sonst „Platte ist frei“ wählen.",
+                                    $"Scheduled print “{name}” is waiting: is something still on the plate of {p.Config.Name}? Otherwise choose “Plate is clear”.");
+                                Notify?.Invoke("toast", new { kind = "warn", text });
+                                PushRequest?.Invoke("scheduled", Tr.T("Geplanter Druck wartet", "Scheduled print waiting"), text, "warn", null);
+                            }
+                        }
                         continue;
                     }
                 }

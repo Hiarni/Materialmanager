@@ -491,6 +491,8 @@ public sealed class AppData
     public int NextNozzleNumber { get; set; } = 1;
     public List<ScheduledPrint> Scheduled { get; set; } = [];
     public List<VideoFile> Videos { get; set; } = [];
+    /// <summary>Je Drucker das zuletzt verarbeitete Druckende („FINISH|Datei“): gelöschte Einträge kommen nicht wieder.</summary>
+    public Dictionary<string, string> EndsSeen { get; set; } = [];
 }
 
 /// <summary>Eine Videoaufnahme des Programms. Nur diese Dateien räumt das Aufräumen weg.</summary>

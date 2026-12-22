@@ -1095,8 +1095,14 @@ public sealed class Library : IDisposable
                 w.Error += (_, _) => RestartWatchersLater();
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
+                _watchFailed.TryRemove(r, out _);
             }
-            catch (Exception ex) { Log.Error("Watcher", ex); missing = true; }
+            catch (Exception ex)
+            {
+                // Bei jedem Versuch alle 5 Minuten wieder: nur das erste Mal ins Protokoll
+                if (_watchFailed.TryAdd(r, 0)) Log.Error("Watcher", ex);
+                missing = true;
+            }
             if (_disposed) break;
         }
         // Download-Ordner nur oberste Ebene, ohne Unterordner
@@ -1122,18 +1128,31 @@ public sealed class Library : IDisposable
             _watchers.Clear();
         }
         // Ein Ordner fehlt (NAS bootet noch, ist aus): alle 5 Minuten wieder versuchen, nicht erst in der stündlichen Runde
-        else if (missing) RestartWatchersLater(TimeSpan.FromMinutes(5));
+        else if (missing) RetryMissingLater();
+    }
+
+    private readonly ConcurrentDictionary<string, byte> _watchFailed = new(StringComparer.OrdinalIgnoreCase);
+    private int _retryPending;
+
+    /// <summary>Eigener Termin, damit er den schnellen Neustart nach einem Wächter-Ausfall nicht verdrängt.</summary>
+    private void RetryMissingLater()
+    {
+        if (Interlocked.Exchange(ref _retryPending, 1) == 1) return;
+        Task.Delay(TimeSpan.FromMinutes(5)).ContinueWith(_ =>
+        {
+            Interlocked.Exchange(ref _retryPending, 0);
+            if (_disposed) return;
+            try { RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }
+        });
     }
 
     private int _restartPending;
 
     /// <summary>Wächter fällt aus (NAS weg, Netzwerk getrennt): in einer Minute alle neu aufsetzen.</summary>
-    private void RestartWatchersLater() => RestartWatchersLater(TimeSpan.FromMinutes(1));
-
-    private void RestartWatchersLater(TimeSpan delay)
+    private void RestartWatchersLater()
     {
         if (Interlocked.Exchange(ref _restartPending, 1) == 1) return;
-        Task.Delay(delay).ContinueWith(_ =>
+        Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
         {
             Interlocked.Exchange(ref _restartPending, 0);
             if (_disposed) return;
