@@ -38,6 +38,13 @@
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     return (data?.files ?? []).filter((f) => words.every((w) => f.name.toLowerCase().includes(w)))
   })
+  const dupWhere = (p: string) => {
+    const s = app.data.settings
+    const low = p.toLowerCase()
+    if (s.archiveFolder && low.startsWith(s.archiveFolder.toLowerCase())) return 'schon im Archiv'
+    if (s.queueFolder && low.startsWith(s.queueFolder.toLowerCase())) return 'schon in der Warteschlange'
+    return 'schon vorhanden'
+  }
   const isNew = (f: FileEntry) => Date.now() - new Date(f.modified).getTime() < 24 * 3600_000
 
   function toggle(p: string) {
@@ -133,7 +140,7 @@
             <input type="checkbox" class="pick" checked={selected.has(f.path)} onchange={() => toggle(f.path)} aria-label="Auswählen" />
             <button class="thumb" onclick={() => (app.fileDrawer = f.path)} aria-label="Details"><FileThumb entry={f} /></button>
             <div class="txt">
-              <button class="nm ellipsis" onclick={() => (app.fileDrawer = f.path)}>{displayName(f)}{#if isNew(f)}<span class="badge accent">neu</span>{/if}</button>
+              <button class="nm ellipsis" onclick={() => (app.fileDrawer = f.path)}>{displayName(f)}{#if isNew(f)}<span class="badge accent">neu</span>{/if}{#if f.duplicate}<span class="badge warn" title={`Gleicher Inhalt: ${f.duplicate}`}><Icon name="copy" size={11} /> {dupWhere(f.duplicate)}</span>{/if}</button>
               <div class="meta muted small num">
                 <span>{f.ext.toUpperCase()}</span>
                 {#if f.info?.printSec}<span><Icon name="clock" size={13} /> {shortDuration(f.info.printSec)}</span>{/if}

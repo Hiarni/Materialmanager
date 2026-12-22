@@ -76,6 +76,7 @@ internal static class AppPaths
     public static readonly string Thumbs = Ensure(Path.Combine(Local, "thumbs"));
     public static readonly string WebView = Ensure(Path.Combine(Local, "WebView2"));
     public static readonly string Backups = Ensure(Path.Combine(Data, "Sicherungen"));
+    public static readonly string Photos = Ensure(Path.Combine(Local, "fotos"));
     public static readonly string LogFile = Path.Combine(Local, "log.txt");
 
     private static string Ensure(string p) { Directory.CreateDirectory(p); return p; }

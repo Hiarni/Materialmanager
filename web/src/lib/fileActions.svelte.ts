@@ -11,6 +11,40 @@ export async function enqueue(paths: string[]) {
   if (r) app.toast(`${r.length === 1 ? 'Datei' : r.length + ' Dateien'} in der Warteschlange`, 'ok', { label: 'Anzeigen', run: () => app.go('queue') })
 }
 
+/**
+ * Nach dem Übernehmen von außen (Ablegen, Downloads): gibt es die Datei schon mit gleichem Inhalt?
+ * Dann ein Hinweis mit „Neue Kopie entfernen“; die vorhandene Datei bleibt immer.
+ */
+export async function reportDuplicates(paths: string[]) {
+  if (!app.data.settings.duplicateCheck || !paths.length) return
+  let dups: { path: string; existing: string }[] = []
+  try {
+    dups = await call('files.duplicates', { paths })
+  } catch {
+    return
+  }
+  if (!dups.length) return
+  const where = (p: string) => {
+    const s = app.data.settings
+    const low = p.toLowerCase()
+    if (s.archiveFolder && low.startsWith(s.archiveFolder.toLowerCase())) return 'im Archiv'
+    if (s.queueFolder && low.startsWith(s.queueFolder.toLowerCase())) return 'in der Warteschlange'
+    return 'in der Bibliothek'
+  }
+  const first = dups[0]
+  const name = (p: string) => p.split(/[\\/]/).pop() ?? p
+  const text = dups.length === 1
+    ? `„${fileStem(name(first.path))}“ gibt es schon ${where(first.existing)}${name(first.existing) !== name(first.path) ? ` als „${name(first.existing)}“` : ''}.`
+    : `${dups.length} Dateien gibt es schon mit gleichem Inhalt.`
+  app.toast(text, 'warn', {
+    label: dups.length === 1 ? 'Neue Kopie entfernen' : 'Neue Kopien entfernen',
+    run: async () => {
+      await app.run('files.delete', { paths: dups.map((d) => d.path) }, dups.length === 1 ? 'Kopie im Papierkorb' : 'Kopien im Papierkorb')
+      app.filesVersion++
+    },
+  })
+}
+
 export async function archive(path: string) {
   const r = await app.run<string>('queue.archive', { path })
   if (r) app.toast('Ins Archiv gelegt', 'ok')

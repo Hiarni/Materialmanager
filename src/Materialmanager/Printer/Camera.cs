@@ -7,8 +7,11 @@ using Materialmanager.Data;
 namespace Materialmanager.Printer;
 
 /// <summary>
-/// Kamerabild eines Druckers als Folge von JPEG-Bildern.
+/// Kamerabild eines Druckers als Folge von JPEG-Bildern, auf Wunsch zugleich als Videoaufnahme.
 /// RTSPS (X1, H2, H3, P2S) läuft über ffmpeg, P1/A1 über das JPEG-Protokoll auf Port 6000.
+/// Aufnahme bei RTSPS: der Videostrom wird unverändert in eine MP4 kopiert (volle Qualität, kein Neukodieren).
+/// Aufnahme bei JPEG: die Einzelbilder werden mit x264 in nahezu verlustfreier Qualität zu einer MP4.
+/// Die MP4 ist fragmentiert und bleibt darum auch bei einem Absturz bis kurz vor dem Ende abspielbar.
 /// </summary>
 public sealed class CameraStream : IDisposable
 {
@@ -17,16 +20,32 @@ public sealed class CameraStream : IDisposable
     private readonly string _kind;
     private readonly string? _ffmpeg;
     private Process? _proc;
+    private Process? _encoder;
     private DateTime _lastFrame = DateTime.MinValue;
+
+    /// <summary>Ziel der Videoaufnahme; null = nur Bild.</summary>
+    public string? RecordPath { get; }
+    public DateTime StartedAt { get; } = DateTime.Now;
+
+    private static readonly string[] Fragmented = ["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4"];
 
     public event Action<byte[]>? Frame;
     public event Action<string>? Failed;
 
-    public CameraStream(PrinterConfig cfg, string kind, string? ffmpeg)
+    /// <summary>Letztes Bild und wann es kam (für Fotos, während die Liveansicht ohnehin läuft).</summary>
+    public byte[]? Latest { get; private set; }
+    public DateTime LatestAt { get; private set; }
+    private int _frames;
+    private DateTime _firstAt;
+
+    public CameraStream(PrinterConfig cfg, string kind, string? ffmpeg, string? recordPath = null)
     {
         _cfg = cfg;
         _kind = kind;
         _ffmpeg = ffmpeg;
+        RecordPath = recordPath;
+        if (recordPath != null && ffmpeg == null)
+            throw new InvalidOperationException("Für Videoaufnahmen wird ffmpeg gebraucht. In den Einstellungen unter „Programme“ eine Fassung wählen.");
     }
 
     public void Start() => Task.Run(async () =>
@@ -45,6 +64,10 @@ public sealed class CameraStream : IDisposable
 
     private void Emit(byte[] jpeg)
     {
+        if (_encoder != null) Encode(jpeg);
+        Latest = jpeg;
+        LatestAt = DateTime.UtcNow;
+        if (_frames++ == 0) _firstAt = LatestAt;
         // höchstens ~12 Bilder pro Sekunde an die Oberfläche
         var now = DateTime.UtcNow;
         if ((now - _lastFrame).TotalMilliseconds < 80) return;
@@ -52,8 +75,32 @@ public sealed class CameraStream : IDisposable
         Frame?.Invoke(jpeg);
     }
 
+    /// <summary>JPEG-Kamera: Bilder an den Encoder geben, mit Zeitstempel der Wanduhr (die Kamera liefert keine feste Bildrate).</summary>
+    private void StartEncoder()
+    {
+        var psi = new ProcessStartInfo(_ffmpeg!)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[] { "-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-use_wallclock_as_timestamps", "1", "-i", "pipe:0",
+                     "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p", "-fps_mode", "vfr" }.Concat(Fragmented).Append(RecordPath!))
+            psi.ArgumentList.Add(a);
+        _encoder = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg ließ sich nicht starten.");
+        _ = _encoder.StandardError.ReadToEndAsync();
+    }
+
+    private void Encode(byte[] jpeg)
+    {
+        try { _encoder!.StandardInput.BaseStream.Write(jpeg); }
+        catch (Exception ex) { Log.Info("Aufnahme", ex.Message); }
+    }
+
     private async Task RunJpeg(CancellationToken ct)
     {
+        if (RecordPath != null) StartEncoder();
         using var tcp = new TcpClient();
         using var cto = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cto.CancelAfter(8000);
@@ -91,11 +138,14 @@ public sealed class CameraStream : IDisposable
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = RecordPath != null,
             CreateNoWindow = true,
         };
-        foreach (var a in new[] { "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", url,
-                     "-an", "-vf", "scale='min(1280,iw)':-2", "-r", "10", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "pipe:1" })
-            psi.ArgumentList.Add(a);
+        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-rtsp_transport", "tcp", "-i", url };
+        // Aufnahme: Videostrom unverändert kopieren, dazu die Vorschaubilder für Liveansicht und Fotos
+        if (RecordPath != null) args.AddRange(new[] { "-map", "0:v:0", "-c:v", "copy", "-an" }.Concat(Fragmented).Append(RecordPath).Append("-map").Append("0:v:0"));
+        args.AddRange(["-an", "-vf", "scale='min(1280,iw)':-2", "-r", "10", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "pipe:1"]);
+        foreach (var a in args) psi.ArgumentList.Add(a);
         _proc = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg ließ sich nicht starten.");
         var errTask = _proc.StandardError.ReadToEndAsync(ct);
 
@@ -143,6 +193,26 @@ public sealed class CameraStream : IDisposable
         }
     }
 
+    /// <summary>
+    /// Ein einzelnes Foto. RTSP liefert die ersten Bilder oft grau oder verwischt, deshalb wird gut eine Sekunde gewartet.
+    /// </summary>
+    public static async Task<byte[]?> SnapshotAsync(PrinterConfig cfg, string kind, string? ffmpeg, TimeSpan timeout)
+    {
+        using var cam = new CameraStream(cfg, kind, ffmpeg);
+        var done = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cam.Failed += e => { Log.Info("Foto", e); done.TrySetResult(null); };
+        cam.Frame += _ => { };
+        cam.Start();
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until && !done.Task.IsCompleted)
+        {
+            if (cam.Latest != null && (kind == "jpeg" || cam._frames >= 12 || DateTime.UtcNow - cam._firstAt > TimeSpan.FromSeconds(1.5)))
+                return cam.Latest;
+            await Task.Delay(150);
+        }
+        return done.Task.IsCompleted ? await done.Task : cam.Latest;
+    }
+
     /// <summary>ffmpeg nennt in Fehlern die ganze Adresse samt Zugangscode; der gehört nicht in eine Meldung.</summary>
     private string HideCode(string text)
     {
@@ -154,7 +224,30 @@ public sealed class CameraStream : IDisposable
     public void Dispose()
     {
         _cts.Cancel();
-        try { if (_proc is { HasExited: false }) _proc.Kill(true); } catch { }
-        _proc?.Dispose();
+        // Aufnahme sauber beenden („q“), damit ffmpeg das letzte Stück noch schreibt
+        Finish(_proc, RecordPath != null && _kind != "jpeg");
+        if (_encoder != null)
+        {
+            try { _encoder.StandardInput.Close(); } catch { }
+            Finish(_encoder, false);
+        }
+    }
+
+    private static void Finish(Process? p, bool quit)
+    {
+        if (p == null) return;
+        try
+        {
+            if (!p.HasExited)
+            {
+                if (quit)
+                {
+                    try { p.StandardInput.Write('q'); p.StandardInput.Flush(); } catch { }
+                }
+                if (!p.WaitForExit(quit || p.StartInfo.RedirectStandardInput ? 5000 : 0)) p.Kill(true);
+            }
+        }
+        catch { }
+        p.Dispose();
     }
 }

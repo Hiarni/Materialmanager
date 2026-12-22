@@ -51,6 +51,7 @@ public sealed class AppHost : IAsyncDisposable
         Library.DownloadAdded += OnDownloadAdded;
         Printers.StatusChanged += st => { Emit("printer.status", st); UpdateTray(); };
         Printers.Notify += (ev, data) => { Emit(ev, data); NotifyWindows(ev, data); };
+        Printers.PushRequest += PushEvent;
         Printers.CameraFrame += (id, jpeg) => Emit("camera.frame", new { id, data = Convert.ToBase64String(jpeg) });
         Printers.CameraFailed += (id, msg) => Emit("camera.error", new { id, message = msg });
 
@@ -62,6 +63,79 @@ public sealed class AppHost : IAsyncDisposable
         Printers.ApplyConfigs();
         UpdateTray();
         _ = Task.Delay(8000).ContinueWith(_ => CheckMaintenance());
+        _ = Task.Delay(15000).ContinueWith(_ => Housekeeping());
+        _housekeeping = new System.Threading.Timer(_ => Housekeeping(), null, TimeSpan.FromHours(1), TimeSpan.FromHours(1));
+    }
+
+    private System.Threading.Timer? _housekeeping;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+    /// <summary>Stündlich: Sicherung des Tages, alte Fotos und Aufnahmen weg, Fehlertexte gelegentlich auffrischen.</summary>
+    private void Housekeeping()
+    {
+        try { Store.Backup(false); } catch (Exception ex) { Log.Error("Backup", ex); }
+        try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
+        try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
+        var (online, checkedAt) = Store.Read(d => (d.Settings.HmsOnline, d.Settings.HmsCheckedAt));
+        if (online && (checkedAt == null || DateTime.Now - checkedAt > TimeSpan.FromDays(30)))
+            _ = RefreshHms(false);
+    }
+
+    private async Task<object> RefreshHms(bool loud)
+    {
+        try
+        {
+            var n = await HmsText.RefreshAsync(Http);
+            Store.Write(d => d.Settings.HmsCheckedAt = DateTime.Now);
+            return new { count = n, version = HmsText.Version, checkedAt = DateTime.Now };
+        }
+        catch (Exception ex)
+        {
+            Log.Info("HMS", ex.Message);
+            if (loud) throw new InvalidOperationException("Die Fehlerliste von Bambu Lab ließ sich nicht laden: " + ex.Message);
+            return new { count = HmsText.Count, version = HmsText.Version };
+        }
+    }
+
+    /// <summary>Kamerafotos älter als die eingestellten Tage löschen und am Druck austragen.</summary>
+    private void CleanupPhotos()
+    {
+        var days = Store.Read(d => d.Settings.PhotoKeepDays);
+        if (days <= 0) return;
+        var limit = DateTime.Now.AddDays(-days);
+        var gone = new HashSet<string>();
+        foreach (var f in new DirectoryInfo(AppPaths.Photos).GetFiles("*.jpg"))
+        {
+            if (f.LastWriteTime >= limit) continue;
+            try { f.Delete(); gone.Add(f.Name); } catch { }
+        }
+        if (gone.Count == 0) return;
+        Store.Write(d =>
+        {
+            foreach (var j in d.Jobs)
+            {
+                if (j.Photo && gone.Contains($"{j.Id}.jpg")) j.Photo = false;
+                if (j.FirstLayerPhoto && gone.Contains($"{j.Id}-first.jpg")) j.FirstLayerPhoto = false;
+            }
+        });
+    }
+
+    private DateTime _pushErrorShown = DateTime.MinValue;
+
+    /// <summary>Hinweis aufs Handy, wenn der Nutzer das Ereignis gewählt hat (eigene Auswahl, unabhängig von den Windows-Hinweisen).</summary>
+    private void PushEvent(string ev, string title, string text, string kind, byte[]? jpeg)
+    {
+        var s = Store.Read(d => d.Settings);
+        if (!Push.Wants(s, ev, DateTime.Now)) return;
+        _ = Task.Run(async () =>
+        {
+            var errors = await Push.SendAsync(s, title, text, kind, jpeg);
+            if (errors.Count > 0 && DateTime.Now - _pushErrorShown > TimeSpan.FromHours(1))
+            {
+                _pushErrorShown = DateTime.Now;
+                Emit("toast", new { kind = "error", text = "Handy-Hinweis nicht zugestellt: " + string.Join("; ", errors) });
+            }
+        });
     }
 
     // ---------------------------------------------------------------- Infobereich und Hinweise
@@ -101,6 +175,7 @@ public sealed class AppHost : IAsyncDisposable
                 _updateNotified = ver + Updater.State;
                 NotifyUser(Updater.State == "ready" ? $"Update {ver} ist bereit" : $"Materialmanager {ver} ist da",
                     Updater.State == "ready" ? "Wird beim Beenden installiert." : "In den Einstellungen unter „Programm-Update“ installieren.", "update", "settings");
+                PushEvent("update", $"Materialmanager {ver} ist da", "Update in den Einstellungen installieren.", "info", null);
             }
         }
     }
@@ -111,6 +186,7 @@ public sealed class AppHost : IAsyncDisposable
         Emit("downloads.added", new { path, name });
         if (Store.Read(d => d.Settings.NotifyDownloads))
             NotifyUser("Neue Druckdatei geladen", name, "info", "downloads");
+        PushEvent("download", "Neue Druckdatei geladen", name, "info", null);
     }
 
     /// <summary>Hinweis von Windows, außer in der Ruhezeit.</summary>
@@ -142,12 +218,22 @@ public sealed class AppHost : IAsyncDisposable
             }
             return list;
         });
-        if (due.Count > 0 && Store.Read(d => d.Settings.NotifyMaintenance))
-            NotifyUser(due.Count == 1 ? "Wartung fällig" : $"{due.Count} Wartungen fällig", string.Join("\n", due.Take(3)), "maint", "printers");
+        if (due.Count == 0) return;
+        var title = due.Count == 1 ? "Wartung fällig" : $"{due.Count} Wartungen fällig";
+        if (Store.Read(d => d.Settings.NotifyMaintenance))
+            NotifyUser(title, string.Join("\n", due.Take(3)), "maint", "printers");
+        PushEvent("maint", title, string.Join("\n", due.Take(5)), "maint", null);
     }
 
     private void NotifyWindows(string ev, object data)
     {
+        if (ev == "job.almost")
+        {
+            var a = JsonSerializer.SerializeToElement(data, Store.Json);
+            if (Store.Read(d => d.Settings.NotifyAlmostDone))
+                NotifyUser("Druck fast fertig", $"{S(a, "name")} auf {S(a, "printer")}: noch {S(a, "minutes")} min", "info", "printers");
+            return;
+        }
         if (ev != "job.ended") return;
         CheckMaintenance();
         var el = JsonSerializer.SerializeToElement(data, Store.Json);
@@ -170,9 +256,11 @@ public sealed class AppHost : IAsyncDisposable
         var fresh = low.Where(id => !_lowNotified.Contains(id)).ToList();
         if (fresh.Count == 0) return;
         foreach (var id in fresh) _lowNotified.Add(id);
-        if (!Store.Read(d => d.Settings.NotifyLowStock)) return;
         var names = Store.Read(d => d.Spools.Where(s => fresh.Contains(s.Id)).Select(s => $"{s.Brand} {s.Material} {s.ColorName} ({s.Remaining:0} g)".Trim()).ToList());
-        NotifyUser(fresh.Count == 1 ? "Spule wird knapp" : $"{fresh.Count} Spulen werden knapp", string.Join("\n", names.Take(3)), "low", "spools");
+        var title = fresh.Count == 1 ? "Spule wird knapp" : $"{fresh.Count} Spulen werden knapp";
+        PushEvent("low", title, string.Join("\n", names.Take(5)), "low", null);
+        if (!Store.Read(d => d.Settings.NotifyLowStock)) return;
+        NotifyUser(title, string.Join("\n", names.Take(3)), "low", "spools");
     }
 
     public async Task InstallUpdateAndRestartAsync()
@@ -235,6 +323,19 @@ public sealed class AppHost : IAsyncDisposable
     // Dialoge gehen über _form.Ui() zurück auf den Fenster-Thread.
     private void On(string name, Func<JsonElement, object?> f) => _h[name] = (p, _) => Task.Run(() => f(p));
 
+    /// <summary>Pfad zu einer Aufnahme (v = Aufnahme-ID) oder dem Zeitraffer eines Drucks (t = Druck-ID); nur eigene Einträge.</summary>
+    public string? MediaPath(string? video, string? job) =>
+        video != null ? Store.Read(d => d.Videos.FirstOrDefault(v => v.Id == video)?.Path)
+        : job != null ? Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == job)?.Timelapse)
+        : null;
+
+    private string VideoPath(string id)
+    {
+        var path = Store.Read(d => d.Videos.FirstOrDefault(v => v.Id == id)?.Path);
+        if (path == null || !File.Exists(path)) throw new InvalidOperationException("Die Aufnahme gibt es nicht mehr.");
+        return path;
+    }
+
     private static string S(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : "";
     private static string? SN(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind != JsonValueKind.Null ? v.ToString() : null;
     private static double D(JsonElement p, string k) => p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.TryParse(S(p, k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
@@ -256,6 +357,8 @@ public sealed class AppHost : IAsyncDisposable
             brands = d.Brands,
             nozzles = d.Nozzles,
             maintenance = Data.Maintenance.View(d),
+            scheduled = d.Scheduled,
+            videos = d.Videos,
         }));
         On("app.info", _ => new
         {
@@ -265,6 +368,10 @@ public sealed class AppHost : IAsyncDisposable
             backups = AppPaths.Backups,
             slicer = Library.FindSlicer(),
             ffmpeg = Ffmpeg.BundledVersion,
+            photos = AppPaths.Photos,
+            timelapseDir = PrinterManager.TimelapseDir(Store.Read(d => d.Settings)),
+            recordDir = PrinterManager.RecordDir(Store.Read(d => d.Settings)),
+            hms = new { count = HmsText.Count, version = HmsText.Version },
             catalog = new { materials = Catalog.Materials },
         });
         On("settings.save", p =>
@@ -280,6 +387,8 @@ public sealed class AppHost : IAsyncDisposable
                 s.WindowBounds = d.Settings.WindowBounds;
                 s.WindowMaximized = d.Settings.WindowMaximized;
                 s.UpdateCheckedAt = d.Settings.UpdateCheckedAt;
+                s.HmsCheckedAt = d.Settings.HmsCheckedAt;
+                s.PushEvents = s.PushEvents.Where(e => Push.Events.Contains(e)).Distinct().ToList();
                 d.Settings = s;
             });
             if (s.Autostart != autostartBefore) Util.Autostart.Set(s.Autostart);
@@ -542,6 +651,53 @@ public sealed class AppHost : IAsyncDisposable
         });
         On("camera.start", p => { Printers.StartCamera(S(p, "id")); return null; });
         On("camera.stop", p => { Printers.StopCamera(S(p, "id")); return null; });
+        On("camera.photo", async p =>
+        {
+            var id = S(p, "id");
+            var img = await Printers.Snapshot(id) ?? throw new InvalidOperationException("Die Kamera hat kein Bild geliefert.");
+            var name = $"{Store.Read(d => d.Printers.FirstOrDefault(x => x.Id == id)?.Name) ?? "Drucker"} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.jpg";
+            var dir = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Materialmanager")).FullName;
+            var file = Library.Unique(Path.Combine(dir, string.Join("_", name.Split(Path.GetInvalidFileNameChars()))));
+            await File.WriteAllBytesAsync(file, img);
+            return file;
+        });
+
+        // ---- Videoaufnahmen
+        On("record.start", p => Printers.StartRecording(S(p, "id"), null, true));
+        On("record.stop", p => { Printers.StopRecording(S(p, "id")); return null; });
+        On("record.delete", p => { Printers.DeleteRecording(S(p, "id")); return null; });
+        On("record.cleanup", _ => Printers.CleanupRecordings());
+        On("record.open", p => { Library.Open(VideoPath(S(p, "id"))); return null; });
+        On("record.reveal", p => { Library.Reveal(VideoPath(S(p, "id"))); return null; });
+
+        // ---- Medien eines Drucks (Zeitraffer)
+        On("job.openMedia", p =>
+        {
+            var path = Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == S(p, "id"))?.Timelapse);
+            if (path == null || !File.Exists(path)) throw new InvalidOperationException("Den Zeitraffer gibt es nicht mehr.");
+            if (B(p, "reveal")) Library.Reveal(path); else Library.Open(path);
+            return null;
+        });
+
+        // ---- Geplante Drucke
+        On("schedule.add", p =>
+        {
+            var sp = p.Deserialize<ScheduledPrint>(Store.Json)!;
+            Library.Guard(sp.Path);
+            return Printers.Schedule(sp);
+        });
+        On("schedule.remove", p => { Printers.Unschedule(S(p, "id")); return null; });
+
+        // ---- Handy-Hinweise und Fehlertexte
+        On("push.test", async _ =>
+        {
+            var s = Store.Read(d => d.Settings);
+            if (!Push.AnyTarget(s)) throw new InvalidOperationException("Es ist noch kein Dienst eingetragen.");
+            var errors = await Push.SendAsync(s, "Materialmanager", "Test: Hinweise kommen an.", "ok", null);
+            return new { errors };
+        });
+        On("hms.refresh", async _ => await RefreshHms(true));
+        On("backup.now", _ => Store.Backup(true));
 
         // ---- Dateien
         On("files.roots", _ => Library.Roots());
@@ -582,6 +738,7 @@ public sealed class AppHost : IAsyncDisposable
         On("downloads.list", _ => new { folder = Library.DownloadsDir, system = Library.SystemDownloads(), files = Library.Downloads() });
         On("downloads.take", p => Library.TakeDownloads(L(p, "paths"), S(p, "target")));
         On("queue.add", p => Library.Enqueue(L(p, "paths")));
+        On("files.duplicates", p => Library.FindDuplicates(L(p, "paths")).Select(kv => new { path = kv.Key, existing = kv.Value }).ToList());
         On("queue.reorder", p => { Library.Reorder(L(p, "paths")); return null; });
         On("queue.remove", p => Library.Dequeue(S(p, "path"), SN(p, "target")));
         On("queue.archive", p => Library.Archive(S(p, "path")));
@@ -681,6 +838,7 @@ public sealed class AppHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _storeTimer.Dispose();
+        if (_housekeeping != null) await _housekeeping.DisposeAsync();
         await Printers.DisposeAsync();
         Library.Dispose();
         Store.Dispose();

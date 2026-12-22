@@ -1,0 +1,210 @@
+using System.Security.Cryptography;
+using System.Text;
+using Materialmanager.Data;
+using Materialmanager.Files;
+using Materialmanager.Printer;
+using Materialmanager.Util;
+using Xunit;
+
+namespace Materialmanager.Tests;
+
+public sealed class HmsTextTests
+{
+    [Fact]
+    public void KeyHasEightHexDigitsEach()
+    {
+        Assert.Equal("0300100000010001", HmsText.Key(0x03001000, 0x00010001));
+        // Negative Werte (vorzeichenbehaftet gemeldet) werden auf 32 Bit gekürzt
+        Assert.Equal("FFFFFFFF00020003", HmsText.Key(-1, 0x00020003));
+    }
+
+    [Theory]
+    [InlineData(0x00010001L, "fatal")]
+    [InlineData(0x00020003L, "serious")]
+    [InlineData(0x00030001L, "common")]
+    [InlineData(0x00040002L, "info")]
+    [InlineData(0x00000001L, "unknown")]
+    public void SeverityComesFromUpperBits(long code, string expected) => Assert.Equal(expected, HmsText.Severity(code));
+
+    [Fact]
+    public void ParsesBambuResponse()
+    {
+        const string json = """
+            {"result":0,"t":1,"ver":20261201,"data":{
+              "device_hms":{"ver":1,"de":[{"ecode":"0300100000010001","intro":"  Düse zu heiß  "},{"ecode":"X","intro":""}]},
+              "device_error":{"ver":1,"de":[{"ecode":"0300800A","intro":"Filament gerissen"}]}}}
+            """;
+        var t = HmsText.Parse(json);
+        Assert.Equal(20261201, t.Ver);
+        Assert.Equal("Düse zu heiß", t.Hms["0300100000010001"]);
+        Assert.False(t.Hms.ContainsKey("X"));
+        Assert.Equal("Filament gerissen", t.Err["0300800A"]);
+    }
+
+    [Fact]
+    public void ParsesOwnFormat()
+    {
+        var t = HmsText.Parse("""{"ver":7,"hms":{"0700200000020003":"Trockenmittel feucht"},"err":{"0500400E":"Kamera"}}""");
+        Assert.Equal(7, t.Ver);
+        Assert.Single(t.Hms);
+        Assert.Equal("Kamera", t.Err["0500400E"]);
+    }
+
+    [Fact]
+    public void BuiltInListIsLoaded()
+    {
+        // Die eingebettete Liste von Bambu Lab muss mitkommen, sonst gibt es keine Klartexte ohne Internet
+        Assert.True(HmsText.Count > 1000);
+    }
+}
+
+public sealed class PushTests
+{
+    private static Settings With(Action<Settings> f)
+    {
+        var s = new Settings { PushNtfy = "https://ntfy.sh/test" };
+        f(s);
+        return s;
+    }
+
+    [Fact]
+    public void NeedsATargetAndTheEvent()
+    {
+        var now = new DateTime(2026, 12, 22, 12, 0, 0);
+        Assert.False(Push.Wants(new Settings(), "done", now));
+        Assert.True(Push.Wants(With(_ => { }), "done", now));
+        Assert.False(Push.Wants(With(s => s.PushEvents = ["failed"]), "done", now));
+    }
+
+    [Fact]
+    public void TelegramNeedsTokenAndChat()
+    {
+        Assert.False(Push.AnyTarget(new Settings { PushTelegramToken = "123:abc" }));
+        Assert.True(Push.AnyTarget(new Settings { PushTelegramToken = "123:abc", PushTelegramChat = "42" }));
+    }
+
+    [Fact]
+    public void QuietHoursOnlyWhenWanted()
+    {
+        var night = new DateTime(2026, 12, 22, 23, 30, 0);
+        var quiet = With(s => { s.QuietHours = true; s.QuietFrom = "22:00"; s.QuietTo = "07:00"; });
+        Assert.False(Push.Wants(quiet, "done", night));
+        quiet.PushQuiet = false;
+        Assert.True(Push.Wants(quiet, "done", night));
+    }
+
+    [Fact]
+    public void HeadersWithUmlautsAreEncoded()
+    {
+        Assert.Equal("Druck fertig", Push.Rfc2047("Druck fertig"));
+        var enc = Push.Rfc2047("Düse");
+        Assert.StartsWith("=?UTF-8?B?", enc);
+        Assert.Equal("Düse", Encoding.UTF8.GetString(Convert.FromBase64String(enc[10..^2])));
+    }
+
+    [Fact]
+    public void OnlyHttpsAddresses()
+    {
+        Push.CheckUrl("https://ntfy.sh/abc", "ntfy");
+        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("http://ntfy.sh/abc", "ntfy"));
+        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("ntfy.sh/abc", "ntfy"));
+    }
+}
+
+public sealed class RecordingTests
+{
+    private static VideoFile V(string id, int daysAgo, long gb) => new()
+    {
+        Id = id, StartedAt = new DateTime(2026, 12, 22).AddDays(-daysAgo).ToString("s"), Size = gb * 1024L * 1024 * 1024,
+    };
+
+    [Fact]
+    public void OldOnesGoFirstThenOldestUntilUnderLimit()
+    {
+        var now = new DateTime(2026, 12, 22);
+        var all = new List<VideoFile> { V("a", 40, 1), V("b", 10, 6), V("c", 5, 6), V("d", 1, 6) };
+        var drop = Recordings.ToDelete(all, [], 30, 15, now).Select(v => v.Id).ToList();
+        // a ist zu alt; danach 18 GB > 15 GB, also fällt die älteste übrige (b)
+        Assert.Equal(["a", "b"], drop);
+    }
+
+    [Fact]
+    public void RunningRecordingIsNeverDeleted()
+    {
+        var now = new DateTime(2026, 12, 22);
+        var all = new List<VideoFile> { V("live", 50, 30) };
+        Assert.Empty(Recordings.ToDelete(all, ["live"], 30, 10, now));
+    }
+
+    [Fact]
+    public void ZeroMeansKeepForever()
+    {
+        var all = new List<VideoFile> { V("a", 4000, 500) };
+        Assert.Empty(Recordings.ToDelete(all, [], 0, 0, new DateTime(2026, 12, 22)));
+    }
+}
+
+public sealed class QueueAndBackupTests
+{
+    [Fact]
+    public void NewFilesGoToTheChosenEnd()
+    {
+        var s = new Settings { QueueOrder = ["a", "b"] };
+        Library.AddToQueue(s, ["c", "A"]);
+        Assert.Equal(["a", "b", "c"], s.QueueOrder);
+        s.QueueInsert = "top";
+        Library.AddToQueue(s, ["d", "e", "d"]);
+        Assert.Equal(["d", "e", "a", "b", "c"], s.QueueOrder);
+    }
+
+    [Fact]
+    public void OnlyOwnBackupsAreDroppedNewestStay()
+    {
+        var names = new[] { "daten-2026-12-01.json", "daten-2026-12-03.json", "daten-2026-12-02.json", "eigene.json", "daten-vorher.json" };
+        Assert.Equal(["daten-2026-12-01.json"], Store.BackupsToDrop(names, 2).ToList());
+    }
+}
+
+public sealed class DuplicateTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "mm-dup-" + Guid.NewGuid().ToString("N")[..6]);
+
+    public DuplicateTests() => Directory.CreateDirectory(Path.Combine(_root, "archiv", "2026-12"));
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    private static string? Hash(string p) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p)));
+
+    private string Put(string rel, string content)
+    {
+        var p = Path.Combine(_root, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, content);
+        return p;
+    }
+
+    [Fact]
+    public void FindsSameContentUnderOtherName()
+    {
+        var old = Put(@"archiv\2026-12\Halter.3mf", "modell-123");
+        Put(@"archiv\Anderes.3mf", "modell-456");
+        var fresh = Put(@"neu\Halter (1).3mf", "modell-123");
+        var r = Library.FindDuplicatesIn([Path.Combine(_root, "archiv")], [fresh], Hash);
+        Assert.Equal(old, r[fresh]);
+    }
+
+    [Fact]
+    public void SameSizeButOtherContentIsNoDuplicate()
+    {
+        Put(@"archiv\A.3mf", "aaaa");
+        var fresh = Put(@"neu\B.3mf", "bbbb");
+        Assert.Empty(Library.FindDuplicatesIn([Path.Combine(_root, "archiv")], [fresh], Hash));
+    }
+
+    [Fact]
+    public void FileIsNotItsOwnDuplicate()
+    {
+        var inArchive = Put(@"archiv\A.3mf", "x");
+        Assert.Empty(Library.FindDuplicatesIn([Path.Combine(_root, "archiv")], [inArchive], Hash));
+    }
+}

@@ -431,8 +431,14 @@ public sealed class MainForm : Form
         var path = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
         var env = _web.CoreWebView2.Environment;
 
+        if (path == "video")
+        {
+            e.Response = Video(env, e.Request, System.Web.HttpUtility.ParseQueryString(uri.Query));
+            return;
+        }
+
         // Dynamische Inhalte im Hintergrund erzeugen, damit die Oberfläche nicht hängt
-        if (path.StartsWith("thumb/") || path is "plate" or "model" or "file")
+        if (path.StartsWith("thumb/") || path.StartsWith("photo/") || path is "plate" or "model" or "file")
         {
             var deferral = e.GetDeferral();
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
@@ -476,8 +482,46 @@ public sealed class MainForm : Form
     private static Stream? OpenAsset(string path) =>
         AssetNames.TryGetValue(path, out var name) ? Assembly.GetExecutingAssembly().GetManifestResourceStream(name) : null;
 
+    /// <summary>
+    /// Aufnahme oder Zeitraffer abspielen. Der Player fragt Stücke mit „Range“ an; jedes Stück höchstens 4 MB,
+    /// damit auch große Dateien nie ganz in den Speicher kommen und Vorspulen geht. Läuft die Aufnahme noch, wird mitgelesen.
+    /// </summary>
+    private CoreWebView2WebResourceResponse Video(CoreWebView2Environment env, CoreWebView2WebResourceRequest req, System.Collections.Specialized.NameValueCollection q)
+    {
+        var file = _host.MediaPath(q["v"], q["t"]);
+        if (file == null || !File.Exists(file)) return env.CreateWebResourceResponse(null, 404, "Not found", "");
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var total = fs.Length;
+        long start = 0, end = total - 1;
+        var range = req.Headers.Contains("Range") ? req.Headers.GetHeader("Range") : null;
+        var m = range == null ? null : System.Text.RegularExpressions.Regex.Match(range, @"bytes=(\d*)-(\d*)");
+        if (m is { Success: true })
+        {
+            if (m.Groups[1].Value.Length > 0) start = long.Parse(m.Groups[1].Value);
+            if (m.Groups[2].Value.Length > 0) end = long.Parse(m.Groups[2].Value);
+            else if (m.Groups[1].Value.Length == 0) start = 0;
+        }
+        if (start >= total) return env.CreateWebResourceResponse(null, 416, "Range Not Satisfiable", $"Content-Range: bytes */{total}");
+        end = Math.Min(Math.Min(end, total - 1), start + 4 * 1024 * 1024 - 1);
+        var buf = new byte[end - start + 1];
+        fs.Position = start;
+        fs.ReadExactly(buf);
+        var type = file.EndsWith(".avi", StringComparison.OrdinalIgnoreCase) ? "video/x-msvideo" : "video/mp4";
+        return env.CreateWebResourceResponse(new MemoryStream(buf), 206, "Partial Content",
+            $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {buf.Length}\r\nCache-Control: no-cache");
+    }
+
     private (byte[]? data, string type, int status) Dynamic(string path, System.Collections.Specialized.NameValueCollection q)
     {
+        if (path.StartsWith("photo/"))
+        {
+            // Nur die eigenen Fotos: Name aus Druck-ID (12 Zeichen) und optional „-first“
+            var key = path[6..];
+            if (!System.Text.RegularExpressions.Regex.IsMatch(key, @"^[a-f0-9]{12}(-first)?$")) return (null, "", 404);
+            var file = Path.Combine(AppPaths.Photos, key + ".jpg");
+            if (!File.Exists(file)) return (null, "", 404);
+            return (File.ReadAllBytes(file), "image/jpeg", 200);
+        }
         if (path.StartsWith("thumb/"))
         {
             var key = path[6..];

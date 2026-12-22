@@ -115,6 +115,51 @@
     return (a.humidity ?? 0) > 40 || (a.humidityLevel ?? 0) >= 4
   }
 
+  // Aufnahme: Laufzeit sekündlich nachführen
+  let now = $state(Date.now())
+  const tick = setInterval(() => (now = Date.now()), 1000)
+  onDestroy(() => clearInterval(tick))
+  const recFor = $derived(st?.recording && st.recordingSince ? Math.max(0, Math.floor((now - new Date(st.recordingSince).getTime()) / 1000)) : 0)
+  const clock = (sec: number) => {
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60
+    return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + ':' + String(s).padStart(2, '0')
+  }
+  let recBusy = $state(false)
+  async function toggleRec() {
+    if (!id || !st) return
+    recBusy = true
+    try {
+      if (st.recording) await app.run('record.stop', { id }, 'Aufnahme gespeichert')
+      else await app.run('record.start', { id })
+    } finally {
+      recBusy = false
+    }
+  }
+  let photoBusy = $state(false)
+  async function photo() {
+    if (!id) return
+    photoBusy = true
+    try {
+      const file = await app.run<string>('camera.photo', { id })
+      if (file) app.toast('Foto gespeichert', 'ok', { label: 'Anzeigen', run: () => app.run('files.reveal', { path: file }) })
+    } finally {
+      photoBusy = false
+    }
+  }
+
+  // Fehlermeldungen: Schwere aus dem Code (1 schwer … 4 Hinweis)
+  const SEV: Record<string, number> = { fatal: 1, serious: 2, common: 3, info: 4 }
+  const sevName = ['', 'Schwerer Fehler', 'Fehler', 'Warnung', 'Hinweis']
+  const rank = (s?: string) => SEV[s ?? ''] ?? 3
+  const hmsSorted = $derived((st?.hms ?? []).slice().sort((a, b) => rank(a.severity) - rank(b.severity)))
+  const hmsWorst = $derived(rank(hmsSorted[0]?.severity))
+  let copied = $state('')
+  async function copyCode(code: string) {
+    await navigator.clipboard.writeText(code).catch(() => {})
+    copied = code
+    setTimeout(() => (copied = ''), 1500)
+  }
+
   const R = 92
   const C = 2 * Math.PI * R
   const speedNames = ['', 'Leise', 'Standard', 'Sport', 'Turbo']
@@ -226,14 +271,30 @@
         </div>
       </div>
 
-      {#if st.hms.length}
-        <div class="hms panel">
+      {#if st.printErrorCode && st.stage === 'FAILED'}
+        <div class="hms panel sev1">
           <Icon name="alert" size={18} />
           <div class="grow">
-            <strong>Der Drucker meldet {st.hms.length === 1 ? 'einen Hinweis' : `${st.hms.length} Hinweise`}</strong>
-            <div class="codes">
-              {#each st.hms as h}<button class="badge warn" onclick={() => app.run('app.openUrl', { url: h.url })}>{h.code} <Icon name="external" size={11} /></button>{/each}
-            </div>
+            <strong>{st.printErrorText || 'Der Druck wurde mit einem Fehler beendet'}</strong>
+            <div class="muted small num">Fehlercode {st.printErrorCode}</div>
+          </div>
+        </div>
+      {/if}
+      {#if hmsSorted.length}
+        <div class="hms panel sev{hmsWorst}">
+          <Icon name={hmsWorst >= 4 ? 'info' : 'alert'} size={18} />
+          <div class="grow">
+            <strong>Der Drucker meldet {hmsSorted.length === 1 ? 'etwas' : `${hmsSorted.length} Dinge`}</strong>
+            <ul class="hlist">
+              {#each hmsSorted as h}
+                <li class="sev{rank(h.severity)}">
+                  <span class="sv">{sevName[rank(h.severity)]}</span>
+                  <span class="ht">{h.text || 'Für diesen Code gibt es noch keinen Text. Die Beschreibung steht im Wiki von Bambu Lab.'}</span>
+                  <button class="code num" title="Code kopieren" onclick={() => copyCode(h.code)}>{copied === h.code ? 'kopiert' : h.code}</button>
+                  <button class="btn ghost sm" onclick={() => app.run('app.openUrl', { url: h.url })}>Wiki <Icon name="external" size={12} /></button>
+                </li>
+              {/each}
+            </ul>
           </div>
         </div>
       {/if}
@@ -292,14 +353,21 @@
         <div class="panel cam">
           <div class="uhead">
             <strong>Kamera</strong>
+            {#if st.recording}
+              <span class="rec" title={st.recordingManual ? 'Von Hand gestartet' : 'Nimmt den Druck auf'}><span class="rdot"></span>Aufnahme <span class="num">{clock(recFor)}</span></span>
+            {/if}
             <span class="grow"></span>
+            <button class="btn icon sm ghost" title="Foto speichern (Bilder\Materialmanager)" disabled={!online || !st.cameraEnabled || photoBusy} onclick={photo}><Icon name="image" size={15} /></button>
+            <button class="btn sm" class:recon={st.recording} title={st.recording ? 'Aufnahme beenden und speichern' : 'Video aufnehmen, bis du es beendest'} disabled={!online || !st.cameraEnabled || recBusy} onclick={toggleRec}>
+              <Icon name={st.recording ? 'stop' : 'rec'} size={14} /> {st.recording ? 'Aufnahme beenden' : 'Aufnehmen'}
+            </button>
             <button class="btn sm" disabled={!online || !st.cameraEnabled} onclick={toggleCam}><Icon name={camOn ? 'stop' : 'camera'} size={15} /> {camOn ? 'Stoppen' : 'Live ansehen'}</button>
           </div>
-          <div class="view">
+          <div class="view" class:recording={st.recording}>
             {#if camOn && frame}<img src={frame} alt="Kamerabild" />
             {:else if camOn}<span class="muted small">Verbinde mit der Kamera …</span>
             {:else if camError}<span class="muted small err">{camError}</span>
-            {:else}<span class="faint small">{st.cameraEnabled ? 'Kamera ist aus' : 'Kamera in den Druckereinstellungen ausgeschaltet'}</span>{/if}
+            {:else}<span class="faint small">{!st.cameraEnabled ? 'Kamera in den Druckereinstellungen ausgeschaltet' : st.recording ? 'Die Aufnahme läuft im Hintergrund. „Live ansehen“ zeigt das Bild dazu.' : 'Kamera ist aus'}</span>{/if}
           </div>
         </div>
 
@@ -525,20 +593,98 @@
     display: flex;
     gap: 12px;
     padding: 12px 16px;
-    margin-bottom: 20px;
+    margin-bottom: 14px;
     color: var(--warn);
+    border-left: 3px solid currentColor;
+  }
+  .hms.sev1,
+  .hms.sev2 {
+    color: var(--bad);
+  }
+  .hms.sev4 {
+    color: var(--muted);
   }
   .hms strong {
     color: var(--text);
   }
-  .codes {
+  .hlist {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
     display: flex;
+    flex-direction: column;
     gap: 6px;
-    flex-wrap: wrap;
-    margin-top: 6px;
   }
-  .codes .badge {
-    cursor: pointer;
+  .hlist li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--text);
+  }
+  .sv {
+    flex: none;
+    width: 118px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--warn);
+  }
+  .hlist .sev1 .sv,
+  .hlist .sev2 .sv {
+    color: var(--bad);
+  }
+  .hlist .sev4 .sv {
+    color: var(--muted);
+  }
+  .ht {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
+  }
+  .code {
+    flex: none;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--raised);
+    border: 0;
+    border-radius: 6px;
+    padding: 2px 7px;
+    cursor: copy;
+  }
+  .code:hover {
+    color: var(--text);
+  }
+  .rec {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--bad);
+  }
+  .rdot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--bad);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rdot {
+      animation: none;
+    }
+  }
+  .btn.recon {
+    color: var(--bad);
+    border-color: color-mix(in oklab, var(--bad) 45%, var(--line));
+  }
+  .view.recording {
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--bad) 70%, transparent);
   }
   .units {
     display: flex;

@@ -90,7 +90,42 @@ export interface PrintJob {
   booked: boolean
   note: string
   rating?: 'good' | 'bad' | null
+  photo?: boolean
+  firstLayerPhoto?: boolean
+  timelapse?: string | null
+  errorCode?: string | null
+  errorText?: string | null
 }
+
+export interface ScheduledPrint {
+  id: string
+  path: string
+  printerId: string
+  plate: number
+  slots: (string | null)[]
+  bedLeveling: boolean
+  flowCali: boolean
+  vibrationCali: boolean
+  timelapse: boolean
+  at: string
+  state: 'waiting' | 'started' | 'failed'
+  error: string | null
+  createdAt: string
+}
+
+export interface VideoFile {
+  id: string
+  path: string
+  printerId: string
+  jobId: string | null
+  manual: boolean
+  part: number
+  startedAt: string
+  endedAt: string | null
+  size: number
+}
+
+export type PushEvent = 'done' | 'failed' | 'almost' | 'firstlayer' | 'started' | 'low' | 'maint' | 'download' | 'update' | 'scheduled'
 
 export interface PrinterConfig {
   id: string
@@ -226,6 +261,34 @@ export interface Settings {
   energyPrice: number
   printWatts: number
   scannerInput: boolean
+  nozzleCheck: 'warn' | 'block' | 'off'
+  pushDiscord: string
+  pushNtfy: string
+  pushTelegramToken: string
+  pushTelegramChat: string
+  pushEvents: PushEvent[]
+  pushPhoto: boolean
+  pushQuiet: boolean
+  almostDoneMinutes: number
+  notifyAlmostDone: boolean
+  jobPhoto: boolean
+  firstLayerPhoto: boolean
+  photoKeepDays: number
+  fetchTimelapse: boolean
+  timelapseFolder: string
+  deleteTimelapseOnPrinter: boolean
+  recordVideo: boolean
+  recordFolder: string
+  recordKeepDays: number
+  recordMaxGb: number
+  recordTailSec: number
+  hmsOnline: boolean
+  hmsCheckedAt: string | null
+  queueInsert: 'bottom' | 'top'
+  requeueTop: boolean
+  duplicateCheck: boolean
+  backupFolder: string
+  backupKeepDays: number
 }
 
 export interface UpdateInfo {
@@ -281,6 +344,8 @@ export interface AppState {
   maintenance?: MaintView[]
   brands: BrandInfo[]
   nozzles: Nozzle[]
+  scheduled?: ScheduledPrint[]
+  videos?: VideoFile[]
 }
 
 export interface MaterialInfo {
@@ -305,6 +370,10 @@ export interface AppInfo {
   slicer: string | null
   ffmpeg: string | null
   catalog: { materials: MaterialInfo[] }
+  photos?: string
+  timelapseDir?: string
+  recordDir?: string
+  hms?: { count: number; version: number | null }
 }
 
 export interface FilamentUse {
@@ -367,6 +436,7 @@ export interface FileEntry {
   location: 'library' | 'queue' | 'archive' | 'downloads' | null
   info: ModelInfo | null
   note: FileNote | null
+  duplicate?: string | null
 }
 
 export interface DownloadsInfo {
@@ -443,7 +513,9 @@ export interface PrinterStatus {
   bed: number | null
   bedTarget: number | null
   chamber: number | null
-  nozzles: { id: number; temp: number | null; target: number | null; diameter: string | null }[]
+  nozzles: { id: number; temp: number | null; target: number | null; diameter: string | null; type?: string | null }[]
+  nozzleDiameter?: string | null
+  nozzleType?: string | null
   speedLevel: number
   light: boolean | null
   partFan: number | null
@@ -452,8 +524,13 @@ export interface PrinterStatus {
   ams: AmsState[]
   external: TrayState[]
   activeSlot: string | null
-  hms: { code: string; url: string }[]
+  hms: { code: string; url: string; text?: string | null; severity?: 'fatal' | 'serious' | 'common' | 'info' | 'unknown' }[]
   printError: number
+  printErrorCode?: string | null
+  printErrorText?: string | null
+  recording?: boolean
+  recordingSince?: string | null
+  recordingManual?: boolean
   cameraKind: string
   cameraEnabled: boolean
 }

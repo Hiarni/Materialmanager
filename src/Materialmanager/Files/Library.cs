@@ -23,6 +23,8 @@ public sealed class FileEntry
     public string? Location { get; set; }
     public ModelInfo? Info { get; set; }
     public FileNote? Note { get; set; }
+    /// <summary>Gleiche Datei (gleicher Inhalt) liegt schon hier; nur bei Downloads gefüllt.</summary>
+    public string? Duplicate { get; set; }
 }
 
 public sealed class RootInfo
@@ -162,7 +164,13 @@ public sealed class Library : IDisposable
             .OrderByDescending(f => f.LastWriteTime)
             .Take(300)
             .ToList();
-        return Describe(files);
+        var list = Describe(files);
+        if (S.DuplicateCheck)
+        {
+            var dups = FindDuplicates(list.Select(e => e.Path));
+            foreach (var e in list) e.Duplicate = dups.GetValueOrDefault(e.Path);
+        }
+        return list;
     }
 
     /// <summary>Verschiebt Dateien aus dem Download-Ordner in die Warteschlange (target "queue") oder einen Bibliotheksordner.</summary>
@@ -173,12 +181,78 @@ public sealed class Library : IDisposable
             if (!InDownloads(p)) throw new InvalidOperationException("Diese Datei liegt nicht (mehr) im Download-Ordner.");
         if (target != "queue") return Move(list, target);
         var moved = Move(list, S.QueueFolder);
-        _store.Write(d =>
-        {
-            foreach (var m in moved)
-                if (!d.Settings.QueueOrder.Contains(m, StringComparer.OrdinalIgnoreCase)) d.Settings.QueueOrder.Add(m);
-        });
+        _store.Write(d => AddToQueue(d.Settings, moved));
         return moved;
+    }
+
+    /// <summary>Neue Einträge oben oder unten in die Reihenfolge, je nach Einstellung; vorhandene bleiben, wo sie sind.</summary>
+    public static void AddToQueue(Settings s, IEnumerable<string> paths)
+    {
+        var fresh = paths.Where(m => !s.QueueOrder.Contains(m, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (s.QueueInsert == "top") s.QueueOrder.InsertRange(0, fresh);
+        else s.QueueOrder.AddRange(fresh);
+    }
+
+    // ------------------------------------------------------------ Doppelte Dateien
+
+    private readonly ConcurrentDictionary<string, (long Len, long Ticks, string Hash)> _hashes = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? HashOf(string path)
+    {
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) return null;
+            if (_hashes.TryGetValue(path, out var h) && h.Len == fi.Length && h.Ticks == fi.LastWriteTimeUtc.Ticks) return h.Hash;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
+            _hashes[path] = (fi.Length, fi.LastWriteTimeUtc.Ticks, hash);
+            return hash;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Für jede Datei: eine gleiche Datei in Warteschlange, Archiv oder Bibliothek (gleicher Inhalt, nicht nur gleicher Name).
+    /// Erst die Größe vergleichen, nur bei gleicher Größe den Inhalt.
+    /// </summary>
+    public Dictionary<string, string> FindDuplicates(IEnumerable<string> paths) => FindDuplicatesIn(AllRootPaths(), paths, HashOf);
+
+    /// <summary>Kern von <see cref="FindDuplicates"/>, ohne Zustand: Wurzelordner und Prüfsumme kommen herein (testbar).</summary>
+    public static Dictionary<string, string> FindDuplicatesIn(IEnumerable<string> roots, IEnumerable<string> paths, Func<string, string?> hashOf)
+    {
+        var wanted = paths.Select(p => (Path: p, Len: SafeLength(p))).Where(x => x.Len > 0).ToList();
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0) return result;
+        var sizes = wanted.Select(w => w.Len).ToHashSet();
+        var bySize = new Dictionary<long, List<string>>();
+        foreach (var r in roots.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(r)) continue;
+            foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+            {
+                if (!sizes.Contains(f.Length) || !ModelReader.IsModelFile(f.Name)) continue;
+                if (!bySize.TryGetValue(f.Length, out var l)) bySize[f.Length] = l = [];
+                if (!l.Contains(f.FullName, StringComparer.OrdinalIgnoreCase)) l.Add(f.FullName);
+            }
+        }
+        foreach (var (path, len) in wanted)
+        {
+            if (!bySize.TryGetValue(len, out var candidates)) continue;
+            var full = Full(path);
+            var others = candidates.Where(c => !Full(c).Equals(full, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (others.Count == 0) continue;
+            var mine = hashOf(path);
+            if (mine == null) continue;
+            var same = others.FirstOrDefault(c => hashOf(c) == mine);
+            if (same != null) result[path] = same;
+        }
+        return result;
+    }
+
+    private static long SafeLength(string p)
+    {
+        try { return new FileInfo(p).Length; } catch { return 0; }
     }
 
     /// <summary>Leer oder mit einer gleichnamigen .part daneben: Firefox lädt noch (es legt den Namen vorab als leere Datei an).</summary>
@@ -641,11 +715,7 @@ public sealed class Library : IDisposable
             var copy = s.QueueMode == "copy" || !IsAllowed(p);
             moved.AddRange(Move([p], s.QueueFolder, copy));
         }
-        _store.Write(d =>
-        {
-            foreach (var m in moved)
-                if (!d.Settings.QueueOrder.Contains(m, StringComparer.OrdinalIgnoreCase)) d.Settings.QueueOrder.Add(m);
-        });
+        _store.Write(d => AddToQueue(d.Settings, moved));
         return moved;
     }
 

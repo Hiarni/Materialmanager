@@ -178,7 +178,12 @@ function printer(pct: number): PrinterStatus {
       { id: 0, name: 'AMS 3H', humidity: 18, humidityLevel: 4, temp: 27.5, dryRemainingMin: null, trays: t.slice(0, 9) },
     ],
     external: [{ ...t[0], slot: 'ext:254:0', amsId: 254, trayId: 0, empty: true, type: '', color: '#000000', colors: [], spoolId: null, active: false, rfid: false, remain: 0 }],
-    activeSlot: 'ams:0:4', hms: [], printError: 0, cameraKind: 'rtsp', cameraEnabled: true,
+    activeSlot: 'ams:0:4', printError: 0, cameraKind: 'rtsp', cameraEnabled: true,
+    hms: [
+      { code: '0700-2000-0002-0003', url: 'https://wiki.bambulab.com/', text: 'Das Trockenmittel im AMS ist feucht. Bitte tauschen oder trocknen.', severity: 'common' },
+      { code: '0500-0300-0002-0002', url: 'https://wiki.bambulab.com/', text: 'Die Kamera des Werkzeugkopfs ist verschmutzt, die Erkennung der ersten Schicht ist ungenauer.', severity: 'info' },
+    ],
+    nozzleDiameter: '0.4', nozzleType: 'hardened_steel', recording: true, recordingSince: iso(pct * 4.6 * 60000), recordingManual: false,
   }
 }
 
@@ -199,6 +204,9 @@ function history(spools: Spool[]): { jobs: PrintJob[]; usage: UsageEntry[] } {
       endedAt: iso(ago), durationSec: result === 'finished' ? m[4] * 60 : m[4] * 24, result, plate: 1,
       thumb: modelSvg(s.colors[0], m[2]), filaments: [{ index: 1, type: s.material, color: s.colors[0], grams: g, spoolId: s.id, slot: 'ams:0:' + ((k * 5) % 9) }],
       booked: k > 1, note: '',
+      photo: k < 14, firstLayerPhoto: k % 4 === 1, timelapse: k % 3 === 0 && k < 14 ? 'Zeitraffer.mp4' : null,
+      errorCode: result === 'failed' ? '0300-1A00-0001-0001' : null,
+      errorText: result === 'failed' ? (k % 2 ? 'Die erste Schicht haftet nicht: Druckplatte reinigen und Kleber prüfen.' : 'Filament im AMS-Fach 3 ist gerissen oder verheddert.') : null,
     }
     jobs.push(j)
     if (j.booked) usage.push({ id: id(), spoolId: s.id, at: j.endedAt!, grams: g, kind: 'print', jobId: j.id, note: j.name })
@@ -229,6 +237,9 @@ export function createMock(dispatch: Dispatch) {
       spoolBrowse: 'brands', spoolCardSize: 184, nozzleView: 'cards', uiZoom: 1, rowHeight: 'normal', tables: {}, printBedLeveling: true,
       printFlowCali: true, printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: true,
       sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
+      nozzleCheck: 'warn', pushDiscord: '', pushNtfy: '', pushTelegramToken: '', pushTelegramChat: '', pushEvents: ['done', 'failed', 'almost', 'firstlayer', 'low', 'maint'], pushPhoto: true, pushQuiet: true,
+      almostDoneMinutes: 10, notifyAlmostDone: false, jobPhoto: true, firstLayerPhoto: false, photoKeepDays: 365, fetchTimelapse: true, timelapseFolder: '', deleteTimelapseOnPrinter: false,
+      recordVideo: true, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupKeepDays: 14,
     },
     spools, usage, jobs,
     brands: [
@@ -237,6 +248,13 @@ export function createMock(dispatch: Dispatch) {
       { name: 'Fiberlogy', url: 'https://fiberlogy.com/en/', notes: 'Noch nichts im Regal, nur gemerkt', sorts: [{ material: 'PETG', variant: 'Easy PET-G' }] },
     ],
     nozzles: makeNozzles(),
+    scheduled: [
+      { id: 'sc1', path: QDIR + '\\' + QUEUE[1], printerId: 'pr1', plate: 1, slots: [], bedLeveling: true, flowCali: true, vibrationCali: true, timelapse: false, at: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16) + ':00', state: 'waiting', error: null, createdAt: iso(3600000) },
+    ],
+    videos: jobs.filter((j) => j.result !== 'running').slice(0, 9).map((j, i) => ({
+      id: 'v' + i, path: 'C:\\Videos\\' + j.name + '.mp4', printerId: 'pr1', jobId: j.id, manual: false, part: 1,
+      startedAt: j.startedAt, endedAt: j.endedAt, size: Math.round((j.durationSec ?? 3600) * 210_000),
+    })).concat([{ id: 'vrun', path: 'C:\\Videos\\Drache v2.mp4', printerId: 'pr1', jobId: jobs[0].id, manual: false, part: 1, startedAt: jobs[0].startedAt, endedAt: null, size: 2_900_000_000 }]),
     printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', camera: 'auto', enabled: true }],
     slotLinks: Array.from({ length: 9 }, (_, t) => ({ printerId: 'pr1', slot: `ams:0:${t}`, spoolId: 'sp' + t, fingerprint: '' })),
     maintenance: [
@@ -261,7 +279,9 @@ export function createMock(dispatch: Dispatch) {
 
   const info: AppInfo = {
     version: '0.2.0', dataFile: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager\\daten.json', dataFolder: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager',
-    backups: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager\\Sicherungen', slicer: 'C:\\Program Files\\Bambu Studio\\bambu-studio.exe', ffmpeg: null,
+    backups: 'C:\\Users\\Benutzer\\AppData\\Roaming\\Materialmanager\\Sicherungen',
+    recordDir: 'C:\\Users\\Benutzer\\Videos\\Materialmanager Aufnahmen', timelapseDir: 'C:\\Users\\Benutzer\\Videos\\Materialmanager Zeitraffer',
+    hms: { count: 2423, version: 20261201 }, slicer: 'C:\\Program Files\\Bambu Studio\\bambu-studio.exe', ffmpeg: null,
     catalog: {
       materials: [
         ['PLA', 'PLA', 1.24, 190, 230, 35, 65, 'GFL99', 50, 8], ['PLA+', 'PLA', 1.24, 200, 230, 50, 65, 'GFL99', 50, 8],
@@ -430,6 +450,23 @@ export function createMock(dispatch: Dispatch) {
     'dialog.file': () => null,
     'data.saveText': () => null,
     'data.readText': () => null,
+    'push.test': () => ({ errors: [] }),
+    'hms.refresh': () => ({ count: 2423 }),
+    'backup.now': () => [info.backups],
+    'record.cleanup': () => 0,
+    'files.duplicates': () => [],
+    'camera.photo': () => 'C:\\Users\\Benutzer\\Pictures\\Materialmanager\\H3C Werkstatt.jpg',
+    'schedule.add': (p) => {
+      const sp = { ...p, id: id(), state: 'waiting', error: null, createdAt: new Date().toISOString() }
+      state.scheduled = [...(state.scheduled ?? []), sp]
+      dispatch('store.changed', null)
+      return sp
+    },
+    'schedule.remove': (p) => {
+      state.scheduled = (state.scheduled ?? []).filter((x) => x.id !== p.id)
+      dispatch('store.changed', null)
+      return null
+    },
     'data.exportJson': () => null,
   }
 

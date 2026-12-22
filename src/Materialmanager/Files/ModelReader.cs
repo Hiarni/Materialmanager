@@ -147,7 +147,8 @@ public static class ModelReader
                 info.PrinterModel ??= Str(r, "printer_model");
                 info.LayerHeight ??= Str(r, "layer_height");
                 var noz = StrList(r, "nozzle_diameter");
-                if (noz.Count > 0) info.Nozzle = noz[0];
+                // Alle Düsen (H2D/H2C/H3C haben zwei Extruder, die verschieden bestückt sein können)
+                if (noz.Count > 0) info.Nozzle = string.Join(",", noz.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct());
             }
             catch { }
         }

@@ -7,6 +7,7 @@
   import type { FileEntry, ModelInfo, TrayState } from '../lib/types'
   import { duration, grams, fileStem, colorDistance } from '../lib/util'
   import { sameType } from '../lib/match'
+  import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
 
   const req = app.printDialog!
   let entry = $state<FileEntry | null>(null)
@@ -22,6 +23,20 @@
   let flowCali = $state(s.printFlowCali)
   let vibrationCali = $state(s.printVibrationCali)
   let timelapse = $state(s.printTimelapse)
+
+  // Später starten: Vorschlag ist die nächste volle Stunde
+  let later = $state(false)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const localIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const nextHour = () => {
+    const d = new Date()
+    d.setHours(d.getHours() + 1, 0, 0, 0)
+    return localIso(d)
+  }
+  let at = $state(nextHour())
+  const atDate = $derived(new Date(at))
+  const atValid = $derived(!isNaN(atDate.getTime()) && atDate.getTime() > Date.now() - 60_000)
+  const atText = $derived(atValid ? atDate.toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '')
 
   const off = on('print.progress', (d: { id: string; percent: number }) => {
     if (d.id === printerId) progress = d.percent
@@ -65,11 +80,18 @@
     return `${slotName(t.slot)}: ${t.type}${sp ? ` – #${sp.number} ${sp.colorName}` : t.subBrand ? ` – ${t.subBrand}` : ''}${t.remain >= 0 ? ` (${t.remain} %)` : ''}`
   }
 
+  const nozzleIssues = $derived(
+    s.nozzleCheck === 'off' || !info
+      ? []
+      : nozzleProblems(info, needs.filter((f) => f.grams > 0 || needs.length === 1).map((f) => f.type), installedNozzles(printer, app.data.nozzles)),
+  )
+
   const problems = $derived.by(() => {
     const p: string[] = []
     if (!printer) p.push('Kein Drucker gewählt.')
     else if (printer.link !== 'online') p.push(`${printer.name} ist nicht verbunden.`)
-    else if (!['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(`${printer.name} ist gerade beschäftigt (${printer.stage}).`)
+    else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(`${printer.name} ist gerade beschäftigt (${printer.stage}).`)
+    p.push(...nozzleIssues)
     if (info && !current?.sliced) p.push('Diese Platte ist nicht geslict.')
     for (const f of needs.filter((x) => x.grams > 0)) {
       const slot = slots[f.id - 1]
@@ -81,7 +103,27 @@
     }
     return p
   })
-  const blocking = $derived(!printer || printer.link !== 'online' || !current?.sliced || needs.some((f) => f.grams > 0 && !slots[f.id - 1]))
+  const blocking = $derived(
+    !printer || printer.link !== 'online' || !current?.sliced || needs.some((f) => f.grams > 0 && !slots[f.id - 1])
+      || (s.nozzleCheck === 'block' && nozzleIssues.length > 0) || (later && !atValid),
+  )
+
+  async function schedule() {
+    busy = true
+    try {
+      await app.saveSettings({ printBedLeveling: bedLeveling, printFlowCali: flowCali, printVibrationCali: vibrationCali, printTimelapse: timelapse })
+      await call('schedule.add', {
+        path: req.path, printerId, plate, slots: $state.snapshot(slots), bedLeveling, flowCali, vibrationCali: vibrationCali, timelapse,
+        at: at.length === 16 ? at + ':00' : at,
+      })
+      app.toast(`Geplant für ${atText} auf ${printer?.name}`, 'ok')
+      app.printDialog = null
+    } catch (e) {
+      app.error(e)
+    } finally {
+      busy = false
+    }
+  }
 
   async function start() {
     busy = true
@@ -165,6 +207,14 @@
       <label class="check"><input type="checkbox" bind:checked={timelapse} /><span>Zeitraffer aufnehmen</span></label>
     </div>
 
+    <div class="when" class:on={later}>
+      <label class="check"><input type="checkbox" bind:checked={later} /><span><strong>Später starten</strong></span></label>
+      {#if later}
+        <input class="input dt" type="datetime-local" bind:value={at} min={localIso(new Date())} />
+        <span class="muted small">{atValid ? `Startet ${atText}, sobald ${printer?.name ?? 'der Drucker'} frei ist. Ist er 30 Minuten danach noch nicht frei, kommt ein Hinweis.` : 'Bitte eine Zeit in der Zukunft wählen.'}</span>
+      {/if}
+    </div>
+
     {#if problems.length}
       <ul class="problems">
         {#each problems as p}<li><Icon name="alert" size={14} /> {p}</li>{/each}
@@ -180,10 +230,14 @@
   {/if}
 
   {#snippet footer()}
-    <span class="muted small">Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.</span>
+    <span class="muted small">{later ? 'Die App muss zur Startzeit laufen (auch im Infobereich).' : 'Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.'}</span>
     <span class="grow"></span>
     <button class="btn ghost" disabled={busy} onclick={() => (app.printDialog = null)}>Abbrechen</button>
-    <button class="btn primary" disabled={busy || blocking} onclick={start}><Icon name="print" size={16} /> Druck starten</button>
+    {#if later}
+      <button class="btn primary" disabled={busy || blocking} onclick={schedule}><Icon name="clock" size={16} /> Druck planen</button>
+    {:else}
+      <button class="btn primary" disabled={busy || blocking} onclick={start}><Icon name="print" size={16} /> Druck starten</button>
+    {/if}
   {/snippet}
 </Modal>
 
@@ -272,6 +326,27 @@
     display: flex;
     gap: 7px;
     align-items: center;
+  }
+  .when {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .when.on {
+    border-color: color-mix(in oklab, var(--accent) 50%, var(--line));
+    background: color-mix(in oklab, var(--accent) 6%, transparent);
+  }
+  .when .dt {
+    width: auto;
+  }
+  .when .small {
+    flex-basis: 100%;
   }
   .up {
     margin-top: 16px;

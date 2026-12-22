@@ -118,6 +118,35 @@ public sealed class PrintJob
     public string Note { get; set; } = "";
     /// <summary>good | bad | null (nicht bewertet)</summary>
     public string? Rating { get; set; }
+    /// <summary>Kamerafoto am Ende des Drucks (Datei unter AppPaths.Photos).</summary>
+    public bool Photo { get; set; }
+    /// <summary>Kamerafoto nach der ersten Schicht.</summary>
+    public bool FirstLayerPhoto { get; set; }
+    /// <summary>Vom Drucker geholter Zeitraffer (lokaler Pfad).</summary>
+    public string? Timelapse { get; set; }
+    /// <summary>Fehlercode und Klartext, wenn der Druck mit Fehler endete.</summary>
+    public string? ErrorCode { get; set; }
+    public string? ErrorText { get; set; }
+}
+
+/// <summary>Druck aus der Warteschlange, der zu einer festen Zeit startet.</summary>
+public sealed class ScheduledPrint
+{
+    public string Id { get; set; } = Now.Id();
+    public string Path { get; set; } = "";
+    public string PrinterId { get; set; } = "";
+    public int Plate { get; set; } = 1;
+    public List<string?> Slots { get; set; } = [];
+    public bool BedLeveling { get; set; } = true;
+    public bool FlowCali { get; set; } = true;
+    public bool VibrationCali { get; set; } = true;
+    public bool Timelapse { get; set; }
+    /// <summary>Startzeit, lokale Zeit im Format yyyy-MM-ddTHH:mm:ss.</summary>
+    public string At { get; set; } = Now.Iso();
+    /// <summary>waiting | started | failed</summary>
+    public string State { get; set; } = "waiting";
+    public string? Error { get; set; }
+    public string CreatedAt { get; set; } = Now.Iso();
 }
 
 public sealed class PrinterConfig
@@ -246,6 +275,61 @@ public sealed class Settings
     /// <summary>auto | notify | off</summary>
     public string UpdateMode { get; set; } = "notify";
     public DateTime? UpdateCheckedAt { get; set; }
+
+    // Düse gegen Datei prüfen: warn | block | off
+    public string NozzleCheck { get; set; } = "warn";
+
+    // Hinweise aufs Handy (leer = aus)
+    public string PushDiscord { get; set; } = "";
+    /// <summary>Volle Adresse des ntfy-Themas, z. B. https://ntfy.sh/mein-drucker.</summary>
+    public string PushNtfy { get; set; } = "";
+    public string PushTelegramToken { get; set; } = "";
+    public string PushTelegramChat { get; set; } = "";
+    /// <summary>done | failed | almost | firstlayer | started | low | maint | download | update | scheduled</summary>
+    public List<string> PushEvents { get; set; } = ["done", "failed", "almost", "firstlayer", "low", "maint"];
+    public bool PushPhoto { get; set; } = true;
+    public bool PushQuiet { get; set; } = true;
+
+    /// <summary>Minuten vor dem Ende für „Druck fast fertig“; 0 = aus.</summary>
+    public int AlmostDoneMinutes { get; set; } = 10;
+    public bool NotifyAlmostDone { get; set; }
+
+    // Kamerafotos und Zeitraffer
+    public bool JobPhoto { get; set; } = true;
+    public bool FirstLayerPhoto { get; set; }
+    /// <summary>Fotos so viele Tage behalten; 0 = immer.</summary>
+    public int PhotoKeepDays { get; set; } = 365;
+    public bool FetchTimelapse { get; set; } = true;
+    /// <summary>Ordner für geholte Zeitraffer; leer = Videos\Materialmanager Zeitraffer.</summary>
+    public string TimelapseFolder { get; set; } = "";
+    public bool DeleteTimelapseOnPrinter { get; set; }
+
+    // Videoaufnahme während des Drucks
+    public bool RecordVideo { get; set; }
+    /// <summary>Ordner für Aufnahmen; leer = Videos\\Materialmanager Aufnahmen.</summary>
+    public string RecordFolder { get; set; } = "";
+    /// <summary>Aufnahmen so viele Tage behalten; 0 = immer.</summary>
+    public int RecordKeepDays { get; set; } = 30;
+    /// <summary>Höchstens so viele GB; die ältesten gehen zuerst. 0 = keine Grenze.</summary>
+    public double RecordMaxGb { get; set; } = 20;
+    /// <summary>Nach dem Druckende noch so viele Sekunden weiter aufnehmen.</summary>
+    public int RecordTailSec { get; set; } = 15;
+
+    // Fehlermeldungen des Druckers in Klartext, Liste von Bambu Lab
+    public bool HmsOnline { get; set; } = true;
+    public DateTime? HmsCheckedAt { get; set; }
+
+    // Warteschlange
+    /// <summary>bottom | top</summary>
+    public string QueueInsert { get; set; } = "bottom";
+    /// <summary>Abgebrochene und fehlgeschlagene Drucke wieder nach oben in die Warteschlange.</summary>
+    public bool RequeueTop { get; set; } = true;
+    public bool DuplicateCheck { get; set; } = true;
+
+    // Sicherung
+    /// <summary>Zusätzlicher Ordner für die tägliche Sicherung (OneDrive, USB-Stick …); leer = nur im Programmordner.</summary>
+    public string BackupFolder { get; set; } = "";
+    public int BackupKeepDays { get; set; } = 14;
 }
 
 /// <summary>Eine Filamentmarke. Wird beim Anlegen einer Spule mit neuer Marke selbst ergänzt.</summary>
@@ -319,4 +403,20 @@ public sealed class AppData
     public List<BrandInfo> Brands { get; set; } = [];
     public List<Nozzle> Nozzles { get; set; } = [];
     public int NextNozzleNumber { get; set; } = 1;
+    public List<ScheduledPrint> Scheduled { get; set; } = [];
+    public List<VideoFile> Videos { get; set; } = [];
+}
+
+/// <summary>Eine Videoaufnahme des Programms. Nur diese Dateien räumt das Aufräumen weg.</summary>
+public sealed class VideoFile
+{
+    public string Id { get; set; } = Now.Id();
+    public string Path { get; set; } = "";
+    public string PrinterId { get; set; } = "";
+    public string? JobId { get; set; }
+    public bool Manual { get; set; }
+    public int Part { get; set; } = 1;
+    public string StartedAt { get; set; } = Now.Iso();
+    public string? EndedAt { get; set; }
+    public long Size { get; set; }
 }

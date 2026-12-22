@@ -42,6 +42,9 @@ const emptyState: AppState = {
     printBedLeveling: true, printFlowCali: true,
     printVibrationCali: true, printTimelapse: false, windowBounds: null, windowMaximized: false, onboarded: false,
     sidebarCollapsed: false, trayIcon: true, minimizeToTray: false, closeToTray: false, autostart: false, startMinimized: true, notifyPrintDone: true, notifyPrintError: true, notifyLowStock: true, notifyUpdate: true, updateMode: 'notify', updateCheckedAt: null, notifyMaintenance: true, quietHours: false, quietFrom: '22:00', quietTo: '07:00', dryReminder: true, dryDaysLow: 90, dryDaysMid: 30, dryDaysHigh: 7, energyPrice: 0, printWatts: 150, scannerInput: true,
+    nozzleCheck: 'warn', pushDiscord: '', pushNtfy: '', pushTelegramToken: '', pushTelegramChat: '', pushEvents: ['done', 'failed', 'almost', 'firstlayer', 'low', 'maint'], pushPhoto: true, pushQuiet: true,
+    almostDoneMinutes: 10, notifyAlmostDone: false, jobPhoto: true, firstLayerPhoto: false, photoKeepDays: 365, fetchTimelapse: true, timelapseFolder: '', deleteTimelapseOnPrinter: false,
+    recordVideo: false, recordFolder: '', recordKeepDays: 30, recordMaxGb: 20, recordTailSec: 15, hmsOnline: true, hmsCheckedAt: null, queueInsert: 'bottom', requeueTop: true, duplicateCheck: true, backupFolder: '', backupKeepDays: 14,
   },
   spools: [], usage: [], jobs: [], printers: [], slotLinks: [], brands: [], nozzles: [],
 }

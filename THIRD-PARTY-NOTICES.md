@@ -43,4 +43,13 @@ die folgende Software anderer Hersteller, jeweils unter deren eigener Lizenz.
 | [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) via Fontsource | Headings / Überschriften | SIL Open Font License 1.1 |
 | [Figtree](https://github.com/erikdkennedy/figtree) via Fontsource | Text / Fließtext | SIL Open Font License 1.1 |
 
+## Printer error texts / Fehlertexte des Druckers
+
+- The plain-language texts for the printer's error codes (HMS) come from Bambu Lab's public error list
+  (`e.bambulab.com/query.php`, German). A copy is embedded in `Materialmanager.exe` so they also work offline; if enabled
+  (*Einstellungen → Druck und Verbrauch*), the app refreshes the copy from that address at most once a month.
+  The texts belong to Bambu Lab. / Die Klartexte zu den Fehlercodes des Druckers (HMS) stammen aus der öffentlichen Fehlerliste von
+  Bambu Lab. Eine Kopie steckt in der EXE, damit sie auch ohne Internet gehen; eingeschaltet holt die App sie höchstens einmal im Monat
+  neu von dort. Die Texte gehören Bambu Lab.
+
 Not an official Bambu Lab product. / Kein offizielles Produkt von Bambu Lab.

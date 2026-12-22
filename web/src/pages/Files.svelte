@@ -10,7 +10,7 @@
   import PageTabs from '../lib/components/PageTabs.svelte'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import type { FileEntry, Listing } from '../lib/types'
-  import { fileMenu, rename, remove, newFolder, enqueue, picker, displayName, moveTo } from '../lib/fileActions.svelte'
+  import { fileMenu, rename, remove, newFolder, enqueue, picker, displayName, moveTo, reportDuplicates } from '../lib/fileActions.svelte'
   import { renderThumb } from '../lib/render3d'
   import { shortDuration, grams, bytes, date, debounce } from '../lib/util'
 
@@ -182,8 +182,9 @@
   async function importDialog() {
     const files = await app.run<string[] | null>('dialog.file', { title: 'Dateien hinzufügen', multi: true, filter: '3D-Dateien|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|Alle Dateien|*.*' })
     if (files?.length) {
-      await app.run('files.import', { target: path, paths: files }, `${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'} hinzugefügt`)
+      const r = await app.run<string[]>('files.import', { target: path, paths: files }, `${files.length} ${files.length === 1 ? 'Datei' : 'Dateien'} hinzugefügt`)
       load()
+      if (r) reportDuplicates(r)
     }
   }
 
@@ -225,6 +226,7 @@
         : await callWithFiles<string[]>('files.import', { target }, files)
       app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} übernommen`, 'ok')
       load()
+      reportDuplicates(r)
     } catch (e) {
       app.error(e)
     }

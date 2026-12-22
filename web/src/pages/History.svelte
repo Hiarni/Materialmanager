@@ -1,10 +1,55 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
-  import type { PrintJob } from '../lib/types'
-  import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH } from '../lib/util'
+  import type { PrintJob, VideoFile } from '../lib/types'
+  import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
+  import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
+  import { mediaUrl } from '../lib/api'
 
-  let tab = $state<'jobs' | 'stats' | 'usage'>('jobs')
+  let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
+  let viewer = $state<{ title: string; subtitle: string; items: MediaItem[]; start: number } | null>(null)
+
+  // ---- Fotos, Zeitraffer und Aufnahmen
+  const videosByJob = $derived.by(() => {
+    const m = new Map<string, VideoFile[]>()
+    for (const v of app.data.videos ?? []) if (v.jobId) m.set(v.jobId, [...(m.get(v.jobId) ?? []), v].sort((a, b) => a.part - b.part))
+    return m
+  })
+  const allVideos = $derived((app.data.videos ?? []).slice().sort((a, b) => b.startedAt.localeCompare(a.startedAt)))
+  const printerName = (id: string | null | undefined) => app.data.printers.find((p) => p.id === id)?.name ?? ''
+  const vlen = (v: VideoFile) => (v.endedAt ? Math.max(0, (new Date(v.endedAt).getTime() - new Date(v.startedAt).getTime()) / 1000) : 0)
+
+  async function deleteVideo(v: VideoFile) {
+    const ok = await app.confirm('Aufnahme löschen?', `Die Videodatei (${bytes(v.size)}) landet im Papierkorb von Windows.`, 'In den Papierkorb', true)
+    if (!ok) return false
+    return (await app.run('record.delete', { id: v.id }, 'Aufnahme im Papierkorb')) !== undefined
+  }
+
+  function videoItem(v: VideoFile, label: string): MediaItem {
+    return {
+      kind: 'video', label, src: mediaUrl(`video?v=${v.id}`),
+      note: `${date(v.startedAt, true)}${vlen(v) ? `, ${duration(vlen(v))}` : ''}, ${bytes(v.size)}${v.endedAt ? '' : ' (läuft noch)'}`,
+      open: () => app.run('record.open', { id: v.id }), reveal: () => app.run('record.reveal', { id: v.id }), remove: () => deleteVideo(v),
+    }
+  }
+
+  function mediaOf(j: PrintJob): MediaItem[] {
+    const out: MediaItem[] = []
+    const stamp = j.endedAt ? `?${new Date(j.endedAt).getTime()}` : ''
+    if (j.photo) out.push({ kind: 'photo', label: 'Am Ende', src: mediaUrl(`photo/${j.id}${stamp}`), note: j.result === 'finished' ? 'Kurz nach dem Ende des Drucks.' : 'Im Moment, als der Druck endete.' })
+    if (j.firstLayerPhoto) out.push({ kind: 'photo', label: 'Erste Schicht', src: mediaUrl(`photo/${j.id}-first`), note: 'Nach der ersten Schicht, um die Haftung zu prüfen.' })
+    const vs = videosByJob.get(j.id) ?? []
+    vs.forEach((v, i) => out.push(videoItem(v, vs.length > 1 ? `Aufnahme ${i + 1}` : 'Aufnahme')))
+    if (j.timelapse) out.push({
+      kind: 'video', label: 'Zeitraffer', src: mediaUrl(`video?t=${j.id}`), note: 'Vom Drucker gerendert.',
+      open: () => app.run('job.openMedia', { id: j.id }), reveal: () => app.run('job.openMedia', { id: j.id, reveal: true }),
+    })
+    return out
+  }
+
+  function showMedia(j: PrintJob, start = 0) {
+    viewer = { title: j.name, subtitle: `${date(j.startedAt, true)}${j.printerId ? `, ${printerName(j.printerId)}` : ''}`, items: mediaOf(j), start }
+  }
   let filter = $state<'all' | 'finished' | 'failed' | 'open'>('all')
   let range = $state<30 | 90 | 365 | 0>(90)
 
@@ -109,6 +154,7 @@
       <button class:on={tab === 'jobs'} onclick={() => (tab = 'jobs')}>Drucke</button>
       <button class:on={tab === 'stats'} onclick={() => (tab = 'stats')}>Statistik</button>
       <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>Buchungen</button>
+      <button class:on={tab === 'media'} onclick={() => (tab = 'media')}>Aufnahmen{#if allVideos.length}<span class="count">{allVideos.length}</span>{/if}</button>
     </div>
     <select class="input narrow" bind:value={range}>
       <option value={30}>30 Tage</option>
@@ -144,6 +190,9 @@
               <div class="grow main">
                 <strong class="ellipsis">{j.name}</strong>
                 <span class="muted small">{date(j.startedAt, true)}{j.durationSec ? `, ${duration(j.durationSec)}` : ''}{j.printerId ? `, ${app.data.printers.find((p) => p.id === j.printerId)?.name ?? ''}` : ''}</span>
+                {#if j.errorText && j.result !== 'finished'}
+                  <span class="jerr small" title={j.errorCode ?? ''}><Icon name="alert" size={13} /> {j.errorText}</span>
+                {/if}
                 <div class="fil">
                   {#each j.filaments as f}
                     {@const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null}
@@ -153,11 +202,25 @@
                   {/each}
                 </div>
               </div>
+              <div class="media">
+                {#if mediaOf(j).length}
+                  {@const media = mediaOf(j)}
+                  {#each media.slice(0, 3) as m, i}
+                    <button class="mthumb" class:vid={m.kind === 'video'} title={m.label} onclick={() => showMedia(j, i)}>
+                      {#if m.kind === 'photo'}<img src={m.src} alt="" loading="lazy" />{:else}<Icon name={m.label === 'Zeitraffer' ? 'clock' : 'play'} size={16} />{/if}
+                      <span class="ml">{m.label}</span>
+                    </button>
+                  {/each}
+                  {#if media.length > 3}<button class="mmore" onclick={() => showMedia(j, 3)}>+{media.length - 3}</button>{/if}
+                {/if}
+              </div>
               {#if j.result === 'finished'}
                 <div class="rate" role="group" aria-label="Ergebnis bewerten">
                   <button class:on={j.rating === 'good'} class="good" title="Gut geworden" onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
                   <button class:on={j.rating === 'bad'} class="bad" title="Ausschuss (zählt in der Statistik als Fehldruck)" onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
                 </div>
+              {:else}
+                <span class="rate"></span>
               {/if}
               <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? 'Ausschuss' : resultLabel[j.result]}</span>
               <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
@@ -228,6 +291,35 @@
           </ul>
         </div>
       </div>
+    {:else if tab === 'media'}
+      {#if allVideos.length === 0}
+        <div class="empty">
+          <Icon name="video" size={30} />
+          <h3>Noch keine Aufnahmen</h3>
+          <p>{app.data.settings.recordVideo ? 'Ab dem nächsten Druck nimmt die App jeden Druck auf.' : 'Unter „Einstellungen → Kamera und Aufnahmen“ lässt sich jeder Druck automatisch aufnehmen. Von Hand geht es auf der Druckerseite mit „Aufnehmen“.'}</p>
+          {#if !app.data.settings.recordVideo}<button class="btn primary" onclick={() => app.saveSettings({ recordVideo: true })}><Icon name="video" size={16} /> Jeden Druck aufnehmen</button>{/if}
+        </div>
+      {:else}
+        <p class="muted small vsum">{allVideos.length} Aufnahmen, zusammen {bytes(allVideos.reduce((a, v) => a + v.size, 0))}. {app.data.settings.recordKeepDays > 0 ? `Ältere als ${app.data.settings.recordKeepDays} Tage löscht die App selbst.` : 'Sie bleiben, bis du sie löschst.'}</p>
+        <ul class="vids">
+          {#each allVideos as v (v.id)}
+            {@const j = v.jobId ? app.data.jobs.find((x) => x.id === v.jobId) : null}
+            <li class="panel vrow">
+              <button class="vplay" onclick={() => (viewer = { title: j?.name ?? 'Aufnahme von Hand', subtitle: printerName(v.printerId), items: [videoItem(v, v.part > 1 ? `Teil ${v.part}` : 'Aufnahme')], start: 0 })} aria-label="Abspielen">
+                {#if j?.thumb}<img src={j.thumb} alt="" />{/if}<span class="pl"><Icon name="play" size={18} /></span>
+              </button>
+              <div class="grow main">
+                <strong class="ellipsis">{j?.name ?? 'Von Hand aufgenommen'}{v.part > 1 ? `, Teil ${v.part}` : ''}</strong>
+                <span class="muted small">{date(v.startedAt, true)}{vlen(v) ? `, ${duration(vlen(v))}` : ''}{printerName(v.printerId) ? `, ${printerName(v.printerId)}` : ''}</span>
+              </div>
+              {#if !v.endedAt}<span class="badge bad"><span class="rdot"></span> läuft</span>{/if}
+              <span class="num muted small">{bytes(v.size)}</span>
+              <button class="btn ghost icon sm" title="Im Ordner zeigen" onclick={() => app.run('record.reveal', { id: v.id })}><Icon name="folder" size={15} /></button>
+              <button class="btn ghost icon sm" title="Löschen" disabled={!v.endedAt} onclick={() => deleteVideo(v)}><Icon name="trash" size={15} /></button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     {:else}
       <table class="table">
         <thead><tr><th>Zeit</th><th>Spule</th><th>Art</th><th>Notiz</th><th style="text-align:right">Menge</th><th></th></tr></thead>
@@ -251,10 +343,131 @@
   </div>
 </section>
 
+{#if viewer}<MediaViewer {...viewer} onclose={() => (viewer = null)} />{/if}
+
 <style>
+  .jerr {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--bad);
+    line-height: 1.35;
+  }
+  .media {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    flex: none;
+    width: 268px;
+  }
+  .mthumb {
+    position: relative;
+    width: 72px;
+    height: 54px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: #0b0d10;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    cursor: zoom-in;
+    padding: 0;
+  }
+  .mthumb.vid {
+    cursor: pointer;
+    background: color-mix(in oklab, var(--accent) 14%, #0b0d10);
+    color: var(--accent);
+  }
+  .mthumb img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .mthumb .ml {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    font-size: 10px;
+    line-height: 1;
+    padding: 3px 4px;
+    color: #fff;
+    background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mthumb:hover {
+    border-color: var(--accent);
+  }
+  .mmore {
+    width: 34px;
+    border-radius: var(--r-sm);
+    border: 1px dashed var(--line-2);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .vsum {
+    margin: 0 0 10px;
+  }
+  .vids {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .vrow {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 12px 8px 8px;
+  }
+  .vplay {
+    position: relative;
+    width: 96px;
+    height: 54px;
+    flex: none;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: #0b0d10;
+    overflow: hidden;
+    padding: 0;
+    cursor: pointer;
+  }
+  .vplay img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0.55;
+  }
+  .vplay .pl {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #fff;
+  }
+  .vplay:hover {
+    border-color: var(--accent);
+  }
+  .rdot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
   .rate {
     display: flex;
     gap: 2px;
+    width: 54px;
+    flex: none;
   }
   .rate button {
     display: grid;

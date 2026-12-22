@@ -4,6 +4,7 @@
   import { app, PRINT_PAGES, PRINTER_PAGES, type Page } from './lib/state.svelte'
   import Icon from './lib/components/Icon.svelte'
   import Overlays from './lib/components/Overlays.svelte'
+  import { reportDuplicates } from './lib/fileActions.svelte'
   import SpoolGraphic from './lib/components/SpoolGraphic.svelte'
   import Home from './pages/Home.svelte'
   import Spools from './pages/Spools.svelte'
@@ -148,6 +149,7 @@
     try {
       const r = await callWithFiles<string[]>('files.import', { queue: true }, files)
       app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} in die Warteschlange gelegt`, 'ok')
+      reportDuplicates(r)
     } catch (err) {
       app.error(err)
     }

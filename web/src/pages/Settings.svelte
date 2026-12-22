@@ -16,7 +16,9 @@
     ['lib', 'Bibliothek'],
     ['mat', 'Material'],
     ['print', 'Druck und Verbrauch'],
+    ['cam', 'Kamera und Aufnahmen'],
     ['notify', 'Hinweise'],
+    ['push', 'Hinweise aufs Handy'],
     ['apps', 'Programme'],
     ['data', 'Daten'],
     ['update', 'Programm-Update'],
@@ -60,6 +62,80 @@
       await save({ [key]: path })
       await app.loadRoots()
     }
+  }
+
+  async function pickDir(key: 'timelapseFolder' | 'recordFolder' | 'backupFolder', title: string) {
+    const path = await app.run<string | null>('dialog.folder', { title, start: s[key] })
+    if (path) {
+      await save({ [key]: path })
+      app.info = await call('app.info')
+    }
+  }
+
+  async function resetDir(key: 'timelapseFolder' | 'recordFolder' | 'backupFolder') {
+    await save({ [key]: '' })
+    app.info = await call('app.info')
+  }
+
+  const num = (e: Event) => +(e.currentTarget as HTMLInputElement).value
+  const checked = (e: Event) => (e.currentTarget as HTMLInputElement).checked
+
+  // ---- Handy-Hinweise
+  const PUSH_EVENTS: [import('../lib/types').PushEvent, string, string][] = [
+    ['done', 'Druck fertig', 'mit Foto vom fertigen Teil'],
+    ['failed', 'Druck abgebrochen oder fehlgeschlagen', 'mit Fehlertext und Foto'],
+    ['almost', 'Druck fast fertig', 'die Minuten stehen unter „Druck und Verbrauch“'],
+    ['firstlayer', 'Erste Schicht fertig', 'mit Foto, um die Haftung zu prüfen'],
+    ['started', 'Druck gestartet', ''],
+    ['scheduled', 'Geplanter Druck', 'gestartet oder nicht gestartet'],
+    ['low', 'Spule wird knapp', ''],
+    ['maint', 'Wartung fällig', ''],
+    ['download', 'Neue Druckdatei geladen', ''],
+    ['update', 'Neue Programmversion', ''],
+  ]
+  let pushBusy = $state(false)
+  const pushReady = $derived(!!(s.pushDiscord.trim() || s.pushNtfy.trim() || (s.pushTelegramToken.trim() && s.pushTelegramChat.trim())))
+
+  function togglePush(ev: import('../lib/types').PushEvent, on: boolean) {
+    const set = new Set(s.pushEvents)
+    if (on) set.add(ev)
+    else set.delete(ev)
+    save({ pushEvents: [...set] })
+  }
+
+  async function testPush() {
+    pushBusy = true
+    try {
+      const r = await call<{ errors: string[] }>('push.test')
+      if (r.errors.length) app.toast(r.errors.join(' · '), 'bad')
+      else app.toast('Testhinweis verschickt', 'ok')
+    } catch (e) {
+      app.error(e)
+    } finally {
+      pushBusy = false
+    }
+  }
+
+  // ---- Fehlertexte von Bambu Lab
+  let hmsBusy = $state(false)
+  async function refreshHms() {
+    hmsBusy = true
+    try {
+      const r = await call<{ count: number }>('hms.refresh')
+      app.info = await call('app.info')
+      app.toast(`${r.count} Fehlertexte geladen`, 'ok')
+    } catch (e) {
+      app.error(e)
+    } finally {
+      hmsBusy = false
+    }
+  }
+
+  const videoBytes = $derived((app.data.videos ?? []).reduce((a, v) => a + (v.size || 0), 0))
+
+  async function backupNow() {
+    const files = await app.run<string[]>('backup.now')
+    if (files) app.toast(files.length > 1 ? `Gesichert in ${files.length} Ordnern` : 'Gesichert', 'ok')
   }
 
   async function pickExe(key: 'slicerPath' | 'ffmpegPath', title: string) {
@@ -406,6 +482,21 @@
               <button class:on={s.queueMode === 'copy'} onclick={() => save({ queueMode: 'copy' })}>Kopieren</button>
             </div>
           </div>
+          <div class="line">
+            <div class="grow"><strong>Neue Dateien in der Warteschlange</strong><span class="muted small">Wo eingereihte und aus den Downloads übernommene Dateien landen.</span></div>
+            <div class="seg">
+              <button class:on={s.queueInsert === 'top'} onclick={() => save({ queueInsert: 'top' })}>Oben</button>
+              <button class:on={s.queueInsert !== 'top'} onclick={() => save({ queueInsert: 'bottom' })}>Unten</button>
+            </div>
+          </div>
+          <label class="line check-line">
+            <div class="grow"><strong>Abgebrochene Drucke wieder nach oben</strong><span class="muted small">Ein abgebrochener oder fehlgeschlagener Druck aus der Warteschlange steht danach wieder an erster Stelle.</span></div>
+            <input type="checkbox" class="toggle" checked={s.requeueTop} onchange={(e) => save({ requeueTop: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>Doppelte Dateien erkennen</strong><span class="muted small">Vergleicht den Inhalt, nicht nur den Namen. Meldet beim Ablegen und in den Downloads, wenn es die Datei schon gibt.</span></div>
+            <input type="checkbox" class="toggle" checked={s.duplicateCheck} onchange={(e) => save({ duplicateCheck: checked(e) })} />
+          </label>
           <label class="line check-line">
             <div class="grow"><strong>Archiv nach Monaten ordnen</strong><span class="muted small">Legt Unterordner wie „2026-12“ an.</span></div>
             <input type="checkbox" class="toggle" checked={s.archiveByMonth} onchange={(e) => save({ archiveByMonth: (e.currentTarget as HTMLInputElement).checked })} />
@@ -542,9 +633,96 @@
             </div>
           </div>
           <div class="line">
+            <div class="grow"><strong>Düse prüfen</strong><span class="muted small">Vergleicht vor dem Druck die Düse aus der Datei mit der eingebauten: Durchmesser und ob Edelstahl für CF- oder GF-Filament reicht.</span></div>
+            <div class="seg">
+              <button class:on={s.nozzleCheck === 'warn'} onclick={() => save({ nozzleCheck: 'warn' })}>Warnen</button>
+              <button class:on={s.nozzleCheck === 'block'} onclick={() => save({ nozzleCheck: 'block' })}>Druck sperren</button>
+              <button class:on={s.nozzleCheck === 'off'} onclick={() => save({ nozzleCheck: 'off' })}>Aus</button>
+            </div>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>„Druck fast fertig“</strong><span class="muted small">So viele Minuten vor dem Ende kommt der Hinweis. 0 schaltet ihn ab.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" max="120" step="1" value={s.almostDoneMinutes} onchange={(e) => save({ almostDoneMinutes: Math.max(0, Math.min(120, Math.round(num(e)))) })} />
+              <span class="unit">min</span>
+            </div>
+          </div>
+          <label class="line check-line">
+            <div class="grow"><strong>Fehlermeldungen in Klartext aktuell halten</strong><span class="muted small">Die Liste von Bambu Lab ist eingebaut{app.info?.hms ? ` (${app.info.hms.count} Texte)` : ''}. Eingeschaltet lädt die App sie höchstens einmal im Monat neu{s.hmsCheckedAt ? `, zuletzt am ${new Date(s.hmsCheckedAt).toLocaleDateString('de-AT')}` : ''}.</span></div>
+            <button class="btn ghost sm" disabled={hmsBusy} onclick={(e) => { e.preventDefault(); refreshHms() }}>{hmsBusy ? 'Lädt …' : 'Jetzt laden'}</button>
+            <input type="checkbox" class="toggle" checked={s.hmsOnline} onchange={(e) => save({ hmsOnline: checked(e) })} />
+          </label>
+          <div class="line">
             <div class="grow"><strong>Drucker</strong><span class="muted small">{app.data.printers.length ? `${app.data.printers.length} eingerichtet` : 'Noch keiner eingerichtet'}</span></div>
             <button class="btn sm" onclick={() => app.go('printers')}>Zu den Druckern</button>
           </div>
+        </div>
+      </section>
+
+      <!-- Kamera und Aufnahmen -->
+      <section id="set-cam" class="group">
+        <h2>Kamera und Aufnahmen</h2>
+        <div class="panel box">
+          <label class="line check-line">
+            <div class="grow"><strong>Jeden Druck als Video aufnehmen</strong><span class="muted small">In voller Qualität der Kamera: das Video wird nur kopiert, nicht neu kodiert. Bei P1 und A1 entsteht es aus den Einzelbildern (nahezu verlustfrei, aber nur so flüssig wie deren Kamera).</span></div>
+            <input type="checkbox" class="toggle" checked={s.recordVideo} onchange={(e) => save({ recordVideo: checked(e) })} />
+          </label>
+          <div class="line sub">
+            <div class="grow"><strong>Ordner</strong><span class="muted small ellipsis">{s.recordFolder || app.info?.recordDir || 'Videos\Materialmanager Aufnahmen'}</span></div>
+            {#if s.recordFolder}<button class="btn ghost sm" onclick={() => resetDir('recordFolder')}>Standard</button>{/if}
+            <button class="btn sm" onclick={() => pickDir('recordFolder', 'Ordner für Videoaufnahmen wählen')}>Ändern</button>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Nach dem Druck weiter aufnehmen</strong><span class="muted small">Damit das fertige Teil noch im Bild ist.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" max="300" step="5" value={s.recordTailSec} onchange={(e) => save({ recordTailSec: Math.max(0, Math.min(300, Math.round(num(e)))) })} />
+              <span class="unit">s</span>
+            </div>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Aufnahmen behalten</strong><span class="muted small">Ältere löscht die App selbst. 0 behält sie für immer.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" step="1" value={s.recordKeepDays} onchange={(e) => save({ recordKeepDays: Math.max(0, Math.round(num(e))) })} />
+              <span class="unit">Tage</span>
+            </div>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Höchstens so viel Platz</strong><span class="muted small">Wird es mehr, gehen die ältesten Aufnahmen zuerst. 0 ohne Grenze. Belegt: {(videoBytes / 1024 ** 3).toLocaleString('de-AT', { maximumFractionDigits: 1 })} GB in {(app.data.videos ?? []).length} Aufnahmen.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" step="1" value={s.recordMaxGb} onchange={(e) => save({ recordMaxGb: Math.max(0, num(e)) })} />
+              <span class="unit">GB</span>
+            </div>
+            <button class="btn ghost sm" onclick={async () => { const n = await app.run<number>('record.cleanup'); app.toast(n ? `${n} Aufnahmen gelöscht` : 'Nichts zu löschen', 'ok') }}>Jetzt aufräumen</button>
+          </div>
+          <label class="line check-line">
+            <div class="grow"><strong>Foto am Ende jedes Drucks</strong><span class="muted small">Erscheint im Verlauf beim Druck. Auch bei Abbruch, damit man sieht, was schiefging.</span></div>
+            <input type="checkbox" class="toggle" checked={s.jobPhoto} onchange={(e) => save({ jobPhoto: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>Foto nach der ersten Schicht</strong><span class="muted small">Zeigt, ob die erste Schicht gut haftet. Mit Handy-Hinweis lässt sich das von unterwegs prüfen.</span></div>
+            <input type="checkbox" class="toggle" checked={s.firstLayerPhoto} onchange={(e) => save({ firstLayerPhoto: checked(e) })} />
+          </label>
+          <div class="line sub" class:off={!s.jobPhoto && !s.firstLayerPhoto}>
+            <div class="grow"><strong>Fotos behalten</strong><span class="muted small">0 behält sie für immer.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="0" step="1" value={s.photoKeepDays} onchange={(e) => save({ photoKeepDays: Math.max(0, Math.round(num(e))) })} />
+              <span class="unit">Tage</span>
+            </div>
+          </div>
+          <label class="line check-line">
+            <div class="grow"><strong>Zeitraffer vom Drucker holen</strong><span class="muted small">Ist beim Druck „Zeitraffer aufnehmen“ an, rendert der Drucker danach ein Video. Die App holt es und hängt es an den Druck im Verlauf.</span></div>
+            <input type="checkbox" class="toggle" checked={s.fetchTimelapse} onchange={(e) => save({ fetchTimelapse: checked(e) })} />
+          </label>
+          <div class="line sub" class:off={!s.fetchTimelapse}>
+            <div class="grow"><strong>Ordner</strong><span class="muted small ellipsis">{s.timelapseFolder || app.info?.timelapseDir || 'Videos\Materialmanager Zeitraffer'}</span></div>
+            {#if s.timelapseFolder}<button class="btn ghost sm" onclick={() => resetDir('timelapseFolder')}>Standard</button>{/if}
+            <button class="btn sm" disabled={!s.fetchTimelapse} onclick={() => pickDir('timelapseFolder', 'Ordner für Zeitraffer wählen')}>Ändern</button>
+          </div>
+          <label class="line check-line sub" class:off={!s.fetchTimelapse}>
+            <div class="grow"><strong>Danach auf dem Drucker löschen</strong><span class="muted small">Spart Platz auf dem Druckerspeicher.</span></div>
+            <input type="checkbox" class="toggle" disabled={!s.fetchTimelapse} checked={s.deleteTimelapseOnPrinter} onchange={(e) => save({ deleteTimelapseOnPrinter: checked(e) })} />
+          </label>
+          <p class="muted small foot">Aufnahmen und Fotos brauchen ffmpeg (unter „Programme“). Läuft eine Aufnahme, nutzt die Liveansicht dieselbe Verbindung zur Kamera.</p>
         </div>
       </section>
 
@@ -565,6 +743,10 @@
           {@render note('notifyDownloads', 'Neue Druckdatei in den Downloads', 'Sobald der Browser eine 3MF-, STL- oder STEP-Datei fertig geladen hat.')}
           {@render note('notifyUpdate', 'Neue Programmversion', 'Nur wenn unter „Programm-Update“ nicht „Aus“ gewählt ist.')}
           <label class="line check-line">
+            <div class="grow"><strong>Druck fast fertig</strong><span class="muted small">{s.almostDoneMinutes > 0 ? `${s.almostDoneMinutes} Minuten vor dem Ende, einstellbar unter „Druck und Verbrauch“.` : 'Unter „Druck und Verbrauch“ ausgeschaltet (0 Minuten).'}</span></div>
+            <input type="checkbox" class="toggle" checked={s.notifyAlmostDone} onchange={(e) => save({ notifyAlmostDone: checked(e) })} />
+          </label>
+          <label class="line check-line">
             <div class="grow"><strong>Ruhezeit</strong><span class="muted small">In dieser Zeit erscheinen keine Hinweiskarten. Die Meldungen in der App bleiben.</span></div>
             <input type="checkbox" class="toggle" checked={s.quietHours} onchange={(e) => save({ quietHours: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
@@ -575,6 +757,59 @@
             <input class="input time" type="time" disabled={!s.quietHours} value={s.quietTo} onchange={(e) => save({ quietTo: (e.currentTarget as HTMLInputElement).value })} />
           </div>
           <p class="muted small foot">Die Hinweise erscheinen als Karte unten rechts über der Taskleiste, auch wenn das Fenster im Infobereich liegt. Ist das Fenster gerade vorne, reicht die Meldung in der App.</p>
+        </div>
+      </section>
+
+      <!-- Hinweise aufs Handy -->
+      <section id="set-push" class="group">
+        <h2>Hinweise aufs Handy</h2>
+        <div class="panel box">
+          <p class="muted small intro">Kein Konto beim Materialmanager nötig: die Hinweise gehen direkt an einen Dienst, den du selbst einrichtest. Leere Felder bleiben aus.</p>
+          <div class="line start">
+            <span class="svc discord">D</span>
+            <div class="grow"><strong>Discord</strong><span class="muted small">Webhook-Adresse aus den Kanaleinstellungen: Integrationen → Webhooks → Neuer Webhook → URL kopieren.</span>
+              <input class="input" type="url" placeholder="https://discord.com/api/webhooks/…" value={s.pushDiscord} onchange={(e) => save({ pushDiscord: (e.currentTarget as HTMLInputElement).value.trim() })} />
+            </div>
+          </div>
+          <div class="line start">
+            <span class="svc ntfy">n</span>
+            <div class="grow"><strong>ntfy</strong><span class="muted small">Kostenlose App ohne Anmeldung. Ein schwer zu erratendes Thema wählen und in der App abonnieren.</span>
+              <input class="input" type="url" placeholder="https://ntfy.sh/mein-drucker-7f3k" value={s.pushNtfy} onchange={(e) => save({ pushNtfy: (e.currentTarget as HTMLInputElement).value.trim() })} />
+            </div>
+          </div>
+          <div class="line start">
+            <span class="svc tg">T</span>
+            <div class="grow"><strong>Telegram</strong><span class="muted small">Bot bei @BotFather anlegen, Token eintragen, dem Bot schreiben und die Chat-ID eintragen.</span>
+              <div class="two">
+                <input class="input" type="password" autocomplete="off" placeholder="Bot-Token" value={s.pushTelegramToken} onchange={(e) => save({ pushTelegramToken: (e.currentTarget as HTMLInputElement).value.trim() })} />
+                <input class="input" placeholder="Chat-ID" value={s.pushTelegramChat} onchange={(e) => save({ pushTelegramChat: (e.currentTarget as HTMLInputElement).value.trim() })} />
+              </div>
+            </div>
+          </div>
+          <div class="line">
+            <div class="grow"><strong>Testhinweis</strong><span class="muted small">{pushReady ? 'Geht an alle eingetragenen Dienste.' : 'Erst einen Dienst eintragen.'}</span></div>
+            <button class="btn sm" disabled={!pushReady || pushBusy} onclick={testPush}><Icon name="send" size={15} /> {pushBusy ? 'Sendet …' : 'Senden'}</button>
+          </div>
+          <div class="line start" class:off={!pushReady}>
+            <div class="grow"><strong>Wann</strong><span class="muted small">Unabhängig von den Hinweisen auf dem PC.</span>
+              <div class="evs">
+                {#each PUSH_EVENTS as [ev, title, desc]}
+                  <label class="ev" class:on={s.pushEvents.includes(ev)}>
+                    <input type="checkbox" checked={s.pushEvents.includes(ev)} disabled={!pushReady} onchange={(e) => togglePush(ev, checked(e))} />
+                    <span><strong>{title}</strong>{#if desc}<span class="muted small">{desc}</span>{/if}</span>
+                  </label>
+                {/each}
+              </div>
+            </div>
+          </div>
+          <label class="line check-line" class:off={!pushReady}>
+            <div class="grow"><strong>Kamerafoto mitschicken</strong><span class="muted small">Bei fertig, abgebrochen und erster Schicht.</span></div>
+            <input type="checkbox" class="toggle" disabled={!pushReady} checked={s.pushPhoto} onchange={(e) => save({ pushPhoto: checked(e) })} />
+          </label>
+          <label class="line check-line" class:off={!pushReady}>
+            <div class="grow"><strong>Ruhezeit auch hier</strong><span class="muted small">{s.quietHours ? `Von ${s.quietFrom} bis ${s.quietTo} kommt nichts aufs Handy.` : 'Die Ruhezeit ist unter „Hinweise“ ausgeschaltet.'}</span></div>
+            <input type="checkbox" class="toggle" disabled={!pushReady} checked={s.pushQuiet} onchange={(e) => save({ pushQuiet: checked(e) })} />
+          </label>
         </div>
       </section>
 
@@ -633,9 +868,22 @@
         <h2>Daten</h2>
         <div class="panel box">
           <div class="line">
-            <div class="grow"><strong>Sicherung</strong><span class="muted small">Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an (14 Tage).</span></div>
+            <div class="grow"><strong>Sicherung</strong><span class="muted small">Eine Datei mit Spulen, Drucken und Einstellungen. Täglich legt die App zusätzlich selbst eine an.</span></div>
             <button class="btn sm" onclick={async () => { const f = await app.run<string>('data.exportJson'); if (f) app.toast('Sicherung gespeichert', 'ok') }}><Icon name="download" size={15} /> Speichern</button>
             <button class="btn sm" onclick={importBackup}><Icon name="upload" size={15} /> Einspielen</button>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Tägliche Sicherungen behalten</strong><span class="muted small">Je Ordner die neuesten.</span></div>
+            <div class="input-group w">
+              <input class="input num" type="number" min="1" max="3650" step="1" value={s.backupKeepDays} onchange={(e) => save({ backupKeepDays: Math.max(1, Math.min(3650, Math.round(num(e)))) })} />
+              <span class="unit">Tage</span>
+            </div>
+          </div>
+          <div class="line sub">
+            <div class="grow"><strong>Zusätzlich sichern nach</strong><span class="muted small ellipsis">{s.backupFolder || 'Nur im Programmordner. Ein zweiter Ort (OneDrive, USB-Stick, NAS) schützt vor einem Plattenausfall.'}</span></div>
+            {#if s.backupFolder}<button class="btn ghost sm" onclick={() => resetDir('backupFolder')}>Entfernen</button>{/if}
+            <button class="btn sm" onclick={() => pickDir('backupFolder', 'Zweiten Ordner für Sicherungen wählen')}>{s.backupFolder ? 'Ändern' : 'Wählen'}</button>
+            <button class="btn sm" onclick={backupNow}>Jetzt sichern</button>
           </div>
           <div class="line">
             <div class="grow"><strong>Spulen aus CSV</strong><span class="muted small">Spalten wie beim CSV-Export der Spulenliste. Trennzeichen Strichpunkt oder Komma.</span></div>
@@ -993,6 +1241,72 @@
   }
   .line.off {
     opacity: 0.5;
+  }
+  .intro {
+    margin: 0 0 6px;
+  }
+  .line.start {
+    align-items: flex-start;
+  }
+  .line .grow > .input {
+    margin-top: 8px;
+    width: 100%;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .svc {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 15px;
+    color: #fff;
+    margin-top: 2px;
+  }
+  .svc.discord {
+    background: #5865f2;
+  }
+  .svc.ntfy {
+    background: #338574;
+  }
+  .svc.tg {
+    background: #2aa3e0;
+  }
+  .evs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .ev {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 9px 11px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .ev.on {
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--line));
+    background: color-mix(in oklab, var(--accent) 8%, transparent);
+  }
+  .ev input {
+    margin-top: 3px;
+    accent-color: var(--accent);
+  }
+  .ev span {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
   }
   .time {
     width: 104px;

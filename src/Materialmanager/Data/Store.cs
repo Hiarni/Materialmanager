@@ -159,19 +159,49 @@ public sealed class Store : IDisposable
         if (d.Spools.Count > 0) d.NextSpoolNumber = Math.Max(d.NextSpoolNumber, d.Spools.Max(s => s.Number) + 1);
     }
 
-    private void DailyBackup()
+    private void DailyBackup() => Backup(false);
+
+    /// <summary>
+    /// Tägliche Sicherung (einmal am Tag, mit force sofort) im Programmordner und, falls eingestellt, in einem zweiten Ordner.
+    /// Je Ordner bleiben die neuesten Sicherungen der eingestellten Anzahl Tage. Gibt die geschriebenen Dateien zurück.
+    /// </summary>
+    public List<string> Backup(bool force)
     {
-        try
+        var written = new List<string>();
+        var (keep, extra) = Read(d => (Math.Clamp(d.Settings.BackupKeepDays, 1, 3650), d.Settings.BackupFolder.Trim()));
+        if (force) Flush();
+        if (!File.Exists(_file)) return written;
+        var dirs = new List<string> { AppPaths.Backups };
+        if (extra.Length > 0) dirs.Add(extra);
+        foreach (var dir in dirs)
         {
-            if (!File.Exists(_file)) return;
-            var target = Path.Combine(AppPaths.Backups, $"daten-{DateTime.Now:yyyy-MM-dd}.json");
-            if (!File.Exists(target)) File.Copy(_file, target);
-            foreach (var old in new DirectoryInfo(AppPaths.Backups).GetFiles("daten-*.json")
-                         .OrderByDescending(f => f.Name).Skip(14))
-                old.Delete();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var target = Path.Combine(dir, $"daten-{DateTime.Now:yyyy-MM-dd}.json");
+                if (force || !File.Exists(target))
+                {
+                    var tmp = target + ".tmp";
+                    File.Copy(_file, tmp, true);
+                    File.Move(tmp, target, true);
+                    written.Add(target);
+                }
+                foreach (var old in BackupsToDrop(new DirectoryInfo(dir).GetFiles("daten-*.json").Select(f => f.Name), keep))
+                    File.Delete(Path.Combine(dir, old));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Backup", ex);
+                if (force) throw new IOException($"Sicherung nach {dir} fehlgeschlagen: {ex.Message}", ex);
+            }
         }
-        catch (Exception ex) { Log.Error("Backup", ex); }
+        return written;
     }
+
+    /// <summary>Nur eigene Dateien (daten-JJJJ-MM-TT.json), die neuesten „keep“ bleiben.</summary>
+    public static IEnumerable<string> BackupsToDrop(IEnumerable<string> names, int keep) =>
+        names.Where(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^daten-\d{4}-\d{2}-\d{2}\.json$"))
+            .OrderByDescending(n => n, StringComparer.Ordinal).Skip(keep);
 
     public void Dispose()
     {

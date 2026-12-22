@@ -51,12 +51,18 @@ public sealed class NozzleState
     public double? Temp { get; set; }
     public double? Target { get; set; }
     public string? Diameter { get; set; }
+    /// <summary>Düsenart, wie der Drucker sie meldet (z. B. hardened_steel, HS01); null = unbekannt.</summary>
+    public string? Type { get; set; }
 }
 
 public sealed class HmsEntry
 {
     public string Code { get; set; } = "";
     public string Url { get; set; } = "";
+    /// <summary>Klartext aus Bambus Fehlerliste; null, wenn der Code dort fehlt.</summary>
+    public string? Text { get; set; }
+    /// <summary>fatal | serious | common | info | unknown</summary>
+    public string Severity { get; set; } = "unknown";
 }
 
 public sealed class PrinterStatus
@@ -91,6 +97,15 @@ public sealed class PrinterStatus
     public string? ActiveSlot { get; set; }
     public List<HmsEntry> Hms { get; set; } = [];
     public int PrintError { get; set; }
+    public string? PrintErrorCode { get; set; }
+    public string? PrintErrorText { get; set; }
+    /// <summary>Düse bei Druckern mit einer Düse (X1, P1, A1, P2S); bei mehreren stehen sie in Nozzles.</summary>
+    public string? NozzleDiameter { get; set; }
+    public string? NozzleType { get; set; }
+    /// <summary>Läuft gerade eine Videoaufnahme (vom Programm, nicht der Zeitraffer des Druckers)?</summary>
+    public bool Recording { get; set; }
+    public string? RecordingSince { get; set; }
+    public bool RecordingManual { get; set; }
     public string CameraKind { get; set; } = "none";
     public bool CameraEnabled { get; set; }
 }
@@ -297,7 +312,14 @@ public sealed class BambuPrinter : IAsyncDisposable
             PartFan = Int(p, "cooling_fan_speed") is int fan ? (int)Math.Round(fan / 15.0 * 100) : null,
             Wifi = Str(p, "wifi_signal"),
             PrintError = Int(p, "print_error") ?? 0,
+            NozzleDiameter = Str(p, "nozzle_diameter"),
+            NozzleType = Str(p, "nozzle_type"),
         };
+        if (s.PrintError != 0)
+        {
+            s.PrintErrorCode = $"{(uint)s.PrintError:X8}";
+            s.PrintErrorText = Util.HmsText.ForError(s.PrintError);
+        }
 
         // Mehrere Düsen (H2D/H2C/H3C): device.extruder.info[] – Feldnamen best effort
         if (p["device"] is JsonObject dev && dev["extruder"] is JsonObject ex && ex["info"] is JsonArray exInfo)
@@ -312,7 +334,20 @@ public sealed class BambuPrinter : IAsyncDisposable
                     n.Target = packed >> 16;
                 }
                 n.Diameter = Str(e, "diameter") ?? Str(e, "nozzle_diameter");
+                n.Type = Str(e, "type") ?? Str(e, "nozzle_type");
                 s.Nozzles.Add(n);
+            }
+        }
+        // Eingesetzte Düsen (H2D/H2C/H3C): device.nozzle.info[] – Feldnamen best effort, nur ergänzen
+        if (p["device"] is JsonObject dev3 && dev3["nozzle"] is JsonObject nz && nz["info"] is JsonArray nzInfo)
+        {
+            foreach (var e in nzInfo.OfType<JsonObject>())
+            {
+                var id = Int(e, "id") ?? -1;
+                var n = s.Nozzles.FirstOrDefault(x => x.Id == id);
+                if (n == null) continue;
+                n.Diameter ??= Str(e, "diameter");
+                n.Type ??= Str(e, "type");
             }
         }
         if (s.Chamber is null && p["device"] is JsonObject dev2 && dev2["ctc"] is JsonObject ctc && ctc["info"] is JsonObject ci && Int(ci, "temp") is int ct)
@@ -331,7 +366,13 @@ public sealed class BambuPrinter : IAsyncDisposable
                 var attr = (long)(Dbl(h, "attr") ?? 0);
                 var code = (long)(Dbl(h, "code") ?? 0);
                 var full = $"{attr >> 16:X4}_{attr & 0xFFFF:X4}_{code >> 16:X4}_{code & 0xFFFF:X4}";
-                s.Hms.Add(new HmsEntry { Code = full, Url = $"https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{full}" });
+                s.Hms.Add(new HmsEntry
+                {
+                    Code = full,
+                    Url = $"https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{full}",
+                    Text = Util.HmsText.ForHms(attr, code),
+                    Severity = Util.HmsText.Severity(code),
+                });
             }
         }
 

@@ -10,7 +10,8 @@
   import type { FileEntry, FilamentUse } from '../lib/types'
   import { matchStock } from '../lib/match'
   import { duration, shortDuration, grams, colorDistance } from '../lib/util'
-  import { canPrint, startPrint, fileMenu, picker, displayName } from '../lib/fileActions.svelte'
+  import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
+  import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import PageTabs from '../lib/components/PageTabs.svelte'
   import FolderBar from '../lib/components/FolderBar.svelte'
 
@@ -72,10 +73,26 @@
     if (r) {
       app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} eingereiht`, 'ok')
       load()
+      reportDuplicates(r)
     }
   }
 
   const stock = $derived(matchStock(totals.agg, app.data.spools))
+
+  // Düse: gegen den Drucker, der gerade verbunden ist (sonst den ersten)
+  const mainPrinter = $derived(app.printerList.find((p) => p.link === 'online') ?? app.printerList[0])
+  const nozzleFacts = $derived(installedNozzles(mainPrinter, app.data.nozzles))
+  function nozzleIssues(e: FileEntry) {
+    if (app.data.settings.nozzleCheck === 'off' || !e.info) return []
+    return nozzleProblems(e.info, needsOf(e).map((f) => f.type), nozzleFacts)
+  }
+
+  // Geplante Drucke
+  const scheduled = $derived((app.data.scheduled ?? []).slice().sort((a, b) => a.at.localeCompare(b.at)))
+  const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && x.state === 'waiting')
+  const when = (iso: string) => new Date(iso).toLocaleString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
+  const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? 'Drucker'
   const missing = $derived(stock.filter((s) => !s.enough))
 
   // Reihenfolge per Ziehen ändern
@@ -132,6 +149,7 @@
       const r = await callWithFiles<string[]>('files.import', { queue: true }, files)
       app.toast(`${r.length} ${r.length === 1 ? 'Datei' : 'Dateien'} eingereiht`, 'ok')
       load()
+      reportDuplicates(r)
     } catch (err) {
       app.error(err)
     }
@@ -178,6 +196,21 @@
         </div>
       </div>
     {:else}
+      {#if scheduled.length}
+        <div class="plan">
+          <div class="plan-head"><Icon name="clock" size={16} /><strong>Geplant</strong><span class="muted small">Startet zur Zeit, sobald der Drucker frei ist. Die App muss dafür laufen.</span></div>
+          {#each scheduled as sp (sp.id)}
+            <div class="plan-row" class:failed={sp.state === 'failed'}>
+              <span class="when num">{when(sp.at)}</span>
+              <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">auf {printerName(sp.printerId)}</span></span>
+              {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> nicht gestartet</span>{/if}
+              <button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? 'Entfernt' : 'Plan abgebrochen')}>{sp.state === 'failed' ? 'Entfernen' : 'Nicht starten'}</button>
+            </div>
+            {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
+          {/each}
+        </div>
+      {/if}
+
       {#if missing.length}
         <div class="alert">
           <Icon name="alert" size={18} />
@@ -196,6 +229,8 @@
         {#each items as e, i (e.path)}
           {@const needs = needsOf(e)}
           {@const st = matchStock(needs, app.data.spools)}
+          {@const nz = nozzleIssues(e)}
+          {@const plan = planFor(e.path)}
           <li
             class="item"
             class:dragging={dragIdx === i}
@@ -217,7 +252,12 @@
                 {#if e.info?.grams}<span><Icon name="weight" size={13} /> {grams(e.info.grams, 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {e.info.plates.length} Platten</span>{/if}
                 {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">nicht geslict</span>{/if}
+                {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => x.replace('.', ',')).join(' / ')} mm</span>{/if}
+                {#if plan}<span class="planned"><Icon name="clock" size={13} /> geplant {when(plan.at)}</span>{/if}
               </div>
+              {#if nz.length}
+                <div class="nz" title={nz.join('\n')}><Icon name="alert" size={13} /> {nz[0]}{nz.length > 1 ? ` (+${nz.length - 1})` : ''}</div>
+              {/if}
               <div class="fil">
                 {#each st as m}
                   <span class="fchip" class:ok={m.enough} class:no={!m.enough} title={m.spool ? `#${m.spool.number} ${m.spool.colorName}: ${grams(m.spool.remaining)}` : 'nicht im Bestand'}>
@@ -242,7 +282,7 @@
       <button class="dropbox" onclick={pickFiles}>
         <Icon name="upload" size={20} />
         <span><strong>Dateien hier ablegen</strong> oder klicken zum Auswählen</span>
-        <span class="faint small">3MF, STL, OBJ, STEP und G-Code; sie kommen ans Ende der Warteschlange</span>
+        <span class="faint small">3MF, STL, OBJ, STEP und G-Code; sie kommen {app.data.settings.queueInsert === 'top' ? 'an den Anfang' : 'ans Ende'} der Warteschlange</span>
       </button>
     {/if}
     {#if dropping}<div class="dz"><Icon name="inbox" size={28} /> Loslassen zum Einreihen</div>{/if}
@@ -257,6 +297,55 @@
 <style>
   .page-body {
     position: relative;
+  }
+  .plan {
+    border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--line));
+    background: color-mix(in oklab, var(--accent) 6%, var(--panel));
+    border-radius: var(--r-md);
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .plan-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent);
+  }
+  .plan-head .muted {
+    color: var(--muted);
+  }
+  .plan-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+  }
+  .plan-row .when {
+    width: 128px;
+    flex: none;
+    font-weight: 600;
+  }
+  .plan-row.failed .when {
+    color: var(--bad);
+    text-decoration: line-through;
+  }
+  .plan-err {
+    margin: -4px 0 4px 140px;
+    color: var(--bad);
+  }
+  .planned {
+    color: var(--accent);
+  }
+  .nz {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--warn);
   }
   .big {
     padding-top: 90px;
