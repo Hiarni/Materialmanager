@@ -730,3 +730,29 @@ public sealed class MediaPathTests
     [InlineData(null, false)]
     public void OnlyVideosCountAsRecordings(string? path, bool ok) => Assert.Equal(ok, Materialmanager.Bridge.AppHost.IsMedia(path));
 }
+
+public sealed class AfterGapTests
+{
+    private static readonly DateTime Now = new(2026, 12, 22, 9, 0, 0);
+    private static PrinterManager.Sighting Seen(int hoursAgo, int remainingMin) => new(Now.AddHours(-hoursAgo), remainingMin);
+
+    [Fact]
+    public void PcAsleepAndTimeUpMeansFinished() =>
+        Assert.Equal(("finished", false), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120), gapOurs: true, Now));
+
+    [Fact]
+    public void PrinterSwitchedOffStaysCancelledButAsks() =>
+        Assert.Equal(("cancelled", true), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120), gapOurs: false, Now));
+
+    [Fact]
+    public void StopAtThePrinterStaysAsReported() =>
+        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, Seen(3, 120), gapOurs: true, Now));
+
+    [Fact]
+    public void CreatedInPrepareAndNotSeenSinceAsks() =>
+        Assert.Equal(("cancelled", true), PrinterManager.AfterGap("cancelled", "IDLE", 0, null, gapOurs: true, Now));
+
+    [Fact]
+    public void CancelDuringHeatUpWhileWatchedBooksNothing() =>
+        Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "IDLE", 0, new PrinterManager.Sighting(Now.AddMinutes(-1), 0), gapOurs: true, Now));
+}

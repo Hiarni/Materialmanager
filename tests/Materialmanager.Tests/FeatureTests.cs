@@ -137,6 +137,15 @@ public sealed class RecordingTests
     }
 
     [Fact]
+    public void TheNewestRecordingSurvivesEvenAboveTheLimit()
+    {
+        var now = new DateTime(2026, 12, 22);
+        // Ein 2-Tage-Druck mit 30 GB bei 20 GB Grenze: die älteren gehen, die eben fertige bleibt
+        var all = new List<VideoFile> { V("alt", 5, 4), V("lang", 0, 30) };
+        Assert.Equal(["alt"], Recordings.ToDelete(all, [], 0, 20, now).Select(v => v.Id));
+    }
+
+    [Fact]
     public void ZeroMeansKeepForever()
     {
         var all = new List<VideoFile> { V("a", 4000, 500) };

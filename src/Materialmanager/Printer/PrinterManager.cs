@@ -78,6 +78,14 @@ public sealed class PrinterManager : IAsyncDisposable
         _store = store;
         _lib = lib;
         _scheduleTimer = new System.Threading.Timer(_ => _ = RunScheduled(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
+    }
+
+    // Wann der PC zuletzt aufgewacht ist: eine Lücke davor lag bei uns, nicht am Drucker
+    private DateTime _wokeAt = DateTime.MinValue;
+    private void OnPower(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume) _wokeAt = DateTime.Now;
     }
 
     private bool WantsPhotoFor(string ev)
@@ -493,6 +501,21 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>„Abgebrochen“ nur geraten (Drucker meldet nach einer Lücke „bereit“ oder eine andere Datei):
     /// war die angekündigte Restzeit bis dahin um, gilt der Druck als fertig.</summary>
+    /// <summary>
+    /// Ende nach einer Lücke: Ergebnis und ob der gedruckte Anteil unbekannt ist (dann nachfragen statt buchen).
+    /// Einen Stopp meldet der Drucker selbst (FAILED): der bleibt, wie er ist. Ein geratenes „abgebrochen“ wird nur
+    /// dann zu „fertig“, wenn die Lücke bei uns lag; war der Drucker aus, ist es offen. Ebenso offen: in der
+    /// Vorbereitung angelegt (0 %) und seither lange nichts gesehen, denn der Druck kann gelaufen sein.
+    /// </summary>
+    public static (string Result, bool AskShare) AfterGap(string result, string stage, int? percent, Sighting? seen, bool gapOurs, DateTime now)
+    {
+        if (stage == "FAILED") return (result, false);
+        var flipped = ResultAfterGap(result, seen, now);
+        if (flipped != result) return gapOurs ? (flipped, false) : (result, true);
+        if (result == "cancelled" && percent == 0 && (seen is not { } s || now - s.At > TimeSpan.FromMinutes(10))) return (result, true);
+        return (result, false);
+    }
+
     public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
         result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0
             && s.At.AddMinutes(s.RemainingMin) <= now ? "finished" : result;
@@ -539,10 +562,12 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private string StartJob(BambuPrinter p, PrinterStatus st)
     {
-        _pending.TryRemove(st.Id, out var pend);
+        _pending.TryGetValue(st.Id, out var pend);
         // Ein Start aus der App beginnt binnen Minuten; ältere Vormerkungen gehören zu einem Start, der nie kam
-        if (pend != null && (DateTime.Now - pend.At).TotalMinutes > 15) pend = null;
+        if (pend != null && (DateTime.Now - pend.At).TotalMinutes > 15) { _pending.TryRemove(new(st.Id, pend)); pend = null; }
+        // Anderer Name (bei Teilmeldungen steht oft noch der vorige drin): die Vormerkung bleibt für den richtigen Druck
         if (pend != null && !string.Equals(Library.StripExt(pend.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase)) pend = null;
+        if (pend != null) _pending.TryRemove(new(st.Id, pend));
 
         var plate = 1;
         var m = Regex.Match(st.GcodeFile ?? "", @"plate_(\d+)\.gcode", RegexOptions.IgnoreCase);
@@ -556,7 +581,7 @@ public sealed class PrinterManager : IAsyncDisposable
             FilePath = local,
             PrinterId = st.Id,
             // Erst mitten im Druck gesehen (Programm war zu, PC schlief): Beginn aus Fortschritt und Restzeit
-            StartedAt = (pend == null && st.Stage == "RUNNING" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
+            StartedAt = (pend == null && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
             Plate = plate,
             // In der Vorbereitung angelegt: noch nichts gedruckt (Abbruch beim Aufheizen bucht 0 g, ohne Nachfrage).
             // Der Wert, den der Drucker dort meldet, stammt oft noch vom vorigen Druck.
@@ -793,11 +818,12 @@ public sealed class PrinterManager : IAsyncDisposable
         // auch wenn der Drucker jetzt „bereit“ oder schon eine andere Datei meldet
         _seen.TryRemove(jobId, out var seenEntry);
         // Nach einem Programmneustart ist nichts im Speicher: dann die am Druck gesicherte letzte Meldung
-        Sighting? seen = seenEntry != default ? seenEntry
-            : _store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId) is { } sj ? StoredSighting(sj.SeenAt, sj.SeenRemainingMin) : null);
-        // Nur ein geratenes „abgebrochen“ (bereit, andere Datei) kann in der Lücke fertig geworden sein.
-        // Einen Stopp meldet der Drucker selbst (FAILED): der bleibt abgebrochen.
-        if (st.Stage != "FAILED") result = ResultAfterGap(result, seen, now);
+        var (stored, storedPct) = _store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId) is { } sj
+            ? (StoredSighting(sj.SeenAt, sj.SeenRemainingMin), sj.Percent) : (null, null));
+        Sighting? seen = seenEntry != default ? seenEntry : stored;
+        // Lag die Lücke bei uns (Programm neu gestartet, PC schlief)? Sonst war der Drucker weg (ausgeschaltet)
+        var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
+        (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now);
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
@@ -815,7 +841,7 @@ public sealed class PrinterManager : IAsyncDisposable
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
             if (result != "finished")
             {
-                if (j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
+                if (!askShare && j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
                 else unknownShare = j.Filaments.Any(f => f.Grams > 0);
             }
             if (j.FilePath != null)
@@ -869,7 +895,10 @@ public sealed class PrinterManager : IAsyncDisposable
         catch (Exception ex) { Log.Error("Warteschlange", ex); }
 
         // Fertige Drucke aus der Warteschlange ins Archiv legen
-        if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint) && _lib.LocationOf(job.FilePath) == "queue")
+        // Nicht, solange ein geplanter Druck dieselbe Datei braucht
+        if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint
+                && !d.Scheduled.Any(x => x.State == "waiting" && x.Path.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)))
+            && _lib.LocationOf(job.FilePath) == "queue")
         {
             try
             {
@@ -1352,8 +1381,11 @@ public sealed class PrinterManager : IAsyncDisposable
     public int CleanupRecordings()
     {
         var s = _store.Read(d => d.Settings);
-        var running = _recs.Values.Select(r => r.VideoId).ToHashSet();
         var all = _store.Snapshot(d => d.Videos.ToList());
+        // Laufend: was gerade aufnimmt, und frühere Teile eines Drucks, der noch läuft (Kamera kurz weg)
+        var runningJobs = _store.Read(d => d.Jobs.Where(j => j.Result == "running").Select(j => j.Id).ToHashSet());
+        var running = _recs.Values.Select(r => r.VideoId)
+            .Concat(all.Where(v => v.JobId != null && runningJobs.Contains(v.JobId)).Select(v => v.Id)).ToHashSet();
         var drop = Recordings.ToDelete(all, running, s.RecordKeepDays, s.RecordMaxGb, DateTime.Now);
         var ids = new HashSet<string>();
         foreach (var v in drop)
@@ -1438,6 +1470,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _disposing = true;   // eine endende Aufnahme startet sonst die Liveansicht neu
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
         _scheduleTimer.Dispose();   // nicht auf einen laufenden Durchgang warten, die Aufnahmen gehen vor
         StopAllCameras();
         List<string> recording;
