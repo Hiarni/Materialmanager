@@ -4,6 +4,15 @@ namespace Materialmanager.Printer;
 
 public static class Recordings
 {
+    /// <summary>Beendete Aufnahmen ohne gespeicherte Größe (Größe 0 oder kein Ende): Größe von der Platte. Nicht lesbare bleiben.</summary>
+    public static List<(string Id, long Size)> MissingSizes(IEnumerable<VideoFile> all, HashSet<string> running, Func<string, long?> sizeOf)
+    {
+        var list = new List<(string, long)>();
+        foreach (var v in all.Where(v => !running.Contains(v.Id) && (v.Size == 0 || v.EndedAt == null)))
+            if (sizeOf(v.Path) is long n && n > 0) list.Add((v.Id, n));
+        return list;
+    }
+
     /// <summary>
     /// Welche Aufnahmen weg sollen: zu alt, dann die ältesten, bis die Summe unter der Grenze liegt. Laufende nie,
     /// und wegen der Größe nie die neueste je Drucker: ein langer Druck allein kann über der Grenze liegen.

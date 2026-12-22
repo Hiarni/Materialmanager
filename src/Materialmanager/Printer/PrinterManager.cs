@@ -104,7 +104,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 lock (_jobGate)
                 {
                     var running = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == id && j.Result == "running")?.Id);
-                    if (running != null) Finish(running, "cancelled", gone.Status());
+                    if (running != null) Finish(running, "cancelled", gone.Status(), out _);
                 }
                 _ = gone.DisposeAsync();
                 StopRecording(id);
@@ -212,7 +212,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
         if (st.Link != "online" || trays.Count == 0) return st;
         var s = _store.Read(d => d.Settings);
-        var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE";
+        var rfid = RfidApplies(s, st.Stage);
         var changes = new List<Action<AppData>>();
         var created = new List<string>();
 
@@ -251,7 +251,7 @@ public sealed class PrinterManager : IAsyncDisposable
                         });
                     }
                     // Restmenge aus dem RFID-Chip übernehmen (nur wenn gewünscht und kein Druck läuft)
-                    if (s.UseRfidRemain && !printing && t.Remain >= 0)
+                    if (rfid && t.Remain >= 0)
                     {
                         var grams = Math.Round(spool.NetWeight * t.Remain / 100.0, 1);
                         if (Math.Abs(grams - spool.Remaining) >= 10)
@@ -354,15 +354,18 @@ public sealed class PrinterManager : IAsyncDisposable
         var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
         lock (_jobGate)
         {
-            var (running, runningName, runningPct) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
-                ? (rj.Id, rj.Name, rj.Percent) : ((string?)null, (string?)null, (int?)null));
+            var (running, runningName, runningPct, storedSeen) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
+                ? (rj.Id, rj.Name, rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
             var runningId = running;
+            // Letzte Meldung zum laufenden Druck und Zeitpunkt dieser Meldung (nach dem Aufwachen kommt erst der alte Stand)
+            Sighting? lastSeen = running != null && _seen.TryGetValue(running, out var inMem) ? inMem : storedSeen;
+            var reportAt = p.LastSeen ?? DateTime.Now;
 
             if (printing && !string.IsNullOrWhiteSpace(st.File))
             {
-                if (running != null && Plan(true, runningName, runningPct, st).FinishAs is { } before)
+                if (running != null && Plan(true, runningName, runningPct, st, lastSeen, reportAt).FinishAs is { } before)
                 {
-                    Finish(running, before, st);
+                    Finish(running, before, st, out _);
                     running = null;
                 }
                 // Druck lief schon vor dem Programmstart: Aufnahme und Zeitraffer wieder aufnehmen
@@ -402,8 +405,9 @@ public sealed class PrinterManager : IAsyncDisposable
             if (!printing && running != null)
             {
                 var result = Plan(true, runningName, runningPct, st).FinishAs ?? EndResult(st.Stage, st.PrintErrorCode);
-                Finish(running, result, st);
-                if (result == "finished" && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
+                Finish(running, result, st, out var late);
+                // Spät erkannt (PC schlief, Drucker war aus): das Teil ist längst abgekühlt
+                if (result == "finished" && !late && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
             }
         }
         WatchCooling(p, st, printing);
@@ -467,7 +471,8 @@ public sealed class PrinterManager : IAsyncDisposable
         DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0) : null;
 
     /// <summary>Was eine Druckermeldung für den laufenden Druck heißt: beenden (mit welchem Ergebnis) und ob ein neuer beginnt.</summary>
-    public static (string? FinishAs, bool Start) Plan(bool hasRunning, string? runningName, int? runningPct, PrinterStatus st)
+    public static (string? FinishAs, bool Start) Plan(bool hasRunning, string? runningName, int? runningPct, PrinterStatus st,
+        Sighting? seen = null, DateTime? reportAt = null)
     {
         var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
         if (printing && !string.IsNullOrWhiteSpace(st.File))
@@ -477,6 +482,9 @@ public sealed class PrinterManager : IAsyncDisposable
             // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
             // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
             if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
+            // Gleiche Datei, aber die zuletzt angekündigte Restzeit ist seit über 30 Minuten um: in der Lücke fertig
+            // geworden und neu gestartet, auch wenn der Fortschritt dabei nicht weit genug zurückging
+            if (hasRunning && OverdueRun(seen, st, reportAt)) return ("finished", true);
             return (null, !hasRunning);
         }
         return (!printing && hasRunning ? EndResult(st.Stage, st.PrintErrorCode) : null, false);
@@ -520,6 +528,24 @@ public sealed class PrinterManager : IAsyncDisposable
     public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
         result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0
             && s.At.AddMinutes(s.RemainingMin) <= now ? "finished" : result;
+
+    /// <summary>Die laufende Meldung kommt mehr als 30 Minuten nach dem zuletzt angekündigten Ende: ein neuer Durchlauf.
+    /// Ein Druck, der die ganze Lücke über pausiert war, wird damit geteilt (bekannte Grenze, wie bei der Pause sonst).</summary>
+    public static bool OverdueRun(Sighting? seen, PrinterStatus st, DateTime? reportAt) =>
+        st.Stage == "RUNNING" && seen is { } s && reportAt is { } at && s.At.AddMinutes(Math.Max(0, s.RemainingMin) + 30) < at;
+
+    /// <summary>Gilt die vom AMS gemeldete Restmenge? Nur wenn nach dem Druck nicht gebucht wird (sonst zählt der Verbrauch
+    /// doppelt) und kein Druck läuft; „unbekannt“ (gerade neu verbunden) zählt wie ein laufender Druck.</summary>
+    public static bool RfidApplies(Settings s, string stage) =>
+        s.UseRfidRemain && s.UsageBooking == "off" && stage is not ("RUNNING" or "PREPARE" or "PAUSE" or "SLICING" or "UNKNOWN");
+
+    /// <summary>Spät erkanntes Ende: die letzte Meldung ist älter als 10 Minuten (wie bei <see cref="JobEnd"/>).</summary>
+    public static bool LateEnd(DateTime now, Sighting? seen) => seen is { } s && now - s.At > TimeSpan.FromMinutes(10);
+
+    /// <summary>Ist auf dem Drucker seit der geplanten Startzeit ein Druck zu Ende gegangen? Dann war er zur Startzeit belegt
+    /// und das Teil liegt vermutlich noch auf der Platte.</summary>
+    public static bool BusyAtStart(IEnumerable<PrintJob> jobs, string printerId, DateTime at) =>
+        jobs.Any(j => j.PrinterId == printerId && DateTime.TryParse(j.EndedAt, out var e) && e > at);
 
     /// <summary>Derselbe Dateiname, aber ein neuer Durchlauf: Fortschritt um mehr als 20 Punkte gesunken.</summary>
     public static bool NewRunOfSameFile(int? storedPercent, PrinterStatus st) =>
@@ -621,7 +647,12 @@ public sealed class PrinterManager : IAsyncDisposable
             StartRecording(printerId, jobId, false);
             StopIfJobOver(printerId, jobId);
         }
-        catch (Exception ex) { Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) }); }
+        catch (Exception ex)
+        {
+            Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme: ", "Video recording: ") + Tr.Message(ex.Message) });
+            // z. B. NAS schläft noch: alle 2 Minuten erneut versuchen, solange der Druck läuft
+            if (_store.Read(d => d.Jobs.Any(j => j.Id == jobId && j.Result == "running"))) _recLost.TryAdd(jobId, (1, DateTime.Now));
+        }
     });
 
     private void Resume(BambuPrinter p, PrinterStatus st, string jobId)
@@ -804,7 +835,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
     }
 
-    private void Finish(string jobId, string result, PrinterStatus st)
+    private void Finish(string jobId, string result, PrinterStatus st, out bool late)
     {
         PrintJob? job = null;
         var unknownShare = false;
@@ -825,6 +856,8 @@ public sealed class PrinterManager : IAsyncDisposable
         // Lag die Lücke bei uns (Programm neu gestartet, PC schlief)? Sonst war der Drucker weg (ausgeschaltet)
         var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
         (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now);
+        late = LateEnd(now, seen);
+        var lateEnd = late;
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
@@ -861,7 +894,7 @@ public sealed class PrinterManager : IAsyncDisposable
             var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
             _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(__ => StopRecording(st.Id, job.Id));
         }
-        if (_printers.TryGetValue(st.Id, out var printer)) _ = AfterJob(printer.Config, job, result, st.Name);
+        if (_printers.TryGetValue(st.Id, out var printer)) _ = AfterJob(printer.Config, job, result, st.Name, lateEnd);
         Notify?.Invoke("job.ended", new { id = job.Id, name = job.Name, result, printer = st.Name, error = job.ErrorText });
 
         var mode = _store.Read(d => d.Settings.UsageBooking);
@@ -911,14 +944,15 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Nach dem Druck im Hintergrund: Foto, Hinweis aufs Handy, Zeitraffer.</summary>
-    private async Task AfterJob(PrinterConfig cfg, PrintJob job, string result, string printer)
+    private async Task AfterJob(PrinterConfig cfg, PrintJob job, string result, string printer, bool late)
     {
         var ev = result == "finished" ? "done" : "failed";
         var s = _store.Read(d => d.Settings);
         byte[]? photo = null;
         try
         {
-            if (s.JobPhoto || WantsPhotoFor(ev))
+            // Spät erkannt: die Kamera zeigt jetzt etwas anderes (leere Platte oder schon den nächsten Druck)
+            if (!late && (s.JobPhoto || WantsPhotoFor(ev)))
             {
                 // Kurz warten: Düse fährt weg, das Bild zeigt dann das fertige Teil
                 await Task.Delay(TimeSpan.FromSeconds(result == "finished" ? 8 : 2));
@@ -1084,6 +1118,12 @@ public sealed class PrinterManager : IAsyncDisposable
                     continue;
                 }
                 if (!free) continue;
+                // Zur Startzeit lief noch ein Druck: sein Teil liegt wohl noch auf der Platte, nicht darauf drucken
+                if (DateTime.TryParse(sp.At, out var atB) && _store.Read(d => BusyAtStart(d.Jobs, sp.PrinterId, atB)))
+                {
+                    FailScheduled(sp, name, "Der Drucker war zur Startzeit noch belegt. Bitte die Druckplatte prüfen und neu planen.");
+                    continue;
+                }
                 if (SlotMismatch(sp, st, out var waitable) is { } wrong)
                 {
                     // Leeres oder fehlendes Fach kurz nach dem Einschalten: das AMS meldet sich oft erst später, bis 5 Minuten warten
@@ -1387,6 +1427,18 @@ public sealed class PrinterManager : IAsyncDisposable
         var runningJobs = _store.Read(d => d.Jobs.Where(j => j.Result == "running").Select(j => j.Id).ToHashSet());
         var running = _recs.Values.Select(r => r.VideoId)
             .Concat(all.Where(v => v.JobId != null && runningJobs.Contains(v.JobId)).Select(v => v.Id)).ToHashSet();
+        // Abgebrochene Aufnahmen (Absturz, Stromausfall, NAS weg beim Beenden) haben noch keine Größe: nachlesen,
+        // sonst zählen sie nicht zur Grenze. Außerhalb der Speichersperre, ein NAS kann hängen.
+        var sized = Recordings.MissingSizes(all, running, p => { try { return File.Exists(p) ? new FileInfo(p).Length : null; } catch { return null; } });
+        if (sized.Count > 0)
+        {
+            _store.WriteQuiet(d =>
+            {
+                foreach (var (id, size) in sized)
+                    if (d.Videos.FirstOrDefault(v => v.Id == id) is { } v) { v.Size = size; v.EndedAt ??= Now.Iso(); }
+            });
+            foreach (var (id, size) in sized) if (all.FirstOrDefault(v => v.Id == id) is { } v) v.Size = size;
+        }
         var drop = Recordings.ToDelete(all, running, s.RecordKeepDays, s.RecordMaxGb, DateTime.Now);
         var ids = new HashSet<string>();
         foreach (var v in drop)

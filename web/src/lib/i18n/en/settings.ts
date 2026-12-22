@@ -234,7 +234,7 @@ export default {
   'Nachfragen': 'Ask',
   'Sofort buchen': 'Deduct right away',
   'Restmenge vom AMS übernehmen': 'Take remaining amount from the AMS',
-  'Nur für Bambu-Spulen mit RFID. Nicht zusammen mit dem Buchen nach dem Druck nutzen, sonst zählt der Verbrauch doppelt.': 'Only for Bambu spools with RFID. Don’t combine with deducting after the print, or usage is counted twice.',
+  'Nur für Bambu-Spulen mit RFID. Greift nur bei „Nicht buchen“, sonst zählte der Verbrauch doppelt.': 'Only for Bambu spools with RFID. Applies only with “Don’t deduct”, otherwise usage would count twice.',
   'Neue RFID-Spulen selbst anlegen': 'Add new RFID spools automatically',
   'Steckt eine unbekannte Bambu-Spule im AMS, entsteht dafür eine Spule im Bestand.': 'When an unknown Bambu spool is in the AMS, a spool is created for it in the inventory.',
   'Nach dem Druck archivieren': 'Archive after printing',

@@ -677,7 +677,7 @@
             </div>
           </div>
           <label class="line check-line">
-            <div class="grow"><strong>{t('Restmenge vom AMS übernehmen')}</strong><span class="muted small">{t('Nur für Bambu-Spulen mit RFID. Nicht zusammen mit dem Buchen nach dem Druck nutzen, sonst zählt der Verbrauch doppelt.')}</span></div>
+            <div class="grow"><strong>{t('Restmenge vom AMS übernehmen')}</strong><span class="muted small">{t('Nur für Bambu-Spulen mit RFID. Greift nur bei „Nicht buchen“, sonst zählte der Verbrauch doppelt.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.useRfidRemain} onchange={(e) => save({ useRfidRemain: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
           <label class="line check-line">

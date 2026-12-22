@@ -235,3 +235,82 @@ public sealed class DuplicateTests : IDisposable
         Assert.Equal(["daten-2026-12-20.json"], Store.BackupsToDrop(names, 2).ToList());
     }
 }
+
+public class PrinterRound12Tests
+{
+    static PrinterStatus S(string stage, string file, int pct = 0) => new() { Stage = stage, File = file, Percent = pct };
+
+    [Theory]
+    [InlineData("ask", "IDLE", false)]
+    [InlineData("auto", "FINISH", false)]
+    [InlineData("off", "FINISH", true)]
+    [InlineData("off", "UNKNOWN", false)]
+    [InlineData("off", "RUNNING", false)]
+    public void RfidOnlyWithoutBookingAndNotWhilePrinting(string booking, string stage, bool applies) =>
+        Assert.Equal(applies, PrinterManager.RfidApplies(new Settings { UseRfidRemain = true, UsageBooking = booking }, stage));
+
+    [Fact] public void RfidIsOffByDefault() => Assert.False(new Settings().UseRfidRemain);
+
+    [Fact]
+    public void ASameFileRunLongAfterTheAnnouncedEndIsANewRun()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        // Zuletzt bei 15 % gesehen, 2 h Rest angekündigt, PC schlief 10 h: jetzt läuft dieselbe Datei bei 10 %
+        var seen = new PrinterManager.Sighting(now.AddHours(-10), 120);
+        Assert.Equal(("finished", true), PrinterManager.Plan(true, "a", 15, S("RUNNING", "a", 10), seen, now));
+    }
+
+    [Fact]
+    public void ALongPrintStillWithinItsTimeContinues()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        var seen = new PrinterManager.Sighting(now.AddHours(-10), 30 * 60);
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 15, S("RUNNING", "a", 40), seen, now));
+    }
+
+    [Fact]
+    public void AStaleReplayAfterWakeIsNotANewRun()
+    {
+        var at = new DateTime(2026, 12, 21, 23, 0, 0);
+        // Der alte Stand kommt mit seinem alten Zeitpunkt noch einmal
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 15, S("RUNNING", "a", 15), new PrinterManager.Sighting(at, 120), at));
+    }
+
+    [Fact]
+    public void LateEndAfterTenMinutes()
+    {
+        var now = new DateTime(2026, 12, 22, 9, 0, 0);
+        Assert.True(PrinterManager.LateEnd(now, new PrinterManager.Sighting(now.AddHours(-5), 10)));
+        Assert.False(PrinterManager.LateEnd(now, new PrinterManager.Sighting(now.AddMinutes(-1), 10)));
+        Assert.False(PrinterManager.LateEnd(now, null));
+    }
+
+    [Fact]
+    public void APrintEndingAfterTheScheduledTimeBlocksTheStart()
+    {
+        var at = new DateTime(2026, 12, 22, 2, 0, 0);
+        var jobs = new List<PrintJob>
+        {
+            new() { PrinterId = "p", Result = "finished", EndedAt = "2026-12-21T18:00:00" },
+            new() { PrinterId = "q", Result = "finished", EndedAt = "2026-12-22T02:20:00" },
+        };
+        Assert.False(PrinterManager.BusyAtStart(jobs, "p", at));
+        jobs.Add(new PrintJob { PrinterId = "p", Result = "finished", EndedAt = "2026-12-22T02:20:00" });
+        Assert.True(PrinterManager.BusyAtStart(jobs, "p", at));
+    }
+
+    [Fact]
+    public void CutOffRecordingsGetTheirSizeFromDisk()
+    {
+        var all = new List<VideoFile>
+        {
+            new() { Id = "a", Path = "a.mp4", Size = 0, EndedAt = null },
+            new() { Id = "b", Path = "b.mp4", Size = 500, EndedAt = "x" },
+            new() { Id = "c", Path = "c.mp4", Size = 0 },
+            new() { Id = "d", Path = "d.mp4", Size = 0 },
+        };
+        var sizes = new Dictionary<string, long?> { ["a.mp4"] = 9_000_000_000, ["c.mp4"] = null, ["d.mp4"] = 100 };
+        var r = Recordings.MissingSizes(all, ["d"], p => sizes.GetValueOrDefault(p));
+        Assert.Equal([("a", 9_000_000_000L)], r);
+    }
+}

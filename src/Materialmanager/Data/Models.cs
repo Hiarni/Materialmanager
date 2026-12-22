@@ -249,7 +249,7 @@ public sealed class Settings
     public List<string> QueueOrder { get; set; } = [];
     /// <summary>ask | auto | off</summary>
     public string UsageBooking { get; set; } = "ask";
-    public bool UseRfidRemain { get; set; } = true;
+    public bool UseRfidRemain { get; set; }
     public bool AutoCreateRfidSpools { get; set; } = false;
     public bool ArchiveAfterPrint { get; set; } = false;
     public bool ConfirmDelete { get; set; } = true;
