@@ -188,6 +188,8 @@ public sealed class BambuPrinter : IAsyncDisposable
                             .WithCertificateValidationHandler(_ => true))
                         .Build();
                     await _client.ConnectAsync(opts, ct);
+                    // Alten Stand vergessen: bis der Drucker alles neu meldet, gälte sonst noch „druckt“ von vor dem Aussetzer
+                    lock (_gate) _raw = new JsonObject();
                     await _client.SubscribeAsync(ReportTopic, MqttQualityOfServiceLevel.AtMostOnce, ct);
                     SetLink("online", null);
                     delay = 2;

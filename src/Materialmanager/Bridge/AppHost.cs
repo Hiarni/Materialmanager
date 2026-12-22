@@ -682,7 +682,12 @@ public sealed class AppHost : IAsyncDisposable
                 d.SlotLinks.RemoveAll(l => l.PrinterId == printerId && (l.Slot == slot || (spoolId != null && l.SpoolId == spoolId)));
                 if (spoolId != null)
                 {
-                    d.SlotLinks.Add(new SlotLink { PrinterId = printerId, Slot = slot, SpoolId = spoolId, Fingerprint = fp });
+                    var pushed = spool != null && pushToAms && tray is { Rfid: false } && tray.Fingerprint != fp;
+                    d.SlotLinks.Add(new SlotLink
+                    {
+                        PrinterId = printerId, Slot = slot, SpoolId = spoolId, Fingerprint = fp,
+                        OldFingerprint = pushed ? tray!.Fingerprint : null, PushedAt = pushed ? Now.Iso() : null,
+                    });
                     var s = d.Spools.FirstOrDefault(x => x.Id == spoolId);
                     if (s != null) { s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }
                 }
@@ -733,7 +738,7 @@ public sealed class AppHost : IAsyncDisposable
                 // auf dem Drucker, denn eine gleichnamige lokale Datei kann ein älterer Stand sein.
                 if (job?.StartedByApp == true && local != null) return Objects(local);
                 if (!string.IsNullOrWhiteSpace(st.File))
-                    foreach (var remote in new[] { $"/{st.File}.gcode.3mf", $"/{st.File}.3mf", $"/cache/{st.File}.gcode.3mf", $"/cache/{st.File}.3mf" })
+                    foreach (var remote in await PrinterManager.PrinterFileCandidates(Printers.Get(printerId).Config, st.File))
                     {
                         try { await PrinterStorage.Download(Printers.Get(printerId).Config, remote, temp); }
                         catch { continue; }
@@ -802,7 +807,7 @@ public sealed class AppHost : IAsyncDisposable
 
         // ---- Videoaufnahmen
         On("record.start", p => Printers.StartRecording(S(p, "id"), null, true));
-        On("record.stop", p => { Printers.StopRecording(S(p, "id")); return null; });
+        On("record.stop", p => { Printers.StopRecordingByUser(S(p, "id")); return null; });
         On("record.delete", p => { Printers.DeleteRecording(S(p, "id")); return null; });
         On("record.cleanup", _ => Printers.CleanupRecordings());
         On("record.open", p => { Library.Open(VideoPath(S(p, "id"))); return null; });

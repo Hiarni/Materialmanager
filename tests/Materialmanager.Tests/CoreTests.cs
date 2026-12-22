@@ -299,3 +299,49 @@ public sealed class SpoolEditorTests
         Assert.Contains(input.Pa, x => x.PrinterId == "p2");
     }
 }
+
+public sealed class PrinterGapTests
+{
+    [Theory]
+    [InlineData(60, "RUNNING", 3, true)]     // während der Lücke fertig und neu gestartet
+    [InlineData(60, "RUNNING", 55, false)]   // derselbe Druck
+    [InlineData(10, "RUNNING", 0, false)]    // am Anfang zu unsicher
+    [InlineData(60, "PREPARE", 0, false)]    // Vorbereitung meldet 0 %
+    [InlineData(null, "RUNNING", 0, false)]
+    public void AReprintOfTheSameFileIsANewJob(int? stored, string stage, int now, bool isNew) =>
+        Assert.Equal(isNew, PrinterManager.NewRunOfSameFile(stored, new PrinterStatus { Stage = stage, Percent = now }));
+
+    [Fact]
+    public void TheEndIsTheLastSightingAfterALongGap()
+    {
+        var now = new DateTime(2026, 12, 23, 8, 0, 0);
+        var seen = new DateTime(2026, 12, 22, 23, 0, 0);
+        Assert.Equal(seen, PrinterManager.JobEnd(now, seen, null));
+        Assert.Equal(seen, PrinterManager.JobEnd(now, default, "2026-12-22T23:00:00"));
+        Assert.Equal(now, PrinterManager.JobEnd(now, now.AddMinutes(-1), "2026-12-22T23:00:00"));
+        Assert.Equal(now, PrinterManager.JobEnd(now, default, null));
+    }
+
+    [Fact]
+    public void TheNewestCopyOnThePrinterWins()
+    {
+        var files = new[]
+        {
+            new RemoteFile { Path = "/Halter.gcode.3mf", Name = "Halter.gcode.3mf", Modified = "2026-12-01T10:00:00" },
+            new RemoteFile { Path = "/cache/Halter.gcode.3mf", Name = "Halter.gcode.3mf", Modified = "2026-12-22T09:00:00" },
+            new RemoteFile { Path = "/cache/Anderes.gcode.3mf", Name = "Anderes.gcode.3mf", Modified = "2026-12-22T10:00:00" },
+        };
+        Assert.Equal(["/cache/Halter.gcode.3mf", "/Halter.gcode.3mf"], PrinterManager.OrderCandidates(files, "Halter"));
+        Assert.Equal("/cache/Halter.gcode.3mf", PrinterManager.OrderCandidates([], "Halter")[0]);
+    }
+
+    [Fact]
+    public void AFreshlySentSlotKeepsItsSpoolUntilThePrinterCatchesUp()
+    {
+        var now = new DateTime(2026, 12, 22, 12, 0, 0);
+        Assert.True(PrinterManager.StillSending("PLA|FFFFFFFF", "2026-12-22T11:59:30", "PLA|FFFFFFFF", now));
+        Assert.False(PrinterManager.StillSending("PLA|FFFFFFFF", "2026-12-22T11:50:00", "PLA|FFFFFFFF", now));
+        Assert.False(PrinterManager.StillSending("PLA|FFFFFFFF", "2026-12-22T11:59:30", "PETG|000000FF", now));
+        Assert.False(PrinterManager.StillSending(null, null, "PLA|FFFFFFFF", now));
+    }
+}
