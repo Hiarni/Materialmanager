@@ -104,6 +104,7 @@ export default {
   'Ziehen zum Sortieren': 'Drag to reorder',
   'Details': 'Details',
   '{n} Platten': '{n} plates',
+  'gerade nicht lesbar': 'not readable right now',
   'nicht geslict': 'not sliced',
   'geplant {at}': 'scheduled {at}',
   'Läuft in die Ruhezeit ({from}–{to})': 'Runs into quiet hours ({from}–{to})',

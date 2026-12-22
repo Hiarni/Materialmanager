@@ -118,9 +118,9 @@ public sealed class Library : IDisposable
     /// ersten Bibliothek): sonst würde dort jede Durchsuchung doppelt laufen.</summary>
     public static List<string> TopRoots(IEnumerable<string> roots)
     {
-        var list = roots.Select(r => r.TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var list = roots.Select(System.IO.Path.TrimEndingDirectorySeparator).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return list.Where(r => Special(r) || !list.Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase)
-            && r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
+            && r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase))).ToList();
 
         // Versteckte Ordner und Verknüpfungen (Junction) überspringt die Durchsuchung der äußeren Wurzel: die bleiben eigene
         static bool Special(string dir)
@@ -130,7 +130,16 @@ public sealed class Library : IDisposable
         }
     }
 
-    private static string Full(string p) => System.IO.Path.GetFullPath(p).TrimEnd('\\');
+    /// <summary>Voller Pfad ohne Trennzeichen am Ende, außer bei einer Laufwerkswurzel: „Z:\“ bleibt so
+    /// („Z:“ wäre der aktuelle Ordner auf Z:).</summary>
+    public static string Full(string p) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(p));
+
+    /// <summary>Pfad als Anfang für „liegt darin“: genau ein Trennzeichen am Ende, auch bei „Z:\“.</summary>
+    public static string Sep(string p) => p.EndsWith('\\') ? p : p + "\\";
+
+    /// <summary>Liegt die Datei direkt in diesem Ordner (auch bei einer Laufwerkswurzel)?</summary>
+    public static bool InFolder(string file, string dir) =>
+        string.Equals(System.IO.Path.GetDirectoryName(Full(file)) is { } d ? Full(d) : null, Full(dir), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Die Oberfläche darf nur Dateien innerhalb der eingerichteten Ordner anfassen.</summary>
     public bool IsAllowed(string path)
@@ -138,7 +147,7 @@ public sealed class Library : IDisposable
         try
         {
             var f = Full(path);
-            return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+            return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(Sep(r), StringComparison.OrdinalIgnoreCase))
                 || InDownloads(f) || f.Equals(Full(DownloadsDir), StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
@@ -328,7 +337,7 @@ public sealed class Library : IDisposable
     {
         var f = Full(path);
         var fixedDirs = AllRootPaths().Append(Full(DownloadsDir));
-        if (fixedDirs.Any(r => r.Equals(f, StringComparison.OrdinalIgnoreCase) || r.StartsWith(f + "\\", StringComparison.OrdinalIgnoreCase)))
+        if (fixedDirs.Any(r => r.Equals(f, StringComparison.OrdinalIgnoreCase) || r.StartsWith(Sep(f), StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Dieser Ordner ist in den Einstellungen eingerichtet und lässt sich hier nicht umbenennen, verschieben oder löschen.");
     }
 
@@ -347,7 +356,7 @@ public sealed class Library : IDisposable
     }
 
     private static bool Under(string f, string root) =>
-        !string.IsNullOrWhiteSpace(root) && (f.Equals(Full(root), StringComparison.OrdinalIgnoreCase) || f.StartsWith(Full(root) + "\\", StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrWhiteSpace(root) && (f.Equals(Full(root), StringComparison.OrdinalIgnoreCase) || f.StartsWith(Sep(Full(root)), StringComparison.OrdinalIgnoreCase));
 
     // ------------------------------------------------------------ Auflisten
 
@@ -373,7 +382,7 @@ public sealed class Library : IDisposable
         for (var cur = new DirectoryInfo(Full(path)); cur != null; cur = cur.Parent)
         {
             crumbs.Insert(0, new { name = cur.Name, path = cur.FullName });
-            if (root != null && cur.FullName.TrimEnd('\\').Equals(root, StringComparison.OrdinalIgnoreCase)) break;
+            if (root != null && System.IO.Path.TrimEndingDirectorySeparator(cur.FullName).Equals(root, StringComparison.OrdinalIgnoreCase)) break;
         }
         return new { path = Full(path), folders, files = entries, crumbs, location = LocationOf(path) };
     }
@@ -456,6 +465,8 @@ public sealed class Library : IDisposable
         PrinterModel = i.PrinterModel,
         Nozzle = i.Nozzle,
         HasThumb = i.HasThumb,
+        // Lesefehler mitgeben: sonst zeigt die Liste eine unlesbare Datei als „nicht geslict“
+        Error = i.Error,
         Filaments = i.Filaments,
         Plates = i.Plates.Select(p => new PlateInfo { Index = p.Index, Name = p.Name, Sliced = p.Sliced, PrintSec = p.PrintSec, Grams = p.Grams, Thumb = p.Thumb, Filaments = p.Filaments }).ToList(),
     };
@@ -505,7 +516,20 @@ public sealed class Library : IDisposable
         if (File.Exists(target)) return true;
         var bytes = ModelReader.Thumbnail(f.FullName);
         if (bytes == null || bytes.Length == 0) return false;
-        try { File.WriteAllBytes(target, bytes); return true; } catch { return false; }
+        try { WriteAtomic(target, bytes); return true; } catch { return false; }
+    }
+
+    /// <summary>Erst in eine eigene .tmp schreiben, dann umbenennen: zwei gleichzeitige Listen oder ein Absturz
+    /// hinterlassen nie ein halbes Vorschaubild.</summary>
+    private static void WriteAtomic(string target, byte[] bytes)
+    {
+        var tmp = target + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, target, true);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
     }
 
     public string SaveRenderedThumb(string path, string dataUrl)
@@ -515,7 +539,7 @@ public sealed class Library : IDisposable
         var comma = dataUrl.IndexOf(',');
         var bytes = Convert.FromBase64String(comma >= 0 ? dataUrl[(comma + 1)..] : dataUrl);
         var key = ThumbKey(f);
-        File.WriteAllBytes(ThumbFile(key), bytes);
+        WriteAtomic(ThumbFile(key), bytes);
         return ThumbUrl(key);
     }
 
@@ -618,7 +642,7 @@ public sealed class Library : IDisposable
         {
             if (!copy) { Guard(p); GuardNotRoot(p); }
             var name = System.IO.Path.GetFileName(p.TrimEnd('\\'));
-            if (string.Equals(System.IO.Path.GetDirectoryName(Full(p)), Full(targetDir), StringComparison.OrdinalIgnoreCase) && !copy)
+            if (InFolder(p, targetDir) && !copy)
             {
                 result.Add(p);
                 continue;
@@ -627,7 +651,7 @@ public sealed class Library : IDisposable
             if (Directory.Exists(p))
             {
                 // In sich selbst kopieren hört nie auf (jede Ebene enthält die nächste)
-                if ((Full(target) + "\\").StartsWith(Full(p) + "\\", StringComparison.OrdinalIgnoreCase))
+                if ((Sep(Full(target))).StartsWith(Sep(Full(p)), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Ein Ordner lässt sich nicht in sich selbst kopieren oder verschieben.");
                 if (copy) CopyDir(p, target);
                 else
@@ -659,6 +683,8 @@ public sealed class Library : IDisposable
                 File.Move(p, target);
                 RenameInQueue(p, target);
                 MoveNotes(p, target);
+                // Über Laufwerke kopiert Windows und löscht danach; scheitert das Löschen (Rechte, NAS), meldet Move trotzdem Erfolg
+                if (File.Exists(p)) throw new IOException("Kopiert, aber das Original ließ sich nicht löschen (Datei noch geöffnet?).");
             }
             result.Add(target);
         }
@@ -848,7 +874,7 @@ public sealed class Library : IDisposable
     {
         path = path.TrimEnd('\\');
         d.FileNotes.RemoveAll(n => n.Path.Equals(path, StringComparison.OrdinalIgnoreCase)
-                                   || n.Path.StartsWith(path + "\\", StringComparison.OrdinalIgnoreCase));
+                                   || n.Path.StartsWith(Sep(path), StringComparison.OrdinalIgnoreCase));
     }
 
     public static void MovePaths(AppData d, string from, string to)
@@ -859,16 +885,16 @@ public sealed class Library : IDisposable
         string? Map(string? p) =>
             p == null ? null :
             p.Equals(from, StringComparison.OrdinalIgnoreCase) ? to :
-            p.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase) ? to + p[from.Length..] : p;
+            p.StartsWith(Sep(from), StringComparison.OrdinalIgnoreCase) ? to + p[from.Length..] : p;
         // Alte Notizen am Ziel (Datei dort wurde außerhalb gelöscht) weichen, sonst gäbe es zwei für denselben Pfad
         // (Nie die Notizen, die selbst gerade umziehen: Umbenennen nur in Groß-/Kleinschreibung oder auf denselben Namen)
-        d.FileNotes.RemoveAll(n => (n.Path.Equals(to, StringComparison.OrdinalIgnoreCase) || n.Path.StartsWith(to + "\\", StringComparison.OrdinalIgnoreCase))
-                                   && !n.Path.Equals(from, StringComparison.OrdinalIgnoreCase) && !n.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase));
+        d.FileNotes.RemoveAll(n => (n.Path.Equals(to, StringComparison.OrdinalIgnoreCase) || n.Path.StartsWith(Sep(to), StringComparison.OrdinalIgnoreCase))
+                                   && !n.Path.Equals(from, StringComparison.OrdinalIgnoreCase) && !n.Path.StartsWith(Sep(from), StringComparison.OrdinalIgnoreCase));
         foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
         foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
         foreach (var s in d.Scheduled) s.Path = Map(s.Path)!;
         for (int i = 0; i < d.Settings.QueueOrder.Count; i++)
-            if (d.Settings.QueueOrder[i].StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+            if (d.Settings.QueueOrder[i].StartsWith(Sep(from), StringComparison.OrdinalIgnoreCase))
                 d.Settings.QueueOrder[i] = Map(d.Settings.QueueOrder[i])!;
     }
 
@@ -971,7 +997,7 @@ public sealed class Library : IDisposable
         foreach (var r in roots)
         {
             // Schon mit einer früheren Wurzel durchsucht (Archiv in der Bibliothek): nicht noch einmal
-            if (walked.Any(o => r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase)) || !Directory.Exists(r)) continue;
+            if (walked.Any(o => r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase)) || !Directory.Exists(r)) continue;
             walked.Add(r);
             foreach (var f in Directory.EnumerateFiles(r, "*.3mf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
             {
@@ -1027,7 +1053,7 @@ public sealed class Library : IDisposable
         {
             if (!Directory.Exists(r)) continue;
             // verschachtelte Wurzeln nur einmal überwachen
-            if (AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(o + "\\", StringComparison.OrdinalIgnoreCase))) continue;
+            if (AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase))) continue;
             try
             {
                 var w = new FileSystemWatcher(r) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024 };
@@ -1085,7 +1111,7 @@ public sealed class Library : IDisposable
     private bool IsUnderRoots(string dir)
     {
         var f = Full(dir);
-        return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
+        return AllRootPaths().Any(r => f.Equals(r, StringComparison.OrdinalIgnoreCase) || f.StartsWith(Sep(r), StringComparison.OrdinalIgnoreCase));
     }
 
     private void Touch(string path)

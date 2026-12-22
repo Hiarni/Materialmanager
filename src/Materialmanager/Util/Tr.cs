@@ -108,6 +108,7 @@ public static class Tr
         ["Diese Dateiart öffnet das Programm nicht."] = "The app doesn't open this file type.",
         ["Bitte die Sicherung über „Sicherung einspielen“ wählen."] = "Please choose the backup with “Restore backup”.",
         ["Kopiert, aber das Original ließ sich nicht ganz löschen (Datei noch geöffnet?)."] = "Copied, but the original could not be fully deleted (file still open?).",
+        ["Kopiert, aber das Original ließ sich nicht löschen (Datei noch geöffnet?)."] = "Copied, but the original could not be deleted (file still open?).",
         ["Der Download kommt nicht mehr voran. Später noch einmal versuchen."] = "The download has stalled. Please try again later.",
         ["Der Drucker ist gerade beschäftigt."] = "The printer is busy right now.",
         ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",

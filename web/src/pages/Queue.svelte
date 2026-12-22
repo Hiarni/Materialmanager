@@ -70,7 +70,7 @@
     const parts = [tn(items.length, '{n} Datei', '{n} Dateien')]
     if (totals.sec > 0) parts.push(t('zusammen {d}', { d: duration(totals.sec) }))
     if (totals.g > 0) parts.push(grams(totals.g))
-    const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced).length
+    const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced && !e.info?.error).length
     if (raw) parts.push(t('{n} nicht geslict', { n: raw }))
     if (cfg.showFileCost && totalCost > 0) parts.push(t('etwa {x}', { x: money(totalCost, cfg.currency) }))
     if (lastEnd) parts.push(t('alles fertig {at}', { at: dayHm(lastEnd) }))
@@ -346,7 +346,7 @@
                 {#if fileSec(e)}<span><Icon name="clock" size={13} /> {shortDuration(fileSec(e))}</span>{/if}
                 {#if fileGrams(e)}<span><Icon name="weight" size={13} /> {grams(fileGrams(e), 1)}</span>{/if}
                 {#if e.info?.plates && e.info.plates.length > 1}<span><Icon name="layers" size={13} /> {t('{n} Platten', { n: e.info.plates.length })}</span>{/if}
-                {#if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
+                {#if e.info?.error}<span class="warn" title={e.info.error}>{t('gerade nicht lesbar')}</span>{:else if e.kind === '3mf' && !e.info?.sliced}<span class="warn">{t('nicht geslict')}</span>{/if}
                 {#if e.info?.nozzle}<span><Icon name="nozzle" size={13} /> {e.info.nozzle.split(',').map((x) => parseFloat(x)).filter((x) => x > 0).map((x) => mm(x)).join(' / ')}</span>{/if}
                 {#if plan}<span class="planned"><Icon name="clock" size={13} /> {t('geplant {at}', { at: when(plan.at) })}</span>
                 {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? t('Läuft in die Ruhezeit ({from}–{to})', { from: cfg.quietFrom, to: cfg.quietTo }) : t('Start etwa {at}', { at: dayHm(tp.start) })}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> {t('fertig {at}', { at: dayHm(tp.end) })}</span>{/if}

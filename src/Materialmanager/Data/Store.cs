@@ -187,8 +187,12 @@ public sealed class Store : IDisposable
                 {
                     try
                     {
+                        // Wie aus der .tmp: gleich als Hauptdatei speichern, sonst gäbe es bis zur ersten Änderung weder Datei noch Sicherung
                         if (File.Exists(candidate) && JsonSerializer.Deserialize<AppData>(File.ReadAllText(candidate), Json) is { } last)
+                        {
+                            fromTmp = true;
                             return (last, null, false, false);
+                        }
                     }
                     catch (Exception ex) { Log.Error("Store.Load", ex); }
                 }

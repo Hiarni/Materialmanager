@@ -401,3 +401,40 @@ public class PrinterRound13Tests
         Assert.False(PrinterManager.SentTooLong(new ScheduledPrint { State = "waiting", SentAt = "2026-12-22T02:00:00" }, now));
     }
 }
+
+public class DataRound13Tests
+{
+    [Fact]
+    public void ADriveRootStaysARoot()
+    {
+        Assert.Equal(@"Z:\", Library.Full(@"Z:\"));
+        Assert.Equal(@"Z:\Druck", Library.Full(@"Z:\Druck\"));
+        Assert.Equal(@"Z:\", Library.Sep(@"Z:\"));
+        Assert.Equal(@"Z:\Druck\", Library.Sep(@"Z:\Druck"));
+        Assert.True(Library.InFolder(@"Z:\teil.3mf", @"Z:\"));
+        Assert.True(Library.InFolder(@"Z:\Druck\teil.3mf", @"Z:\Druck\"));
+        Assert.False(Library.InFolder(@"Z:\Druck\teil.3mf", @"Z:\"));
+    }
+
+    [Fact]
+    public void TheListKeepsAReadError()
+    {
+        var s = Library.Summary(new ModelInfo { Kind = "3mf", Error = "Datei gerade nicht lesbar" });
+        Assert.Equal("Datei gerade nicht lesbar", s.Error);
+    }
+
+    [Fact]
+    public void ADataFileRestoredFromTmpIsSavedRightAway()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-store-").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "daten.json");
+            File.WriteAllText(file + ".tmp", "{\"settings\":{},\"spools\":[{\"id\":\"y\"}]}");
+            var r = Store.LoadFrom(file, out var fromTmp);
+            Assert.Single(r.Data.Spools);
+            Assert.True(fromTmp);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
