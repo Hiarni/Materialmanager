@@ -809,7 +809,7 @@ public sealed class Library : IDisposable
         if (!Directory.Exists(s.QueueFolder)) return [];
         var files = new DirectoryInfo(s.QueueFolder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
             .Where(f => ModelReader.IsModelFile(f.Name)).ToList();
-        var order = s.QueueOrder;
+        var order = _store.Read(d => d.Settings.QueueOrder.ToList());   // Kopie: der Drucker archiviert gleichzeitig
         files = files.OrderBy(f =>
         {
             var i = order.FindIndex(o => o.Equals(f.FullName, StringComparison.OrdinalIgnoreCase));
@@ -832,12 +832,21 @@ public sealed class Library : IDisposable
         return moved;
     }
 
-    public void Reorder(List<string> paths) =>
+    public void Reorder(List<string> paths)
+    {
+        // Außerhalb der Speichersperre prüfen (auf dem NAS kostet jede Datei einen Netzwerkaufruf).
+        // Ist der Ordner nicht erreichbar (NAS aus), nichts streichen: sonst wäre die ganze Reihenfolge weg.
+        var before = _store.Read(d => d.Settings.QueueOrder.ToList());
+        var wanted = paths.Concat(before.Where(p => !paths.Contains(p, StringComparer.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var keep = Directory.Exists(S.QueueFolder) ? wanted.Where(File.Exists).ToList() : wanted;
         _store.Write(d =>
         {
-            var rest = d.Settings.QueueOrder.Where(p => !paths.Contains(p, StringComparer.OrdinalIgnoreCase));
-            d.Settings.QueueOrder = paths.Concat(rest).Where(File.Exists).ToList();
+            // Inzwischen neu eingereiht (Druckende, Download): nicht verlieren
+            var added = d.Settings.QueueOrder.Where(p => !before.Contains(p, StringComparer.OrdinalIgnoreCase) && !keep.Contains(p, StringComparer.OrdinalIgnoreCase));
+            d.Settings.QueueOrder = keep.Concat(added).ToList();
         });
+    }
 
     public string Dequeue(string path, string? targetDir)
     {
@@ -873,13 +882,23 @@ public sealed class Library : IDisposable
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
         var stem = StripExt(name);
-        foreach (var r in AllRootPaths())
+        // Warteschlange zuerst (dort liegt, was gerade gedruckt wird), dann Bibliotheken, das Archiv zuletzt:
+        // eine schon einmal gedruckte Datei liegt sonst auch als alte Fassung im Archiv
+        var s = S;
+        var roots = new[] { s.QueueFolder }.Concat(s.Libraries.Select(l => l.Path)).Append(s.ArchiveFolder)
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Select(Full).Distinct(StringComparer.OrdinalIgnoreCase);
+        string? archived = null;
+        foreach (var r in roots)
         {
             if (!Directory.Exists(r)) continue;
             foreach (var f in Directory.EnumerateFiles(r, "*.3mf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
-                if (StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase)) return f;
+            {
+                if (!StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase)) continue;
+                if (LocationOf(f) != "archive") return f;
+                archived ??= f;
+            }
         }
-        return null;
+        return archived;
     }
 
     public static string StripExt(string n)

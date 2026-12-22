@@ -24,7 +24,24 @@ public static class Catalog
         new("HIPS", "Stütz", 1.04, 230, 250, 90, 100, "GFB99", 70, 8, "Stützmaterial für ABS"),
         new("PET", "PETG", 1.38, 230, 260, 65, 80, "GFG99", 65, 8, ""),
         new("PP", "PP", 0.90, 220, 250, 80, 100, "GFL99", 70, 8, "Spezielle Druckplatte nötig"),
+        new("PCTG", "PETG", 1.23, 240, 270, 65, 80, "GFG99", 65, 8, "Zäher als PETG"),
+        new("PET-CF", "PETG", 1.29, 260, 290, 80, 100, "GFG99", 80, 8, "Gehärtete Düse nötig"),
+        new("PAHT-CF", "PA", 1.06, 260, 290, 80, 100, "GFN99", 80, 12, "Gehärtete Düse nötig, trocknen"),
+        new("PA6-CF", "PA", 1.25, 270, 300, 80, 100, "GFN99", 80, 12, "Gehärtete Düse nötig, trocknen"),
+        new("PA6-GF", "PA", 1.21, 270, 300, 80, 100, "GFN99", 80, 12, "Gehärtete Düse nötig, trocknen"),
+        new("PPA-CF", "PA", 1.26, 290, 320, 100, 120, "GFN99", 80, 12, "Gehärtete Düse und Gehäuse nötig"),
+        new("PPS-CF", "PPS", 1.26, 310, 340, 100, 120, "GFN99", 80, 12, "Gehärtete Düse und Gehäuse nötig"),
     ];
+
+    // Grundmaterialien, längste zuerst (wie match.ts in der Oberfläche): PETG ist kein PET, PPA kein PP
+    public static readonly string[] Families = ["PETG", "PCTG", "PET", "PLA", "ABS", "ASA", "PAHT", "PA12", "PA6", "PA", "PC", "TPU", "PVA", "BVOH", "HIPS", "PPS", "PPA", "PP", "PVB", "PE"];
+
+    /// <summary>Grundmaterial am ersten Wort („PET-GF“ → PET, nicht „PETG“ aus dem zusammengeschriebenen Namen).</summary>
+    public static string? FamilyOf(string material)
+    {
+        var first = material.ToUpperInvariant().Trim().Split([' ', '-', '/'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return Families.FirstOrDefault(f => first.StartsWith(f, StringComparison.Ordinal));
+    }
 
     public static MaterialInfo? Find(string material)
     {
@@ -32,8 +49,11 @@ public static class Catalog
         var m = Materials.FirstOrDefault(x => x.Name.Equals(material, StringComparison.OrdinalIgnoreCase));
         if (m != null) return m;
         var n = material.ToUpperInvariant().Replace(" ", "").Replace("-", "");
+        var family = FamilyOf(material);
+        // Längster passender Anfang, aber nur im selben Grundmaterial: „PPA-CF“ ist kein „PP“
         return Materials.OrderByDescending(x => x.Name.Length)
-            .FirstOrDefault(x => n.StartsWith(x.Name.ToUpperInvariant().Replace(" ", "").Replace("-", "")));
+            .FirstOrDefault(x => n.StartsWith(x.Name.ToUpperInvariant().Replace(" ", "").Replace("-", ""), StringComparison.Ordinal)
+                && (family == null || FamilyOf(x.Name) == family));
     }
 
     /// <summary>Generische Filament-ID für das AMS (der Drucker zeigt sonst „Unbekannt“).</summary>

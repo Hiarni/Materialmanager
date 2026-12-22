@@ -557,3 +557,46 @@ public sealed class PrintStartTests
         Assert.Equal(now, PrinterManager.EstimatedStart(now, pct, remaining));
     }
 }
+
+
+public sealed class HistoryAndCatalogTests
+{
+    [Fact]
+    public void TrimmedJobsKeepTheirHoursForMaintenanceAndNozzles()
+    {
+        var d = new AppData();
+        d.Printers.Add(new PrinterConfig { Id = "p" });
+        d.Nozzles.Add(new Nozzle { Id = "n", State = "installed", PrinterId = "p", InstalledAt = "2026-01-01T00:00:00" });
+        d.Nozzles.Add(new Nozzle { Id = "late", State = "installed", PrinterId = "p", InstalledAt = "2026-06-01T00:00:00" });
+        for (var i = 0; i < 5; i++)
+            d.Jobs.Add(new PrintJob { PrinterId = "p", DurationSec = 3600, StartedAt = $"2026-0{i + 2}-01T00:00:00" });
+        var before = Maintenance.PrinterHours(d, "p");
+        Maintenance.TrimJobs(d, 2);
+        Assert.Equal(2, d.Jobs.Count);
+        Assert.Equal(before, Maintenance.PrinterHours(d, "p"), 6);
+        Assert.Equal(3, d.Nozzles[0].Hours, 6);       // drei gekürzte Drucke nach dem Einbau
+        Assert.Equal(0, d.Nozzles[1].Hours, 6);       // erst danach eingebaut
+    }
+
+    [Theory]
+    [InlineData("PPA-CF", 290)]
+    [InlineData("PPS-CF", 310)]
+    [InlineData("PP", 220)]
+    [InlineData("PLA Basic", 190)]
+    [InlineData("PETG HF", 230)]
+    [InlineData("PA6-CF", 270)]
+    public void TheCatalogDoesNotMistakeOneMaterialForAShorterOne(string material, int nozzleMin) =>
+        Assert.Equal(nozzleMin, Catalog.Find(material)!.NozzleMin);
+
+    [Fact]
+    public void BambuGcodeCountsTheTotalTime()
+    {
+        var f = Path.Combine(Path.GetTempPath(), $"mm-time-{Guid.NewGuid():N}.gcode");
+        try
+        {
+            File.WriteAllText(f, "; HEADER_BLOCK_START\n; model printing time: 1h 39m 22s; total estimated time: 1h 46m 2s\n; HEADER_BLOCK_END\nG28\n");
+            Assert.Equal(1 * 3600 + 46 * 60 + 2, ModelReader.Read(f).PrintSec);
+        }
+        finally { File.Delete(f); }
+    }
+}

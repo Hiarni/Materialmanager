@@ -367,6 +367,15 @@ public sealed class AppHost : IAsyncDisposable
 
     // Eine Lambda mit „return null“ passt auf beide Überladungen; ein null-Task wird hier abgefangen.
     // Auch asynchrone im Hintergrund: was vor dem ersten Warten läuft (ffmpeg entpacken, 3MF lesen), hielte sonst das Fenster an.
+    // Im eigenen Dateidialog gewählte Dateien: dürfen einmal von außerhalb der Bibliothek übernommen werden
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _picked = new(StringComparer.OrdinalIgnoreCase);
+    private bool TakePicked(string path)
+    {
+        string full;
+        try { full = Path.GetFullPath(path); } catch { return false; }
+        return _picked.TryRemove(full, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(30);
+    }
+
     private void On(string name, Func<JsonElement, Task<object?>> f) => _h[name] = (p, _) => Task.Run(() => f(p) ?? Task.FromResult<object?>(null));
     // Synchrone Funktionen laufen im Hintergrund, damit lange Dateiaktionen das Fenster nicht blockieren.
     // Dialoge gehen über _form.Ui() zurück auf den Fenster-Thread.
@@ -429,6 +438,9 @@ public sealed class AppHost : IAsyncDisposable
         On("settings.save", p =>
         {
             var s = p.Deserialize<Settings>(Store.Json)!;
+            // Was die Oberfläche geändert hat (ältere Fassungen schicken das nicht: dann alles wie geschickt)
+            var changed = p.TryGetProperty("changed", out var ch) && ch.ValueKind == JsonValueKind.Array
+                ? ch.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             s.BrandSpoolWeights = new Dictionary<string, double>(s.BrandSpoolWeights ?? [], StringComparer.OrdinalIgnoreCase);
             var old = Store.Read(d => (d.Settings.QueueFolder, d.Settings.ArchiveFolder, string.Join("|", d.Settings.Libraries.Select(l => l.Path)), d.Settings.DownloadsFolder));
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);
@@ -443,6 +455,11 @@ public sealed class AppHost : IAsyncDisposable
                 s.BackupFolderError = s.BackupFolder == d.Settings.BackupFolder ? d.Settings.BackupFolderError : "";
                 // Reihenfolge der Warteschlange gehört dem Programm (Archivieren, nach oben bei Abbruch …)
                 s.QueueOrder = d.Settings.QueueOrder;
+                // Lagerorte und Leergewichte ergänzt auch das Programm (neuer Ort an einer Spule, Marke umbenannt):
+                // nur übernehmen, wenn die Oberfläche sie selbst geändert hat, sonst bleibt der gespeicherte Stand
+                if (changed != null && !changed.Contains("locations")) s.Locations = d.Settings.Locations;
+                if (changed != null && !changed.Contains("brandSpoolWeights"))
+                    s.BrandSpoolWeights = new Dictionary<string, double>(d.Settings.BrandSpoolWeights, StringComparer.OrdinalIgnoreCase);
                 s.PushEvents = s.PushEvents.Where(e => Push.Events.Contains(e)).Distinct().ToList();
                 d.Settings = s;
             });
@@ -639,6 +656,7 @@ public sealed class AppHost : IAsyncDisposable
             Store.Write(d =>
             {
                 var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
+                if (i >= 0) cfg.TrimmedHours = d.Printers[i].TrimmedHours;   // zählt nur das Programm
                 if (i >= 0) d.Printers[i] = cfg; else d.Printers.Add(cfg);
             });
             Printers.ApplyConfigs();
@@ -865,7 +883,14 @@ public sealed class AppHost : IAsyncDisposable
         On("files.details", p => Library.Details(S(p, "path")));
         On("files.rename", p => Library.Rename(S(p, "path"), S(p, "name")));
         On("files.move", p => Library.Move(L(p, "paths"), S(p, "target")));
-        On("files.copy", p => Library.Move(L(p, "paths"), S(p, "target"), copy: true));
+        On("files.copy", p =>
+        {
+            // Kopieren nur aus den eigenen Ordnern: sonst könnte die Oberfläche beliebige Dateien (z. B. die Datendatei
+            // mit den Zugangscodes) in die Bibliothek holen und dort lesen
+            var paths = L(p, "paths");
+            foreach (var x in paths) Library.Guard(x);
+            return Library.Move(paths, S(p, "target"), copy: true);
+        });
         On("files.delete", p => { Library.Delete(L(p, "paths")); return null; });
         On("files.onNetwork", p => L(p, "paths").Any(Files.Library.IsNetworkPath));
         On("files.mkdir", p => Library.NewFolder(S(p, "parent"), S(p, "name")));
@@ -902,7 +927,12 @@ public sealed class AppHost : IAsyncDisposable
             if (e.AdditionalObjects != null)
                 foreach (var o in e.AdditionalObjects)
                     if (o is CoreWebView2File f && !string.IsNullOrEmpty(f.Path)) paths.Add(f.Path);
-            paths.AddRange(L(p, "paths"));
+            // Pfade als Text nur aus den eigenen Ordnern oder frisch im eigenen Dateidialog gewählt
+            foreach (var x in L(p, "paths"))
+            {
+                if (!Library.IsAllowed(x) && !TakePicked(x)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
+                paths.Add(x);
+            }
             if (paths.Count == 0) throw new InvalidOperationException("Es wurden keine Dateien übergeben.");
             // Die Pfade müssen auf dem Fenster-Thread gelesen werden, das Kopieren läuft im Hintergrund.
             var queue = B(p, "queue");
@@ -913,7 +943,13 @@ public sealed class AppHost : IAsyncDisposable
         On("queue.list", _ => Library.Queue());
         On("downloads.list", _ => new { folder = Library.DownloadsDir, system = Library.SystemDownloads(), files = Library.Downloads() });
         On("downloads.take", p => Library.TakeDownloads(L(p, "paths"), S(p, "target")));
-        On("queue.add", p => Library.Enqueue(L(p, "paths")));
+        On("queue.add", p =>
+        {
+            var paths = L(p, "paths");
+            foreach (var x in paths)
+                if (!Library.IsAllowed(x) && !TakePicked(x)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
+            return Library.Enqueue(paths);
+        });
         On("files.duplicates", p => Library.FindDuplicates(L(p, "paths")).Select(kv => new { path = kv.Key, existing = kv.Value }).ToList());
         On("queue.reorder", p => { Library.Reorder(L(p, "paths")); return null; });
         On("queue.remove", p => Library.Dequeue(S(p, "path"), SN(p, "target")));
@@ -931,6 +967,7 @@ public sealed class AppHost : IAsyncDisposable
         {
             using var dlg = new OpenFileDialog { Title = S(p, "title"), Filter = S(p, "filter") is { Length: > 0 } f ? f : "Alle Dateien|*.*", Multiselect = B(p, "multi") };
             if (dlg.ShowDialog(_form) != DialogResult.OK) return (object?)null;
+            foreach (var name in dlg.FileNames) _picked[Path.GetFullPath(name)] = DateTime.UtcNow;
             return B(p, "multi") ? dlg.FileNames : dlg.FileName;
         }));
         On("data.exportJson", _ => _form.Ui(() =>

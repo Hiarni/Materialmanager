@@ -344,6 +344,8 @@ public static class ModelReader
             {
                 var sec = ParseDuration(time.Split(';')[0]);
                 if (sec > 0 && (info.PrintSec is null || t.StartsWith("total"))) info.PrintSec = sec;
+                // Bambu schreibt beides in eine Zeile („model printing time: …; total estimated time: …“): die Gesamtzeit gilt
+                if (Match(t, @"total estimated time\s*[:=]\s*([^;]+)", out var total) && ParseDuration(total) is > 0 and var all) info.PrintSec = all;
             }
             else if (Match(t, @"^total filament weight(?: \[g\])?\s*[:=]\s*([\d.,\s]+)", out var w) ||
                      Match(t, @"^filament used \[g\]\s*=\s*([\d.,\s]+)", out w))

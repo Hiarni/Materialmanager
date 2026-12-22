@@ -186,6 +186,8 @@ public sealed class PrinterConfig
     /// <summary>auto | rtsp | jpeg | off</summary>
     public string Camera { get; set; } = "auto";
     public bool Enabled { get; set; } = true;
+    /// <summary>Druckstunden der aus dem Verlauf gekürzten Drucke: Wartung zählt sonst ab 3000 Drucken nicht mehr weiter.</summary>
+    public double TrimmedHours { get; set; }
 }
 
 public sealed class SlotLink

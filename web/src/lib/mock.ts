@@ -394,7 +394,8 @@ export function createMock(dispatch: Dispatch) {
       { path: '/Gridfinity Box 2x3.3mf', name: 'Gridfinity Box 2x3.3mf', isDir: false, size: 820000, modified: iso(DAY * 3) },
     ],
     'settings.save': (p) => {
-      state.settings = p
+      const { changed: _changed, ...settings } = p
+      state.settings = settings
       return null
     },
     'spools.save': (p: Spool) => {

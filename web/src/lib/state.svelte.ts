@@ -219,7 +219,8 @@ class AppStore {
     this.settingsRev++
     this.pendingSaves++
     // Nacheinander speichern: im Hintergrund parallel könnte der ältere Stand zuletzt geschrieben werden
-    const run = this.saveChain.then(() => call('settings.save', next))
+    // Mit den geänderten Feldern: was das Programm selbst ergänzt (Lagerorte, Leergewichte), überschreibt sonst ein älterer Stand
+    const run = this.saveChain.then(() => call('settings.save', { ...next, changed: Object.keys(patch) }))
     this.saveChain = run.catch(() => {})
     try {
       await run

@@ -4,7 +4,27 @@ namespace Materialmanager.Data;
 public static class Maintenance
 {
     public static double PrinterHours(AppData d, string printerId) =>
-        d.Jobs.Where(j => j.PrinterId == printerId && j.DurationSec is > 0).Sum(j => j.DurationSec!.Value) / 3600.0;
+        d.Jobs.Where(j => j.PrinterId == printerId && j.DurationSec is > 0).Sum(j => j.DurationSec!.Value) / 3600.0
+        + (d.Printers.FirstOrDefault(p => p.Id == printerId)?.TrimmedHours ?? 0);
+
+    /// <summary>Verlauf auf <paramref name="max"/> Drucke kürzen, ohne Stunden zu verlieren: die der gelöschten Drucke
+    /// wandern zum Drucker (Wartung) und zu eingebauten Düsen, die sie mitgemacht haben (Düsenstunden).</summary>
+    public static void TrimJobs(AppData d, int max)
+    {
+        var drop = d.Jobs.Count - max;
+        if (drop <= 0) return;
+        foreach (var j in d.Jobs.Take(drop))
+        {
+            if (j.PrinterId is null || j.DurationSec is not > 0) continue;
+            var h = j.DurationSec.Value / 3600.0;
+            if (d.Printers.FirstOrDefault(p => p.Id == j.PrinterId) is { } pc) pc.TrimmedHours += h;
+            DateTime.TryParse(j.StartedAt, out var started);
+            foreach (var n in d.Nozzles.Where(n => n.State == "installed" && n.PrinterId == j.PrinterId
+                         && DateTime.TryParse(n.InstalledAt, out var since) && started >= since))
+                n.Hours = Math.Round(n.Hours + h, 2);
+        }
+        d.Jobs.RemoveRange(0, drop);
+    }
 
     public sealed record State(MaintTask Task, double HoursSince, int DaysSince, double Ratio, bool Due);
 

@@ -523,7 +523,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _store.Write(d =>
         {
             d.Jobs.Add(job);
-            if (d.Jobs.Count > 3000) d.Jobs.RemoveRange(0, d.Jobs.Count - 3000);
+            Data.Maintenance.TrimJobs(d, 3000);
         });
         Notify?.Invoke("job.started", new { id = job.Id, name = job.Name, printer = st.Name });
         PushRequest?.Invoke("started", Tr.T("Druck gestartet", "Print started"), Tr.T($"{Library.StripExt(job.Name)} auf {st.Name}", $"{Library.StripExt(job.Name)} on {st.Name}"), "info", null);
@@ -664,22 +664,13 @@ public sealed class PrinterManager : IAsyncDisposable
             .FirstOrDefault();
     }
 
-    // Grundmaterialien, längste zuerst (wie match.ts in der Oberfläche): PETG ist kein PET, PCTG kein PC
-    private static readonly string[] Families = ["PETG", "PCTG", "PET", "PLA", "ABS", "ASA", "PAHT", "PA12", "PA6", "PA", "PC", "TPU", "PVA", "BVOH", "HIPS", "PPS", "PPA", "PP", "PVB", "PE"];
-
     /// <summary>Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ nicht (Fasern), „PETG“ nicht zu „PET“.</summary>
     public static bool SameType(string a, string b)
     {
         static string N(string s) => s.ToUpperInvariant().Replace("-", "").Replace(" ", "");
         var x = N(a); var y = N(b);
         if (x.Length == 0 || y.Length == 0) return true;
-        // Grundmaterial nur am ersten Wort: aus „PET-GF“ würde zusammengeschrieben sonst „PETG“ + „F“
-        static string? Family(string s)
-        {
-            var first = s.ToUpperInvariant().Trim().Split([' ', '-', '/'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-            return Families.FirstOrDefault(f => first.StartsWith(f, StringComparison.Ordinal));
-        }
-        var fx = Family(a); var fy = Family(b);
+        var fx = Catalog.FamilyOf(a); var fy = Catalog.FamilyOf(b);
         if (fx != null && fy != null) return fx == fy && Reinforced(x[fx.Length..]) == Reinforced(y[fy.Length..]);
         return x == y || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
     }
