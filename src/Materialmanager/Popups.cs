@@ -1,6 +1,5 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
-using System.Runtime.InteropServices;
 
 namespace Materialmanager;
 
@@ -49,18 +48,15 @@ internal static class PopupTheme
     public static Color Mix(Color a, Color b, float t) =>
         Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
     /// <summary>Runde Ecken und ein feiner Rand in Linienfarbe (Windows 11).</summary>
     public static void Chrome(IntPtr hwnd)
     {
         try
         {
             int round = 2;
-            DwmSetWindowAttribute(hwnd, 33, ref round, 4);
+            Native.DwmSetWindowAttribute(hwnd, 33, ref round, 4);
             int c = Line.R | Line.G << 8 | Line.B << 16;
-            DwmSetWindowAttribute(hwnd, 34, ref c, 4);
+            Native.DwmSetWindowAttribute(hwnd, 34, ref c, 4);
         }
         catch { }
     }
@@ -254,11 +250,9 @@ internal sealed class TrayMenu : PopupBase
                 using var bar = PopupTheme.Round(new RectangleF(r.X + 2 * S, r.Y + 9 * S, 3 * S, r.Height - 18 * S), 1.5f * S);
                 g.FillPath(ab, bar);
             }
-            var color = e.Accent ? PopupTheme.Accent : idx == _hover ? PopupTheme.Text : PopupTheme.Muted;
             Glyph(g, e.Glyph, glyphs, e.Accent || idx == _hover ? PopupTheme.Accent : PopupTheme.Muted, new RectangleF(r.X + 8 * S, r.Y, 28 * S, r.Height));
             TextRenderer.DrawText(g, e.Text, e.Bold ? bold : normal, new Rectangle((int)(r.X + 44 * S), (int)r.Y, (int)(r.Width - 50 * S), (int)r.Height),
                 e.Accent ? PopupTheme.Accent : PopupTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-            _ = color;
             y += ItemH;
         }
     }

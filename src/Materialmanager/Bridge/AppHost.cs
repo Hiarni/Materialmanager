@@ -41,7 +41,7 @@ public sealed class AppHost : IAsyncDisposable
         if (Store.Read(d => d.Spools.Any(s => s.Brand.Trim().Length > 0 && !d.Brands.Any(b => b.Name.Equals(s.Brand.Trim(), StringComparison.OrdinalIgnoreCase)))))
             Store.Write(d => Inventory.SyncBrands(d));
         Library = new Library(Store);
-        Printers = new PrinterManager(Store, Inventory, Library);
+        Printers = new PrinterManager(Store, Library);
         Web = new WebRemote(Store, Printers);
         Updater = new Updater(Store);
         Updater.Changed += OnUpdateChanged;

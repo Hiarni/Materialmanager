@@ -224,10 +224,7 @@ public static partial class AppUpdate
 
     public static void CleanupOld(string exePath)
     {
-        foreach (var f in new[] { exePath + ".old" })
-        {
-            try { DeleteFile(f); } catch { }
-        }
+        try { DeleteFile(exePath + ".old"); } catch { }
         try
         {
             if (Path.GetDirectoryName(exePath) is { Length: > 0 } dir && Directory.Exists(dir))

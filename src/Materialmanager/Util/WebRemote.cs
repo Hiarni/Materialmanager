@@ -138,9 +138,6 @@ public sealed class WebRemote : IDisposable
         SaveSessions();
     }
 
-    /// <summary>Wie viele Handys gerade angemeldet sind (für Tests und die Einstellungen).</summary>
-    public int SessionCount => _sessions.Count(x => x.Value > DateTime.UtcNow);
-
     /// <summary>Host-Kopf prüfen gegen DNS-Rebinding: nur IP-Adressen, localhost oder der Name dieses PCs,
     /// allein oder mit „.local“ bzw. der Domäne des eigenen Netzes (z. B. „.fritz.box“). „pc.fremde-domain“ nie.</summary>
     public static bool HostOk(string? host, IEnumerable<string> machines, IEnumerable<string> suffixes)

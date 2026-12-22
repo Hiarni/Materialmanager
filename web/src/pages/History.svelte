@@ -5,7 +5,7 @@
   import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
-  import { groupJobs, groupProjects, yearReview, isFailed, isConsumption, type GroupStat } from '../lib/insights'
+  import { groupJobs, groupProjects, yearReview, isFailed, isConsumption, energyCost, type GroupStat } from '../lib/insights'
   import { t, tn, locale } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
@@ -99,7 +99,7 @@
     const months = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
     return {
       count: done.length, ok, rejected, rate: rated ? Math.round((ok / rated) * 100) : null, hours, g, cost, failedG,
-      energy: energyCost(hours * 3600),
+      energy: energyCost(hours * 3600, app.data.settings),
       byMat: [...byMat.entries()].sort((a, b) => b[1] - a[1]),
       byFam: [...byFam.entries()].sort((a, b) => b[1] - a[1]),
       months,
@@ -129,12 +129,6 @@
     return j.filaments.reduce((a, f) => a + f.grams, 0)
   }
 
-  /** Strom für eine Druckdauer: Leistung × Zeit × Preis. 0, wenn kein Strompreis eingestellt ist. */
-  function energyCost(sec: number) {
-    const st = app.data.settings
-    return st.energyPrice > 0 ? (st.printWatts / 1000) * (sec / 3600) * st.energyPrice : 0
-  }
-
   /** Material (aus den Spulenpreisen) und Strom eines Drucks. */
   function jobCost(j: PrintJob) {
     let m = 0
@@ -142,7 +136,7 @@
       const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null
       if (s?.price != null && s.netWeight) m += (s.price / s.netWeight) * f.grams
     }
-    return m + energyCost(j.durationSec ?? 0)
+    return m + energyCost(j.durationSec ?? 0, app.data.settings)
   }
 
   async function rate(j: PrintJob, r: 'good' | 'bad') {

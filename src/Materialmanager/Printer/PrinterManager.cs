@@ -19,10 +19,8 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     private readonly Store _store;
-    private readonly Inventory _inv;
     private readonly Library _lib;
     private readonly ConcurrentDictionary<string, BambuPrinter> _printers = new();
-    private readonly ConcurrentDictionary<string, PrinterStatus> _last = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastEmit = new();
     private readonly ConcurrentDictionary<string, int> _lastPercent = new();
     private readonly ConcurrentDictionary<string, PendingStart> _pending = new();
@@ -64,10 +62,9 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Hinweis fürs Handy: (Ereignis, Titel, Text, Art, Foto oder null).</summary>
     public event Action<string, string, string, string, byte[]?>? PushRequest;
 
-    public PrinterManager(Store store, Inventory inv, Library lib)
+    public PrinterManager(Store store, Library lib)
     {
         _store = store;
-        _inv = inv;
         _lib = lib;
         _scheduleTimer = new System.Threading.Timer(_ => _ = RunScheduled(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
     }
@@ -166,7 +163,6 @@ public sealed class PrinterManager : IAsyncDisposable
             Log.Error("Status", ex);
             return;
         }
-        _last[id] = st;
         StatusChanged?.Invoke(st);
     }
 

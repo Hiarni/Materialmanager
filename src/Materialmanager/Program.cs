@@ -43,13 +43,10 @@ internal static class Program
 internal static class Native
 {
     [DllImport("user32.dll")]
-    public static extern bool ShowWindow(IntPtr hWnd, int cmd);
-
-    [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
     /// <summary>Dunkle/helle Titelleiste in der Farbe der Oberfläche (Windows 11).</summary>
     public static void StyleTitleBar(IntPtr hwnd, bool dark, Color caption, Color text)

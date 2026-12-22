@@ -12,7 +12,6 @@ public static class HmsText
 {
     /// <summary>Liste in der Sprache der Oberfläche (Deutsch oder Englisch).</summary>
     private static string Lang => Tr.En ? "en" : "de";
-    public static string Source => $"https://e.bambulab.com/query.php?lang={Lang}";
     private static string CacheFile(string lang) => Path.Combine(AppPaths.Local, $"hms-{lang}.json");
     private static readonly object Gate = new();
     private static readonly Dictionary<string, Table> Tables = [];

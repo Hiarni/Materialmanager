@@ -164,7 +164,6 @@ public sealed class MainForm : Form
         ExitApp();
     }
 
-    /// <summary>Nach dem Speichern der Einstellungen: Symbol im Infobereich ein- oder ausblenden.</summary>
     /// <summary>Größe der ganzen Oberfläche wie beim Zoomen im Browser.</summary>
     public void ApplyZoom(double zoom)
     {

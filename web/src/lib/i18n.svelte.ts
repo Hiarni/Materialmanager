@@ -49,7 +49,3 @@ export function setLang(lang: string | null | undefined) {
   document.documentElement.lang = l
 }
 
-/** Für Tests und die Prüfung auf fehlende Übersetzungen. */
-export function hasEnglish(de: string): boolean {
-  return EN.has(de)
-}

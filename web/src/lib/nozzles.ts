@@ -30,10 +30,6 @@ export function mm(d: number): string {
   return `${d.toLocaleString(numLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 2 })} mm`
 }
 
-export function nozzleTitle(n: Pick<Nozzle, 'diameter' | 'material'>): string {
-  return `${mm(n.diameter)} ${t(n.material)}`
-}
-
 /** Kurzform für Hinweise: „0,4 mm gehärtet, Hochfluss“. */
 export function nozzleType(n: Pick<Nozzle, 'diameter' | 'material' | 'flow'>): string {
   const m = n.material === 'Gehärteter Stahl' ? t('gehärtet') : t(n.material)
