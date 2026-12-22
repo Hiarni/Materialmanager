@@ -466,7 +466,11 @@ public sealed class AppHost : IAsyncDisposable
     public static string RevealTarget(string path, Func<string, bool> allowed)
     {
         var full = Files.Library.Full(path);
-        if (full.Contains('"') || !File.Exists(full) && !Directory.Exists(full)) throw new FileNotFoundException("Die Datei gibt es nicht mehr.");
+        if (full.Contains('"')) throw new InvalidOperationException("Ungültiger Pfad.");
+        if (!File.Exists(full) && !Directory.Exists(full))
+            // NAS schläft: der Ordner darüber fehlt auch, die Datei ist nicht unbedingt weg
+            throw Directory.Exists(Path.GetDirectoryName(full)) ? new FileNotFoundException("Die Datei gibt es nicht mehr.")
+                : new IOException("Der Ordner ist gerade nicht erreichbar.");
         var inPhotos = string.Equals(Path.GetDirectoryName(full), Files.Library.Full(PhotoDir), StringComparison.OrdinalIgnoreCase);
         if (!inPhotos && !allowed(full)) throw new UnauthorizedAccessException("Dieser Pfad liegt außerhalb deiner Bibliotheksordner.");
         return full;

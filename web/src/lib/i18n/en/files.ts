@@ -104,7 +104,7 @@ export default {
   'Ziehen zum Sortieren': 'Drag to reorder',
   'Details': 'Details',
   '{n} Platten': '{n} plates',
-  'Die Datei ist gerade nicht lesbar: {error}': 'The file cannot be read right now: {error}',
+  'Die Datei ist nicht lesbar: {error}': 'The file cannot be read: {error}',
   'nicht lesbar': 'not readable',
   'an den Drucker geschickt': 'sent to the printer',
   'nicht geslict': 'not sliced',

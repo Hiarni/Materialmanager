@@ -77,6 +77,8 @@ public static class Tr
         ["Den Drucker gibt es nicht mehr."] = "The printer no longer exists.",
         ["Seit dem Planen ist auf dem Drucker ein Druck fertig geworden. Bitte die Druckplatte prüfen und neu planen."] = "A print has finished on the printer since this was planned. Please check the build plate and plan again.",
         ["Der Drucker hat den Start nicht bestätigt."] = "The printer did not confirm the start.",
+        ["Der Drucker war nach dem Senden nicht mehr erreichbar. Bitte am Drucker nachsehen, ob der Druck läuft."] = "The printer could not be reached after sending. Please check on the printer whether the print is running.",
+        ["Der Ordner ist gerade nicht erreichbar."] = "The folder is not reachable right now.",
         ["Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen."] = "The printer did not start the print. Please check the printer.",
         ["Der Ordner der Aufnahme ist gerade nicht erreichbar."] = "The recording's folder is not reachable right now.",
         ["Der Drucker war zur Startzeit noch belegt. Bitte die Druckplatte prüfen und neu planen."] = "The printer was still busy at the start time. Please check the build plate and schedule again.",

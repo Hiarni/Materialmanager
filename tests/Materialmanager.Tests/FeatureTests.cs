@@ -656,3 +656,15 @@ public class UiRound14Tests
         }
     }
 }
+
+public class FixReview14Tests
+{
+    [Fact]
+    public void RevealSaysUnreachableWhenTheFolderIsMissing()
+    {
+        var gone = Path.Combine(Path.GetTempPath(), "mm-fehlt-" + Guid.NewGuid().ToString("N"), "teil.3mf");
+        var ex = Assert.ThrowsAny<IOException>(() => Materialmanager.Bridge.AppHost.RevealTarget(gone, _ => true));
+        Assert.Equal("Der Ordner ist gerade nicht erreichbar.", ex.Message);
+    }
+
+}

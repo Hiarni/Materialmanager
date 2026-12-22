@@ -604,8 +604,16 @@ public sealed class PrinterManager : IAsyncDisposable
         if (pend != null && !string.Equals(Library.StripExt(pend.Name), Library.StripExt(st.File), StringComparison.OrdinalIgnoreCase)) pend = null;
         // Keine Vormerkung (Programm neu gestartet, Vormerkung abgelaufen), aber ein geschickter Plan mit dieser Datei:
         // dessen Platte und Fächer gelten, nicht geratene
-        if (pend == null && _store.Read(d => d.Scheduled.FirstOrDefault(x => Confirmable(x, st.Id, DateTime.Now) && SameName(st.File, x.Path))) is { } plan)
+        // Nur „geschickt“, nicht schon gescheitert (dann ist es eher ein Handstart derselben Datei), und dieselbe Platte
+        var gm = Regex.Match(st.GcodeFile ?? "", @"plate_(\d+)\.gcode", RegexOptions.IgnoreCase);
+        int? reportedPlate = gm.Success ? int.Parse(gm.Groups[1].Value) : null;
+        var fromPlan = false;
+        if (pend == null && _store.Read(d => d.Scheduled.FirstOrDefault(x => x.State == "started" && Confirmable(x, st.Id, DateTime.Now)
+                && SameName(st.File, x.Path) && (reportedPlate == null || reportedPlate == x.Plate))) is { } plan)
+        {
             pend = new PendingStart { Name = st.File, LocalPath = plan.Path, Plate = plan.Plate, Slots = plan.Slots };
+            fromPlan = true;
+        }
         if (pend != null)
         {
             _pending.TryRemove(new(st.Id, pend));
@@ -624,7 +632,7 @@ public sealed class PrinterManager : IAsyncDisposable
             FilePath = local,
             PrinterId = st.Id,
             // Erst mitten im Druck gesehen (Programm war zu, PC schlief): Beginn aus Fortschritt und Restzeit
-            StartedAt = (pend == null && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
+            StartedAt = ((pend == null || fromPlan) && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
             Plate = plate,
             // In der Vorbereitung angelegt: noch nichts gedruckt (Abbruch beim Aufheizen bucht 0 g, ohne Nachfrage).
             // Der Wert, den der Drucker dort meldet, stammt oft noch vom vorigen Druck.
@@ -1129,9 +1137,10 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (!fresh && !SentTooLong(sent, now, TimeSpan.FromHours(2))) continue;
                 // Lief doch an, nur ohne Vormerkung erkannt (Programm neu gestartet, PC schlief): gestartet, nicht gescheitert
                 if (_store.Read(d => SeenStarted(sent, stNow, d.Jobs)))
-                    ConfirmScheduled(sent.PrinterId, sent.Path, pp?.Config.Name ?? "");
+                    ConfirmScheduled(sent.PrinterId, sent.Path, pp?.Config.Name ?? "", sent.Id);
                 else
-                    FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen.");
+                    FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), fresh ? "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen."
+                        : "Der Drucker war nach dem Senden nicht mehr erreichbar. Bitte am Drucker nachsehen, ob der Druck läuft.");
             }
             var due = _store.Snapshot(d => d.Scheduled.Where(x => x.State == "waiting" && DateTime.TryParse(x.At, out var a) && a <= now).OrderBy(x => x.At).ToList());
             var startedNow = new HashSet<string>();
@@ -1290,11 +1299,18 @@ public sealed class PrinterManager : IAsyncDisposable
         Library.StripExt(Regex.Replace(Path.GetFileName(path), @"[^\w\-. ()]", "_")), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Der Drucker meldet den Druck, den ein Plan geschickt hat: jetzt gilt er als gestartet.</summary>
-    private void ConfirmScheduled(string printerId, string path, string printer)
+    private void ConfirmScheduled(string printerId, string path, string printer, string? id = null)
     {
         ScheduledPrint? done = null;
         _store.Write(d =>
         {
+            // Aus der Prüfung nach dem Senden: genau dieser Plan, ohne Zeitfenster (der PC kann Stunden geschlafen haben)
+            if (id != null)
+            {
+                done = d.Scheduled.FirstOrDefault(x => x.Id == id && x.State is "started" or "failed");
+                if (done != null) d.Scheduled.Remove(done);
+                return;
+            }
             // Auch schon als gescheitert markiert: der Drucker wartete z. B. auf eine Bestätigung am Bildschirm
             done = d.Scheduled.FirstOrDefault(x => Confirmable(x, printerId, DateTime.Now) && x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
             if (done != null) d.Scheduled.Remove(done);

@@ -684,13 +684,19 @@ public sealed class Library : IDisposable
             else if (copy) File.Copy(p, target);
             else
             {
-                File.Move(p, target);
-                // Über Laufwerke kopiert Windows und löscht danach; scheitert das Löschen (Rechte, NAS, Virenscanner), meldet
-                // Move trotzdem Erfolg. Dann die Kopie wieder weg: alles bleibt, wie es war, Reihenfolge und Notizen inklusive.
-                if (File.Exists(p))
+                if (SameVolume(p, target)) File.Move(p, target);
+                else
                 {
-                    try { File.Delete(target); } catch { }
-                    throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
+                    // Über Laufwerke selbst kopieren und löschen: nur wenn das Löschen des Originals wirklich scheitert
+                    // (Rechte, NAS, Virenscanner), die Kopie wieder weg. Alles bleibt dann, wie es war.
+                    // Nie nachträglich mit File.Exists prüfen: eine zum Löschen vorgemerkte Datei gibt es da noch.
+                    File.Copy(p, target);
+                    try { File.Delete(p); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        try { File.Delete(target); } catch { }
+                        throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
+                    }
                 }
                 RenameInQueue(p, target);
                 MoveNotes(p, target);

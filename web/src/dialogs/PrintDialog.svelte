@@ -105,7 +105,7 @@
     else if (printer.link !== 'online') p.push(t('{name} ist nicht verbunden.', { name: printer.name }))
     else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: stageLabel(printer.stage) }))
     p.push(...nozzleIssues)
-    if (info?.error) p.push(t('Die Datei ist gerade nicht lesbar: {error}', { error: info.error }))
+    if (info?.error) p.push(t('Die Datei ist nicht lesbar: {error}', { error: info.error }))
     else if (info && !current?.sliced) p.push(t('Diese Platte ist nicht geslict.'))
     const checkedSlots = new Set<string>()
     for (const f of needs.filter((x) => x.grams > 0)) {
