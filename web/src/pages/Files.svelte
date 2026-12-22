@@ -169,6 +169,8 @@
   })
   const folders = $derived(results ? [] : (listing?.folders ?? []))
   const all = $derived([...folders, ...entries])
+  // Nur, was gerade zu sehen ist: eine Suche lässt die Markierung stehen, Aktionen dürfen Ausgeblendetes nicht mitnehmen
+  const picked = $derived(all.filter((e) => selected.has(e.path)).map((e) => e.path))
   // Kosten einmal je Liste: im Sortieren und in jeder Zelle neu gerechnet fror die Ansicht bei tausenden Dateien ein
   const costs = $derived(new Map(all.map((e) => [e.path, costOf(e)])))
   const costFor = (e: FileEntry) => (costs.has(e.path) ? costs.get(e.path)! : costOf(e))
@@ -216,7 +218,7 @@
   function context(ev: MouseEvent, e: FileEntry) {
     ev.preventDefault()
     if (!selected.has(e.path)) selected = new Set([e.path])
-    menu = { x: ev.clientX, y: ev.clientY, items: fileMenu(e, [...selected], { onOpen: () => open(e), onChanged: refresh }) }
+    menu = { x: ev.clientX, y: ev.clientY, items: fileMenu(e, picked, { onOpen: () => open(e), onChanged: refresh }) }
   }
 
   function bgContext(ev: MouseEvent) {
@@ -248,7 +250,7 @@
 
   function dragStart(ev: DragEvent, e: FileEntry) {
     if (!selected.has(e.path)) selected = new Set([e.path])
-    ev.dataTransfer!.setData('application/x-mm-paths', JSON.stringify([...selected]))
+    ev.dataTransfer!.setData('application/x-mm-paths', JSON.stringify(picked))
     ev.dataTransfer!.effectAllowed = 'copyMove'
   }
 

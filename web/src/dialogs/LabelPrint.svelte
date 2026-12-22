@@ -25,9 +25,11 @@
     // In WebView2 öffnet sich kein Fenster: dann über ein unsichtbares iframe drucken
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${t('Etiketten')}</title><style>
       @page { margin: 8mm }
+      /* Etikettendrucker: das Blatt ist selbst das Etikett */
+      @media (max-width: 100mm) { @page { margin: 0 } .labels { gap: 0 !important } }
       body { font-family: 'Segoe UI', sans-serif; margin: 0 }
       .labels { display: flex; flex-wrap: wrap; gap: 3mm }
-      .label { display: flex; gap: 3mm; align-items: center; border: 0.3mm solid #999; border-radius: 2mm; padding: 2.5mm; break-inside: avoid }
+      .label { box-sizing: border-box; display: flex; gap: 3mm; align-items: center; border: 0.3mm solid #999; border-radius: 2mm; padding: 2.5mm; break-inside: avoid }
       .small .label { width: 62mm; height: 29mm }
       .large .label { width: 89mm; height: 36mm }
       img { width: 22mm; height: 22mm }
@@ -36,7 +38,7 @@
       .n { font-size: 7pt; color: #555 }
       .c { font-size: 11pt; font-weight: 700; line-height: 1.1 }
       .m { font-size: 8pt }
-      .sw { display: inline-block; width: 3mm; height: 3mm; border-radius: 50%; border: 0.2mm solid #888; vertical-align: -0.4mm; margin-right: 1mm }
+      .sw { display: inline-block; width: 3mm; height: 3mm; border-radius: 50%; border: 0.2mm solid #888; vertical-align: -0.4mm; margin-right: 1mm; print-color-adjust: exact }
     </style></head><body>${el.outerHTML}</body></html>`
     if (w) {
       w.document.write(html)

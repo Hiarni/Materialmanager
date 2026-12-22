@@ -648,7 +648,7 @@ public class UiRound14Tests
     {
         // Das Programm speichert Gramm mit einer Nachkommastelle; step="1" blockiert dann das Speichern
         foreach (var (file, field) in new[] { ("dialogs/SpoolEditor.svelte", "s.remaining"), ("dialogs/SpoolEditor.svelte", "s.spoolWeight"),
-                     ("dialogs/SpoolEditor.svelte", "s.netWeight"), ("dialogs/SpoolEditor.svelte", "gross"),
+                     ("dialogs/SpoolEditor.svelte", "() => s.netWeight, setNet"), ("dialogs/SpoolEditor.svelte", "gross"),
                      ("dialogs/WeighDialog.svelte", "gross"), ("dialogs/WeighDialog.svelte", "tare") })
         {
             var line = Web(file).Split('\n').First(l => l.Contains("type=\"number\"") && l.Contains($"bind:value={{{field}}}"));

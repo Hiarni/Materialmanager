@@ -178,7 +178,7 @@
       <option value={365}>{t('12 Monate')}</option>
       <option value={0}>{t('Gesamt')}</option>
     </select>
-    <button class="btn icon" title={t('Als CSV exportieren')} onclick={exportCsv}><Icon name="download" size={17} /></button>
+    {#if tab === 'jobs'}<button class="btn icon" title={t('Als CSV exportieren')} onclick={exportCsv}><Icon name="download" size={17} /></button>{/if}
   </header>
 
   {#if tab === 'jobs'}

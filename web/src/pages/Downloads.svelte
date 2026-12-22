@@ -59,6 +59,8 @@
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     return (data?.files ?? []).filter((f) => words.every((w) => f.name.toLowerCase().includes(w)))
   })
+  // Nur, was gerade zu sehen ist: die Suche lässt die Markierung stehen, Aktionen dürfen Ausgeblendetes nicht mitnehmen
+  const picked = $derived(files.filter((f) => selected.has(f.path)).map((f) => f.path))
   const dupWhere = (p: string) => {
     const s = app.data.settings
     const low = p.toLowerCase()
@@ -108,7 +110,7 @@
 
   function context(ev: MouseEvent, f: FileEntry) {
     ev.preventDefault()
-    const paths = selected.has(f.path) ? [...selected] : [f.path]
+    const paths = selected.has(f.path) ? picked : [f.path]
     const many = paths.length > 1
     menu = {
       x: ev.clientX,
@@ -191,14 +193,14 @@
     {/if}
   </div>
 
-  {#if selected.size > 0}
+  {#if picked.length > 0}
     <div class="bulk">
-      <strong>{t('{n} ausgewählt', { n: selected.size })}</strong>
+      <strong>{t('{n} ausgewählt', { n: picked.length })}</strong>
       <button class="btn sm ghost" onclick={() => (selected = new Set(files.map((f) => f.path)))}>{t('Alle')}</button>
       <span class="grow"></span>
-      <button class="btn sm primary" onclick={() => toQueue([...selected])}><Icon name="queue" size={15} /> {t('In die Warteschlange')}</button>
-      <button class="btn sm" onclick={() => toArchive([...selected])}><Icon name="folder" size={15} /> {t('Ins Archiv …')}</button>
-      <button class="btn sm danger" onclick={() => del([...selected])}><Icon name="trash" size={15} /> {t('Löschen')}</button>
+      <button class="btn sm primary" onclick={() => toQueue(picked)}><Icon name="queue" size={15} /> {t('In die Warteschlange')}</button>
+      <button class="btn sm" onclick={() => toArchive(picked)}><Icon name="folder" size={15} /> {t('Ins Archiv …')}</button>
+      <button class="btn sm danger" onclick={() => del(picked)}><Icon name="trash" size={15} /> {t('Löschen')}</button>
       <button class="btn sm ghost icon" onclick={() => (selected = new Set())} aria-label={t('Auswahl aufheben')}><Icon name="close" size={15} /></button>
     </div>
   {/if}

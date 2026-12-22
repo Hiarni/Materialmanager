@@ -18,6 +18,7 @@
   let nameTouched = $state(!!ed.spool.colorName)
   let weighMode = $state(false)
   let gross = $state<number | null>(null)
+  let prefilled: number | null = null   // vom Programm eingesetzt: erst ein anderer Wert ist gewogen
   let tags = $state(ed.spool.tags.join(', '))
   let activeColor = $state(0)
   let saving = $state(false)
@@ -36,6 +37,8 @@
       s.remaining = e.netWeight
       s.spoolWeight = brandWeight(e.brand) ?? e.spoolWeight
     }
+    // Ein Refill sitzt auf einer Mehrwegspule: deren Gewicht gilt, nicht das aus der Liste
+    if (s.mount === 'refill') setRefill()
     nameTouched = true
     activeColor = 0
     picking = false
@@ -55,6 +58,17 @@
   $effect(() => {
     if (weighMode && gross != null) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
   })
+
+  function toggleWeigh() {
+    weighMode = !weighMode
+    gross = prefilled = weighMode ? Math.round((s.remaining + s.spoolWeight) * 10) / 10 : null
+  }
+
+  // Neue Spule: solange sie voll ist, geht die Restmenge mit
+  function setNet(v: number) {
+    if (ed.isNew && !weighMode && s.remaining === s.netWeight) s.remaining = v
+    s.netWeight = v
+  }
 
   function brandChanged() {
     // Ein Refill sitzt auf einer Mehrwegspule: deren Gewicht gilt, nicht das der Marke
@@ -137,7 +151,7 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
@@ -219,7 +233,7 @@
           </label>
           <label class="field">
             <span>{t('Filament netto')}</span>
-            <div class="input-group"><input class="input num" type="number" min="1" step="any" bind:value={s.netWeight} /><span class="unit">g</span></div>
+            <div class="input-group"><input class="input num" type="number" min="1" step="any" bind:value={() => s.netWeight, setNet} /><span class="unit">g</span></div>
           </label>
           <label class="field">
             <span>{t('Leere Spule')}</span>
@@ -237,7 +251,7 @@
           <div class="field span2">
             <span class="row between">
               <span>{weighMode ? t('Gewicht auf der Waage (mit Spule)') : t('Restmenge')}</span>
-              <button type="button" class="linkbtn" onclick={() => { weighMode = !weighMode; gross = weighMode ? Math.round(s.remaining + s.spoolWeight) : null }}>
+              <button type="button" class="linkbtn" onclick={toggleWeigh}>
                 <Icon name="scale" size={14} /> {weighMode ? t('Restmenge direkt eingeben') : t('Lieber wiegen')}
               </button>
             </span>
