@@ -12,11 +12,13 @@
   import { isConsumption, fileSec } from '../lib/insights'
 
   let queue = $state<FileEntry[]>([])
+  let queueSeq = 0
   let hover = $state<Spool | null>(null)
 
   $effect(() => {
     app.filesVersion
-    untrack(() => call<FileEntry[]>('queue.list').then((q) => (queue = q)).catch(() => {}))
+    const my = ++queueSeq
+    untrack(() => call<FileEntry[]>('queue.list').then((q) => { if (my === queueSeq) queue = q }).catch(() => {}))
   })
 
   const famOrder = Object.keys(FAMILY_SWATCH)

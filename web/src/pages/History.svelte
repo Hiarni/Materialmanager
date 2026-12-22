@@ -6,7 +6,7 @@
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
   import { groupJobs, groupProjects, yearReview, isFailed, isConsumption, energyCost, type GroupStat } from '../lib/insights'
-  import { t, tn, locale } from '../lib/i18n.svelte'
+  import { t, tn, locale, logText } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
   let viewer = $state<{ title: string; subtitle: string; items: MediaItem[]; start: number } | null>(null)
@@ -152,7 +152,7 @@
     const rows = [
       [t('Start'), t('Ende'), t('Name'), t('Ergebnis'), t('Bewertung'), t('Dauer (min)'), t('Filament (g)'), t('Kosten'), t('Gebucht'), t('Spulen')],
       ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, t(resultLabel[j.result]), j.rating === 'good' ? t('gut') : j.rating === 'bad' ? t('Ausschuss') : '',
-        j.durationSec ? Math.round(j.durationSec / 60) : '', jobGrams(j).toFixed(1), jobCost(j).toFixed(2), j.booked ? t('ja') : t('nein'),
+        j.durationSec ? Math.round(j.durationSec / 60) : '', Math.round(jobGrams(j) * 10) / 10, Math.round(jobCost(j) * 100) / 100, j.booked ? t('ja') : t('nein'),
         j.filaments.map((f) => (f.spoolId ? `#${app.spoolsById.get(f.spoolId)?.number ?? '?'}` : '-') + ` ${f.grams}g`).join(', ')]),
     ]
     await app.run('data.saveText', { title: t('Druckverlauf speichern'), filter: 'CSV|*.csv', name: t('Druckverlauf-{d}.csv', { d: today() }), content: toCsv(rows) })
@@ -403,7 +403,7 @@
               <td class="muted num">{date(u.at, true)}</td>
               <td>{#if s}<button class="lnk" onclick={() => app.openSpool(s.id)}><span class="swatch" style:background={s.colors[0]}></span> #{s.number} {t(s.colorName)}</button>{:else}<span class="faint">{t('gelöscht')}</span>{/if}</td>
               <td>{kindLabel[u.kind] ? t(kindLabel[u.kind]) : u.kind}</td>
-              <td class="muted ellipsis" style="max-width:320px">{u.note}</td>
+              <td class="muted ellipsis" style="max-width:320px">{logText(u.note ?? '')}</td>
               <td class="num" style="text-align:right" class:plus={u.grams < 0}>{u.grams > 0 ? '−' : '+'}{grams(Math.abs(u.grams), 1)}</td>
               <td style="width:40px"><button class="btn ghost icon sm" title={t('Zurücknehmen')} onclick={async () => { if (await app.confirm(t('Buchung zurücknehmen?'), t('Die Menge wird der Spule wieder gutgeschrieben.'), t('Zurücknehmen'))) app.run('usage.delete', { id: u.id, revert: true }) }}><Icon name="refresh" size={14} /></button></td>
             </tr>

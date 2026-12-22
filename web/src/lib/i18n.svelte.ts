@@ -26,6 +26,23 @@ export function t(de: string, vars?: Record<string, string | number | null | und
   return s
 }
 
+/**
+ * Texte, die das Programm selbst in die Daten schreibt (immer Deutsch: Spulen-Ereignisse, Buchungsnotizen),
+ * für die Anzeige übersetzen. Unbekannte Texte (eigene Notizen) bleiben, wie sie sind.
+ */
+export function logText(text: string): string {
+  if (!text || i18n.lang !== 'en') return text
+  if (EN.has(text)) return t(text)
+  const m = (re: RegExp) => text.match(re)
+  let r: RegExpMatchArray | null
+  if ((r = m(/^Angelegt als Kopie von #(\d+)$/))) return t('Angelegt als Kopie von #{n}', { n: r[1] })
+  if ((r = m(/^Angelegt \((.+)\)$/))) return t('Angelegt ({place})', { place: r[1] })
+  if ((r = m(/^Ort: (.+)$/))) return t('Ort: {place}', { place: r[1] })
+  if ((r = m(/^Gewogen: (\d+) g brutto$/))) return t('Gewogen: {g} g brutto', { g: r[1] })
+  if ((r = m(/^AMS meldet (\d+) %$/))) return t('AMS meldet {p} %', { p: r[1] })
+  return text
+}
+
 /** Einzahl oder Mehrzahl: tn(n, '{n} Spule', '{n} Spulen'). */
 export function tn(n: number, one: string, many: string, vars?: Record<string, string | number | null | undefined>): string {
   return t(n === 1 ? one : many, { n, ...vars })

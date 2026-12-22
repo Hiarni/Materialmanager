@@ -164,7 +164,8 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} ondragover={blockDrop} ondragenter={dragEnter} ondragleave={dragLeave} ondrop={dropAnywhere} />
+<svelte:window onkeydown={keys} ondragover={blockDrop} ondragenter={dragEnter} ondragleave={dragLeave} ondrop={dropAnywhere}
+  ondropcapture={() => { dragDepth = 0; dropActive = false }} />
 
 {#if failed}
   <div class="boot empty">

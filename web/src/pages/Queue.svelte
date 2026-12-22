@@ -26,9 +26,13 @@
   let dropping = $state(false)
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
+  // Späte Antworten verwerfen: eine ältere Liste machte sonst ein eben gezogenes Umsortieren rückgängig
+  let loadSeq = 0
   async function load() {
+    const my = ++loadSeq
     try {
-      items = await call<FileEntry[]>('queue.list')
+      const list = await call<FileEntry[]>('queue.list')
+      if (my === loadSeq) items = list
     } catch (e) {
       app.error(e)
     } finally {
@@ -187,6 +191,7 @@
     const list = [...items]
     const [moved] = list.splice(dragIdx, 1)
     list.splice(i, 0, moved)
+    loadSeq++
     items = list
     dragIdx = overIdx = null
     await app.run('queue.reorder', { paths: list.map((x) => x.path) })
@@ -197,6 +202,7 @@
     if (j < 0 || j >= items.length) return
     const list = [...items]
     ;[list[i], list[j]] = [list[j], list[i]]
+    loadSeq++
     items = list
     await app.run('queue.reorder', { paths: list.map((x) => x.path) })
   }

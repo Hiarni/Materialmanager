@@ -6,7 +6,7 @@
   import { call } from '../lib/api'
   import { shopUrlFor } from '../lib/filaments'
   import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState } from '../lib/util'
-  import { t, tn } from '../lib/i18n.svelte'
+  import { t, tn, logText } from '../lib/i18n.svelte'
   import { isConsumption } from '../lib/insights'
 
   let { id }: { id: string } = $props()
@@ -30,10 +30,10 @@
   let filter = $state<'all' | 'usage' | 'dry' | 'event'>('all')
   const rows = $derived.by(() => {
     if (!s) return [] as Row[]
-    const r: Row[] = usage.map((u) => ({ at: u.at, kind: 'usage', label: kindLabel[u.kind] ?? u.kind, text: u.note ? t(u.note) : '–', grams: u.grams, id: u.id }))
+    const r: Row[] = usage.map((u) => ({ at: u.at, kind: 'usage', label: kindLabel[u.kind] ?? u.kind, text: u.note ? logText(u.note) : '–', grams: u.grams, id: u.id }))
     for (const d of s.dryings ?? [])
       r.push({ at: d.at, kind: 'dry', label: t('Getrocknet'), text: [d.temp ? `${d.temp} °C` : '', d.hours ? `${num(d.hours, 1)} h` : '', d.note].filter(Boolean).join(', ') || '–' })
-    for (const e of s.log ?? []) r.push({ at: e.at, kind: 'event', label: t('Bestand'), text: e.text })
+    for (const e of s.log ?? []) r.push({ at: e.at, kind: 'event', label: t('Bestand'), text: logText(e.text) })
     return r.filter((x) => filter === 'all' || x.kind === filter).sort((a, b) => b.at.localeCompare(a.at))
   })
 

@@ -55,6 +55,9 @@
     rows.push({ index: rows.length + 1, type: '', color: '#888888', grams: 0, spoolId: null, slot: null })
   }
 
+  // Druck schon angelegt, nur das Archivieren ging schief: beim nächsten Klick nicht noch einmal buchen
+  let added = false
+
   async function book() {
     busy = true
     try {
@@ -64,7 +67,7 @@
       } else if (req.path && entry) {
         const now = new Date()
         const sec = (info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * copies
-        await call('jobs.add', {
+        if (!added) await call('jobs.add', {
           name: fileStem(entry.name) + (copies > 1 ? ` (${copies}×)` : ''),
           filePath: req.path,
           printerId: null,
@@ -78,6 +81,7 @@
           booked: false,
           note: 'Von Hand erfasst',
         })
+        added = true
         if (archiveAfter && entry.location !== 'archive') await call('queue.archive', { path: req.path })
       }
       app.toast(t('{g} gebucht', { g: grams(total) }), 'ok')

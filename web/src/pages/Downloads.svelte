@@ -19,9 +19,14 @@
   let selected = $state<Set<string>>(new Set())
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
+  // Nur die Antwort der neuesten Abfrage zählt (nach einem Ordnerwechsel kam sonst die alte Liste zuletzt)
+  let loadSeq = 0
   async function load() {
+    const my = ++loadSeq
     try {
-      data = await call<DownloadsInfo>('downloads.list')
+      const d = await call<DownloadsInfo>('downloads.list')
+      if (my !== loadSeq) return
+      data = d
       const paths = new Set(data.files.map((f) => f.path))
       selected = new Set([...selected].filter((p) => paths.has(p)))
     } catch (e) {
@@ -126,8 +131,8 @@
       label={t('Download-Ordner')}
       path={app.data.settings.downloadsFolder}
       fallback={data?.system ?? ''}
-      onchange={(p) => app.saveSettings({ downloadsFolder: p })}
-      onreset={() => app.saveSettings({ downloadsFolder: '' })}
+      onchange={async (p) => { await app.saveSettings({ downloadsFolder: p }); load() }}
+      onreset={async () => { await app.saveSettings({ downloadsFolder: '' }); load() }}
     />
     <div class="search">
       <Icon name="search" size={16} />

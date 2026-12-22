@@ -222,9 +222,11 @@ export function uid(): string {
 }
 
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
+  // Excel auf Deutsch liest „12.3“ bei „;“ als Datum: Zahlen dort mit Dezimalkomma (das Einlesen versteht beides)
+  const comma = i18n.lang === 'de'
   return rows
     .map((r) => r.map((c) => {
-      const s = c == null ? '' : String(c)
+      const s = c == null ? '' : typeof c === 'number' && comma ? String(c).replace('.', ',') : String(c)
       return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
     }).join(';'))
     .join('\r\n')
