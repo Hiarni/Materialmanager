@@ -53,6 +53,7 @@ export default {
   '{n} Treffer für „{q}“': '{n} results for “{q}”',
   '{n} Treffer': '{n} results',
   'Ein Treffer': '1 result',
+  'Erst die Suche schließen, dann hier ablegen': 'Close the search first, then drop here',
   'Ein Treffer für „{q}“': '1 result for “{q}”',
   'Suche beenden': 'End search',
   'Ordner nicht erreichbar': 'Folder not reachable',

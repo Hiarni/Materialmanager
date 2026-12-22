@@ -204,16 +204,20 @@ public sealed class WebRemote : IDisposable
             var gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
             foreach (var a in props.UnicastAddresses)
                 if (a.Address.AddressFamily == AddressFamily.InterNetwork && IsPrivate(a.Address))
-                    list.Add(($"http://{a.Address}:{_port}", gateway));
+                    // Tailscale (100.64.0.0/10) hat kein Gateway, ist aber gerade für unterwegs gedacht
+                    list.Add(($"http://{a.Address}:{_port}", gateway || IsCgnat(a.Address)));
         }
         return OrderUrls(list);
     }
 
     /// <summary>Adressen mit Standard-Gateway (das echte Heimnetz) zuerst; gibt es welche, fallen die anderen weg.</summary>
+    public static bool IsCgnat(IPAddress ip) => ip.AddressFamily == AddressFamily.InterNetwork && ip.GetAddressBytes() is [100, var b, ..] && (b & 0xC0) == 64;
+
     public static List<string> OrderUrls(IEnumerable<(string Url, bool Gateway)> all)
     {
         var list = all.ToList();
-        var real = list.Where(x => x.Gateway).Select(x => x.Url).Distinct().ToList();
+        // Heimnetz vor Tailscale
+        var real = list.Where(x => x.Gateway).OrderBy(x => x.Url.StartsWith("http://100.")).Select(x => x.Url).Distinct().ToList();
         return real.Count > 0 ? real : list.Select(x => x.Url).Distinct().ToList();
     }
 

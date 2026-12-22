@@ -1152,7 +1152,8 @@ public class FilesRound17Tests
     {
         var files = Web("pages/Files.svelte");
         // Freie Fläche nimmt in Suche und Projekt nichts an (der Ordner dahinter ist nicht zu sehen)
-        Assert.Contains("if (!results) dropOn(e, path)", files);
+        Assert.Contains("if (!results) return dropOn(e, path)", files);
+        Assert.Contains("(e as any)._handled = true", files);
         Assert.Contains("ev.defaultPrevented || app.spoolDrawer", files);
         Assert.Contains("coll && results && !query.trim()", files);
         var dl = Web("pages/Downloads.svelte");
@@ -1232,5 +1233,41 @@ public class UiRound17Tests
     public void ForecastSortsStayOnTheCopiedList()
     {
         Assert.Contains("const spare = !forecast.has(s.id) &&", Web("pages/Home.svelte"));
+    }
+}
+
+public class Round17FollowUpTests
+{
+    [Fact]
+    public void ACameraThatNeverDeliversEndsAfterFiveTries()
+    {
+        Assert.Equal(Recordings.AfterFailure.Rearm, Recordings.Next(true, false, true, 1, emptyTries: 4));
+        Assert.Equal(Recordings.AfterFailure.End, Recordings.Next(true, false, true, 1, emptyTries: 5));
+    }
+
+    [Fact]
+    public void AFolderPutsItsModelsIntoTheQueue()
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "mm-qf-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "a.3mf"), "x");
+            File.WriteAllText(Path.Combine(dir.FullName, "notes.txt"), "x");
+            Directory.CreateDirectory(Path.Combine(dir.FullName, "sub"));
+            File.WriteAllText(Path.Combine(dir.FullName, "sub", "b.stl"), "x");
+            var got = Materialmanager.Files.Library.QueueFilesOf(dir.FullName).Select(Path.GetFileName).OrderBy(x => x).ToList();
+            Assert.Equal(["a.3mf", "b.stl"], got);
+            Assert.Empty(Materialmanager.Files.Library.QueueFilesOf(Path.Combine(dir.FullName, "notes.txt")));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void TailscaleStaysInTheList()
+    {
+        Assert.True(Materialmanager.Util.WebRemote.IsCgnat(System.Net.IPAddress.Parse("100.101.5.7")));
+        Assert.False(Materialmanager.Util.WebRemote.IsCgnat(System.Net.IPAddress.Parse("100.200.5.7")));
+        var urls = Materialmanager.Util.WebRemote.OrderUrls([("http://100.101.5.7:8787", true), ("http://192.168.1.20:8787", true), ("http://172.20.0.1:8787", false)]);
+        Assert.Equal(["http://192.168.1.20:8787", "http://100.101.5.7:8787"], urls);
     }
 }

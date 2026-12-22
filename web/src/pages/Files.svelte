@@ -419,7 +419,14 @@
       oncontextmenu={bgContext}
       ondragover={(e) => { if (!results) dragOverTarget(e, path) }}
       ondragleave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) dropTarget = null }}
-      ondrop={(e) => { if (!results) dropOn(e, path) }}
+      ondrop={(e) => {
+        if (!results) return dropOn(e, path)
+        // Suche oder Projekt: nicht still in die Warteschlange (das täte der Fang für das ganze Fenster)
+        e.preventDefault()
+        e.stopPropagation()
+        ;(e as any)._handled = true
+        if (e.dataTransfer?.files.length) app.toast(t('Erst die Suche schließen, dann hier ablegen'), 'info')
+      }}
       onclick={(e) => { if (!(e.target as HTMLElement).closest('.tile, tr')) selected = new Set() }}
       onkeydown={() => {}}
     >
@@ -432,7 +439,7 @@
           <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> {t('Umbenennen')}</button>
           <button class="btn sm ghost" onclick={() => { searchSeq++; coll = null; results = null }}>{t('Schließen')}</button>
         {:else if results}
-          <span class="muted">{query ? tn(results.length, 'Ein Treffer für „{q}“', '{n} Treffer für „{q}“', { q: query }) : tn(results.length, 'Ein Treffer', '{n} Treffer')}</span>
+          <span class="muted">{query ? tn(entries.length, 'Ein Treffer für „{q}“', '{n} Treffer für „{q}“', { q: query }) : tn(entries.length, 'Ein Treffer', '{n} Treffer')}</span>
           <button class="btn sm ghost" onclick={() => { query = ''; kind = '' }}>{t('Suche beenden')}</button>
         {:else if listing}
           {#each listing.crumbs as c, i}

@@ -22,10 +22,12 @@ public static class Recordings
 
     /// <summary>Was nach einem Abbruch der Kamera kommt. Hat der Teil nichts aufgenommen (Kamera gerade nicht erreichbar),
     /// verbraucht ein sofortiger Neustart nur Teile: eine automatische Aufnahme versucht es dann still alle 2 Minuten.</summary>
-    public static AfterFailure Next(bool emptyPart, bool manual, bool jobRunning, int part)
+    /// <param name="emptyTries">Wie viele leere Teile dieser Druck schon hatte, diesen mitgezählt: nach 5 kommt die Fehlermeldung
+    /// (Kamera dauerhaft aus, falscher Zugangscode), statt den ganzen Druck lang alle 2 Minuten neu zu starten.</param>
+    public static AfterFailure Next(bool emptyPart, bool manual, bool jobRunning, int part, int emptyTries = 1)
     {
         if (!manual && !jobRunning) return AfterFailure.End;
-        if (emptyPart) return manual ? AfterFailure.End : AfterFailure.Rearm;
+        if (emptyPart) return manual || emptyTries >= 5 ? AfterFailure.End : AfterFailure.Rearm;
         return part < 5 ? AfterFailure.NewPart : AfterFailure.End;
     }
 

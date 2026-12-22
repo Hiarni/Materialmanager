@@ -824,7 +824,13 @@ public sealed class Library : IDisposable
         Guard(targetDir);
         var list = new List<string>();
         // Von außen abgelegt wird immer kopiert, wie der Hinweis sagt: auch aus einem eigenen Ordner (NAS) bleibt das Original
-        foreach (var s in sources) list.AddRange(Move([s], targetDir, copy: true));
+        var into = Full(targetDir);
+        foreach (var s in sources)
+        {
+            // Aus demselben Ordner abgelegt: nichts zu tun (sonst entstünde „Name (2)“)
+            if (string.Equals(System.IO.Path.GetDirectoryName(Full(s)), into, StringComparison.OrdinalIgnoreCase)) continue;
+            list.AddRange(Move([s], targetDir, copy: true));
+        }
         return list;
     }
 
@@ -991,11 +997,20 @@ public sealed class Library : IDisposable
     /// und ein Ordner käme mit allen Nebendateien hinein.</summary>
     public static bool Queueable(string path) => ModelReader.IsModelFile(path) && !Directory.Exists(path);
 
+    /// <summary>Was von einem Pfad in die Warteschlange kommt: eine Modelldatei selbst, ein Ordner mit allen Modellen darin
+    /// (einzeln, ohne Nebendateien), sonst nichts.</summary>
+    public static IEnumerable<string> QueueFilesOf(string path)
+    {
+        if (Directory.Exists(path))
+            return Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Where(f => ModelReader.IsModelFile(f) && !IsUnfinishedDownload(f)).ToList();
+        return Queueable(path) ? [path] : [];
+    }
+
     public List<string> Enqueue(IEnumerable<string> paths)
     {
         var s = S;
         var moved = new List<string>();
-        var list = paths.Where(Queueable).ToList();
+        var list = paths.SelectMany(QueueFilesOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (list.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
         foreach (var p in list)
         {

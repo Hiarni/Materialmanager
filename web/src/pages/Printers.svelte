@@ -40,6 +40,11 @@
       camOn = false
     }
   })
+  // Vom Programm beendet (Fenster in den Infobereich, Seite neu geladen)
+  const offStopped = on('camera.stopped', () => {
+    camOn = false
+    frame = null
+  })
   // Fenster im Infobereich oder minimiert: Liveansicht beenden, sonst liefe sie unsichtbar weiter
   function onVisibility() {
     if (!document.hidden || !camOn || !id) return
@@ -51,6 +56,7 @@
   onDestroy(() => {
     offFrame()
     offErr()
+    offStopped()
     document.removeEventListener('visibilitychange', onVisibility)
     if (camOn && id) call('camera.stop', { id }).catch(() => {})
   })

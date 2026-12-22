@@ -47,6 +47,8 @@ public sealed class PrinterManager : IAsyncDisposable
     // Automatische Aufnahme, die ungewollt geendet hat (Drucker weg, Daten geändert): Druck-ID → nächster Teil.
     // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
+    /// <summary>Leere Aufnahme-Teile je Druck (Kamera lieferte nichts), bis wieder einer etwas aufnimmt.</summary>
+    private readonly ConcurrentDictionary<string, int> _recEmpty = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastScheduledStart = new();
     // Wann das Ende eines Drucks erkannt wurde (nicht, wann er endete): nach einer Lücke liegt das Ende vor der Startzeit,
     // das Teil aber trotzdem noch auf der Platte
@@ -76,6 +78,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public event Action<string, object>? Notify;           // (Ereignis, Daten)
     public event Action<string, byte[]>? CameraFrame;
     public event Action<string, string>? CameraFailed;
+    public event Action? CamerasStopped;
     /// <summary>Hinweis fürs Handy: (Ereignis, Titel, Text, Art, Foto oder null).</summary>
     public event Action<string, string, string, string, byte[]?>? PushRequest;
 
@@ -647,7 +650,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 StartRecording(printerId, jobId, false, lost.Part);
                 if (StopIfJobOver(printerId, jobId)) return;
                 _recLost.TryRemove(jobId, out _);
-                Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Videoaufnahme läuft wieder", "Video recording resumed") });
+                // Nach einem leeren Teil steht noch nicht fest, ob die Kamera wieder liefert: dann still
+                if (!_recEmpty.ContainsKey(jobId)) Notify?.Invoke("toast", new { kind = "info", text = Tr.T("Videoaufnahme läuft wieder", "Video recording resumed") });
             }
             catch (Exception ex) { Log.Info("Aufnahme", $"Wiederaufnahme: {ex.Message}"); }
         });
@@ -954,6 +958,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _firstLayerSent.TryRemove(jobId, out _);
         _lastPercent.TryRemove(jobId, out _);
         _recLost.TryRemove(jobId, out _);
+        _recEmpty.TryRemove(jobId, out _);
         _usedSlots.TryRemove(jobId, out var usedSlots);
         _seenStored.TryRemove(jobId, out _);
         var now = DateTime.Now;
@@ -1583,6 +1588,9 @@ public sealed class PrinterManager : IAsyncDisposable
             if (_disposing) throw new InvalidOperationException("Das Programm wird gerade beendet.");
             if (_recs.ContainsKey(printerId)) throw new InvalidOperationException("Es läuft schon eine Aufnahme.");
             var s = _store.Read(d => d.Settings);
+            // Sonst liefe sie bis zum nächsten stündlichen Aufräumen und würde dann abgebrochen
+            if (FreeBytes(s) is { } free && free < Recordings.MinFreeBytes)
+                throw new IOException("Auf dem Laufwerk der Aufnahmen sind weniger als 5 GB frei.");
             var jobName = jobId == null ? null : _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)?.Name);
             var stem = string.Join("_", (jobName != null ? Library.StripExt(jobName) + PrinterSuffix(printerId) : p.Config.Name).Split(Path.GetInvalidFileNameChars()));
             var dir = Directory.CreateDirectory(RecordDir(s)).FullName;
@@ -1629,12 +1637,12 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Beendet die Aufnahme eines Druckers; mit jobId nur, wenn sie zu diesem Druck gehört.</summary>
-    public void StopRecording(string printerId, string? jobId = null)
+    public bool StopRecording(string printerId, string? jobId = null)
     {
         RecSession? rec;
         lock (_recGate)
         {
-            if (!_recs.TryGetValue(printerId, out rec) || (jobId != null && rec.JobId != jobId)) return;
+            if (!_recs.TryGetValue(printerId, out rec) || (jobId != null && rec.JobId != jobId)) return false;
             _recs.TryRemove(printerId, out _);
         }
         var watching = _liveViaRec.TryRemove(printerId, out _);
@@ -1649,6 +1657,7 @@ public sealed class PrinterManager : IAsyncDisposable
             catch (Exception ex) { CameraFailed?.Invoke(printerId, ex.Message); }
         }
         _ = Task.Run(CleanupRecordings);
+        return true;
     }
 
     /// <summary>Schließt den Eintrag ab. true: die Aufnahme war leer und ist entfernt.</summary>
@@ -1693,7 +1702,14 @@ public sealed class PrinterManager : IAsyncDisposable
         var empty = CloseVideo(session.VideoId);
         Log.Info("Aufnahme", $"Unterbrochen: {error}");
         var running = session.JobId != null && _store.Read(d => d.Jobs.Any(j => j.Id == session.JobId && j.Result == "running"));
-        var next = Recordings.Next(empty, session.Manual, running, session.Part);
+        var emptyTries = 0;
+        if (session.JobId is { } ej)
+        {
+            if (empty) emptyTries = _recEmpty.AddOrUpdate(ej, 1, (_, n) => n + 1);
+            else _recEmpty.TryRemove(ej, out _);
+        }
+        var next = Recordings.Next(empty, session.Manual, running, session.Part, emptyTries);
+        if (next == Recordings.AfterFailure.End && session.JobId is { } endJob) { _recLost.TryRemove(endJob, out _); _recEmpty.TryRemove(endJob, out _); }
         if (next == Recordings.AfterFailure.Rearm)
         {
             // Kamera gerade nicht erreichbar: still alle 2 Minuten neu versuchen (RearmRecording), ohne einen Teil zu verbrauchen
@@ -1756,7 +1772,6 @@ public sealed class PrinterManager : IAsyncDisposable
             });
             foreach (var (id, size) in sized) if (all.FirstOrDefault(v => v.Id == id) is { } v) v.Size = size;
         }
-        StopIfDiskFull(s);
         DropStaleParts(s);
         var drop = Recordings.ToDelete(all, running, s.RecordKeepDays, s.RecordMaxGb, DateTime.Now);
         var ids = new HashSet<string>();
@@ -1781,23 +1796,32 @@ public sealed class PrinterManager : IAsyncDisposable
             _store.Write(d => d.Videos.RemoveAll(v => ids.Contains(v.Id)));
             Notify?.Invoke("recording.changed", new { });
         }
+        // Erst nach dem Löschen alter Aufnahmen: das schafft vielleicht schon genug Platz
+        StopIfDiskFull(s);
         return drop.Count(v => ids.Contains(v.Id));
+    }
+
+    /// <summary>Freier Platz auf dem Laufwerk der Aufnahmen; null, wenn nicht feststellbar (NAS-Freigabe, Laufwerk weg).</summary>
+    private static long? FreeBytes(Settings s)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(Library.Full(RecordDir(s)))!).AvailableFreeSpace; }
+        catch { return null; }
     }
 
     /// <summary>Laufende Aufnahmen beenden, bevor sie das Laufwerk füllen (eine vergessene manuelle endet sonst nie).</summary>
     private void StopIfDiskFull(Settings s)
     {
         if (_recs.IsEmpty) return;
-        long free;
-        try { free = new DriveInfo(Path.GetPathRoot(Library.Full(RecordDir(s)))!).AvailableFreeSpace; }
-        catch { return; }   // NAS-Freigabe ohne Laufwerksbuchstaben oder gerade weg: nicht raten
-        if (free >= Recordings.MinFreeBytes) return;
+        // NAS-Freigabe ohne Laufwerksbuchstaben oder gerade weg: nicht raten
+        if (FreeBytes(s) is not { } free || free >= Recordings.MinFreeBytes) return;
+        var stopped = false;
         foreach (var id in _recs.Keys.ToList())
         {
             if (_recs.TryGetValue(id, out var r) && r.JobId != null) _recLost.TryRemove(r.JobId, out _);
-            StopRecording(id);
+            stopped |= StopRecording(id);
         }
-        Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: Auf dem Laufwerk sind weniger als 5 GB frei.", "Video recording stopped: less than 5 GB free on the drive.") });
+        // Ein gleichzeitiges Aufräumen (nach dem Ende einer anderen Aufnahme) kann schon gemeldet haben
+        if (stopped) Notify?.Invoke("toast", new { kind = "error", text = Tr.T("Videoaufnahme beendet: Auf dem Laufwerk sind weniger als 5 GB frei.", "Video recording stopped: less than 5 GB free on the drive.") });
     }
 
     /// <summary>Halbe Zeitraffer-Downloads (Programm während des Ladens beendet) wegräumen.</summary>
@@ -1889,7 +1913,10 @@ public sealed class PrinterManager : IAsyncDisposable
     public void StopAllCameras()
     {
         // Auch Liveansichten, die ihre Bilder aus einer Aufnahme bekommen (die Aufnahme selbst läuft weiter)
-        foreach (var id in _cams.Keys.Concat(_liveViaRec.Keys).Distinct().ToList()) StopCamera(id);
+        var ids = _cams.Keys.Concat(_liveViaRec.Keys).Distinct().ToList();
+        foreach (var id in ids) StopCamera(id);
+        // Die Oberfläche zeigt sonst weiter „Stoppen“ und das letzte Bild
+        if (ids.Count > 0) CamerasStopped?.Invoke();
     }
 
     public async ValueTask DisposeAsync()
