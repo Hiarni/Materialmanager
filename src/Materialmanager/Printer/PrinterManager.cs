@@ -657,13 +657,20 @@ public sealed class PrinterManager : IAsyncDisposable
         static string N(string s) => s.ToUpperInvariant().Replace("-", "").Replace(" ", "");
         var x = N(a); var y = N(b);
         if (x.Length == 0 || y.Length == 0) return true;
-        var fx = Families.FirstOrDefault(x.StartsWith); var fy = Families.FirstOrDefault(y.StartsWith);
+        // Grundmaterial nur am ersten Wort: aus „PET-GF“ würde zusammengeschrieben sonst „PETG“ + „F“
+        static string? Family(string s)
+        {
+            var first = s.ToUpperInvariant().Trim().Split([' ', '-', '/'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            return Families.FirstOrDefault(f => first.StartsWith(f, StringComparison.Ordinal));
+        }
+        var fx = Family(a); var fy = Family(b);
         if (fx != null && fy != null) return fx == fy && Reinforced(x[fx.Length..]) == Reinforced(y[fy.Length..]);
-        return x == y || x.StartsWith(y) || y.StartsWith(x);
+        return x == y || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
     }
 
     private static bool Reinforced(string rest) =>
-        rest.StartsWith("CF") || rest.StartsWith("GF") || rest.EndsWith("CF") || rest.EndsWith("GF");
+        rest.StartsWith("CF", StringComparison.Ordinal) || rest.StartsWith("GF", StringComparison.Ordinal)
+        || rest.EndsWith("CF", StringComparison.Ordinal) || rest.EndsWith("GF", StringComparison.Ordinal);
 
     private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, PrinterStatus st)
     {

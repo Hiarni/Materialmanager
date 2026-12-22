@@ -162,13 +162,19 @@ public sealed class Store : IDisposable
     {
         if (!File.Exists(file))
         {
-            // Beim Speichern wird die Datei kurz zur .bak: Absturz genau dazwischen, dann ist das der letzte Stand
-            try
-            {
-                if (File.Exists(file + ".bak") && JsonSerializer.Deserialize<AppData>(File.ReadAllText(file + ".bak"), Json) is { } last)
-                    return (last, null, false, false);
-            }
-            catch (Exception ex) { Log.Error("Store.Load", ex); }
+            // Beim Speichern wird die Datei kurz zur .bak, dann die fertige .tmp zur Datei. Absturz genau dazwischen
+            // (nur dann liegt die .tmp noch da): die .tmp ist der neueste Stand, sonst die .bak.
+            // Ohne .tmp hat jemand die Datei bewusst gelöscht: dann wirklich leer beginnen.
+            if (File.Exists(file + ".tmp"))
+                foreach (var candidate in new[] { file + ".tmp", file + ".bak" })
+                {
+                    try
+                    {
+                        if (File.Exists(candidate) && JsonSerializer.Deserialize<AppData>(File.ReadAllText(candidate), Json) is { } last)
+                            return (last, null, false, false);
+                    }
+                    catch (Exception ex) { Log.Error("Store.Load", ex); }
+                }
             return (new AppData(), null, false, true);
         }
         string? text = null;
@@ -224,13 +230,13 @@ public sealed class Store : IDisposable
                 if (value == null) p.SetValue(obj, value = Activator.CreateInstance(t));
                 if (value is System.Collections.IList list)
                 {
-                    // Nur Einträge eigener Klassen: Lücken in Textlisten haben Bedeutung (Fach-Zuordnung eines geplanten Drucks je Filament)
-                    if (t.GetGenericArguments()[0] is { Namespace: var ns, IsClass: true } && ns == typeof(AppData).Namespace)
-                    {
+                    // Lücken nur aus Listen, die keine haben dürfen: in List<string?> haben sie Bedeutung
+                    // (Fach-Zuordnung eines geplanten Drucks je Filament)
+                    if (!t.GetGenericArguments()[0].IsValueType && !ElementNullable(p))
                         for (var i = list.Count - 1; i >= 0; i--)
                             if (list[i] == null) list.RemoveAt(i);
-                        foreach (var item in list) Repair(item, depth + 1);
-                    }
+                    if (t.GetGenericArguments()[0] is { Namespace: var ns, IsClass: true } && ns == typeof(AppData).Namespace)
+                        foreach (var item in list) if (item != null) Repair(item, depth + 1);
                 }
             }
             else if (t == typeof(string) && value == null && !IsNullable(p)) p.SetValue(obj, "");
@@ -243,6 +249,9 @@ public sealed class Store : IDisposable
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.PropertyInfo, bool> NullableCache = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.PropertyInfo, bool> ElementCache = new();
+    private static bool ElementNullable(System.Reflection.PropertyInfo p) => ElementCache.GetOrAdd(p, x =>
+        new System.Reflection.NullabilityInfoContext().Create(x).GenericTypeArguments is [var e, ..] && e.ReadState == System.Reflection.NullabilityState.Nullable);
     private static bool IsNullable(System.Reflection.PropertyInfo p) => NullableCache.GetOrAdd(p, x =>
         new System.Reflection.NullabilityInfoContext().Create(x).WriteState == System.Reflection.NullabilityState.Nullable);
 

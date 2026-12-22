@@ -14,7 +14,11 @@ function norm(t: string) {
 
 // Grundmaterialien, längste zuerst: PETG ist kein PET, PCTG kein PC, PPS kein PP
 const families = ['PETG', 'PCTG', 'PET', 'PLA', 'ABS', 'ASA', 'PAHT', 'PA12', 'PA6', 'PA', 'PC', 'TPU', 'PVA', 'BVOH', 'HIPS', 'PPS', 'PPA', 'PP', 'PVB', 'PE']
-const family = (x: string) => families.find((f) => x.startsWith(f))
+// Nur am ersten Wort: aus „PET-GF“ würde zusammengeschrieben sonst „PETG“ + „F“
+const family = (raw: string) => {
+  const first = raw.toUpperCase().trim().split(/[\s\-/]+/)[0] ?? ''
+  return families.find((f) => first.startsWith(f))
+}
 // Fasern direkt hinter dem Grundmaterial oder am Ende („PA6-CF“, „PLA Tough CF“), nicht mitten im Wort („PC FR“)
 const reinforced = (rest: string) => /^(CF|GF)|(CF|GF)$/.test(rest)
 
@@ -22,7 +26,7 @@ const reinforced = (rest: string) => /^(CF|GF)|(CF|GF)$/.test(rest)
 export function sameType(a: string, b: string): boolean {
   const x = norm(a), y = norm(b)
   if (!x || !y) return true
-  const fx = family(x), fy = family(y)
+  const fx = family(a), fy = family(b)
   if (fx && fy) return fx === fy && reinforced(x.slice(fx.length)) === reinforced(y.slice(fy.length))
   return x === y || x.startsWith(y) || y.startsWith(x)
 }

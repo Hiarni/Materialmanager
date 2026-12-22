@@ -153,13 +153,8 @@ class AppStore {
         this.toast(t('Neue Druckdatei: {name}', { name: d.name }), 'info', this.page === 'downloads' ? undefined : { label: t('Ansehen'), run: () => this.go('downloads') })
     })
     on('job.review', async (d: { id: string }) => {
-      // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen.
-      // Eigene Abfrage, kein reload(): das bricht ab, wenn gleich danach die Änderungsmeldung ein neueres startet.
-      try {
-        const d = await call<AppState>('state.get')
-        this.reloadSeq++   // ältere, noch laufende Abfragen nicht mehr übernehmen
-        this.apply(d)
-      } catch {}
+      // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen
+      await this.reload().catch(() => {})
       if (!this.bookDialog) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
@@ -184,16 +179,19 @@ class AppStore {
   }
 
   private reloadSeq = 0
+  private appliedSeq = 0
   private saveChain: Promise<unknown> = Promise.resolve()
   private pendingSaves = 0
   private settingsRev = 0
 
   async reload() {
-    // Nur die neueste Antwort übernehmen, eine ältere langsamere setzt sonst Einstellungen zurück
+    // Keine Antwort übernehmen, die älter ist als eine schon übernommene: sie setzte sonst Einstellungen zurück.
+    // Eine ältere, die zuerst ankommt, gilt (wer auf reload() wartet, hat danach jedenfalls den Stand von jetzt).
     const my = ++this.reloadSeq
     const rev = this.settingsRev
     const d = await call<AppState>('state.get')
-    if (my !== this.reloadSeq) return
+    if (my <= this.appliedSeq) return
+    this.appliedSeq = my
     this.apply(d, rev)
   }
 

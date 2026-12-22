@@ -496,6 +496,31 @@ public sealed class RepairAndMaterialTests
         Assert.Equal(new string?[] { null, "ams:0:1", null, "ams:0:3" }, d.Scheduled[0].Slots);
     }
 
+    [Fact]
+    public void GapsInPlainTextListsAreRemoved()
+    {
+        var d = new AppData();
+        d.Settings.QueueOrder = [null!, "a.3mf"];
+        Materialmanager.Data.Store.Repair(d);
+        Assert.Equal(["a.3mf"], d.Settings.QueueOrder);
+    }
+
+    [Fact]
+    public void ADeletedDataFileStaysDeleted()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-store-").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "daten.json");
+            File.WriteAllText(file + ".bak", "{\"settings\":{},\"spools\":[{\"id\":\"x\"}]}");
+            Assert.Empty(Materialmanager.Data.Store.LoadFrom(file).Data.Spools);
+            // Absturz beim Speichern: die .tmp ist der neueste Stand
+            File.WriteAllText(file + ".tmp", "{\"settings\":{},\"spools\":[{\"id\":\"y\"},{\"id\":\"z\"}]}");
+            Assert.Equal(2, Materialmanager.Data.Store.LoadFrom(file).Data.Spools.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData("PLA", "PLA Matte", true)]
     [InlineData("PLA", "PLA-CF", false)]
@@ -505,6 +530,8 @@ public sealed class RepairAndMaterialTests
     [InlineData("PA6-CF", "PA6 CF", true)]
     [InlineData("PLA-S", "PLA", true)]
     [InlineData("Support W", "Support W", true)]
+    [InlineData("PET-GF", "PETG", false)]
+    [InlineData("PETG-CF", "PETG", false)]
     public void MaterialsMatchLikeInTheInterface(string a, string b, bool same) =>
         Assert.Equal(same, PrinterManager.SameType(a, b));
 }
