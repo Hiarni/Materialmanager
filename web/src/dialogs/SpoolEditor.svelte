@@ -31,8 +31,11 @@
     s.colorName = e.colorName
     s.colors = [...e.colors]
     s.netWeight = e.netWeight
-    s.remaining = e.netWeight
-    s.spoolWeight = app.data.settings.brandSpoolWeights[e.brand] ?? e.spoolWeight
+    // Beim Bearbeiten nur Marke, Material und Farbe: der Rest einer angebrochenen Spule bleibt
+    if (ed.isNew) {
+      s.remaining = e.netWeight
+      s.spoolWeight = app.data.settings.brandSpoolWeights[e.brand] ?? e.spoolWeight
+    }
     nameTouched = true
     activeColor = 0
     picking = false
@@ -74,7 +77,8 @@
     activeColor = Math.min(activeColor, s.colors.length - 1)
   }
 
-  const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0)
+  // Ein geleertes Zahlenfeld ist null: so ließe sich nicht speichern
+  const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0 && s.spoolWeight != null && s.remaining != null)
 
   // ---- K-Werte je Drucker und Düse
   if (!s.pa) s.pa = []

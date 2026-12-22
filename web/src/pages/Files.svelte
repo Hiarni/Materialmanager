@@ -110,7 +110,7 @@
 
   // Was gerade zu sehen ist neu laden: offenes Projekt, Suche oder Ordner
   function refresh() {
-    if (query.trim()) runSearch()   // eine Suche im offenen Projekt bleibt stehen
+    if (query.trim() || kind) runSearch()   // eine Suche oder ein Typfilter bleibt stehen
     else if (coll) openColl(coll.kind, coll.name)
     else load()
   }
@@ -230,7 +230,7 @@
         { label: t('Dateien hinzufügen …'), icon: 'upload', run: importDialog },
         { label: t('Im Explorer öffnen'), icon: 'external', run: () => app.run('files.reveal', { path }) },
         { sep: true },
-        { label: t('Aktualisieren'), icon: 'refresh', run: () => load() },
+        { label: t('Aktualisieren'), icon: 'refresh', run: () => refresh() },
       ],
     }
   }
@@ -239,7 +239,7 @@
     const files = await app.run<string[] | null>('dialog.file', { title: t('Dateien hinzufügen'), multi: true, filter: t('3D-Dateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|' + t('Alle Dateien') + '|*.*' })
     if (files?.length) {
       const r = await app.run<string[]>('files.import', { target: path, paths: files }, tn(files.length, '{n} Datei hinzugefügt', '{n} Dateien hinzugefügt'))
-      load()
+      refresh()
       if (r) reportDuplicates(r)
     }
   }
@@ -271,7 +271,7 @@
       if (!paths.length) return
       if (target === 'queue') return enqueue(paths)
       await app.run(ev.ctrlKey ? 'files.copy' : 'files.move', { paths, target }, ev.ctrlKey ? t('Kopiert') : t('Verschoben'))
-      load()
+      refresh()
       return
     }
     const files = Array.from(ev.dataTransfer?.files ?? [])
@@ -281,7 +281,7 @@
         ? await callWithFiles<string[]>('files.import', { queue: true }, files)
         : await callWithFiles<string[]>('files.import', { target }, files)
       app.toast(tn(r.length, '{n} Datei übernommen', '{n} Dateien übernommen'), 'ok')
-      load()
+      refresh()
       reportDuplicates(r)
     } catch (e) {
       app.error(e)
@@ -291,8 +291,8 @@
   function keydown(ev: KeyboardEvent) {
     if ((ev.target as HTMLElement)?.tagName === 'INPUT' || app.fileDrawer || menu || document.querySelector('.backdrop')) return
     const sel = all.filter((e) => selected.has(e.path))
-    if (ev.key === 'Delete' && sel.length) remove(sel.map((e) => e.path)).then((ok) => { if (ok) load() })
-    else if (ev.key === 'F2' && sel.length === 1) rename(sel[0]).then(() => load())
+    if (ev.key === 'Delete' && sel.length) remove(sel.map((e) => e.path)).then((ok) => { if (ok) refresh() })
+    else if (ev.key === 'F2' && sel.length === 1) rename(sel[0]).then(() => refresh())
     else if (ev.key === 'Enter' && sel.length === 1) open(sel[0])
     else if (ev.key === 'Backspace') back()
     else if (ev.key === 'a' && ev.ctrlKey) {
@@ -557,11 +557,11 @@
     </div>
   </div>
 
-  {#if app.fileDrawer}<FileDrawer path={app.fileDrawer} onchanged={() => load()} />{/if}
+  {#if app.fileDrawer}<FileDrawer path={app.fileDrawer} onchanged={() => refresh()} />{/if}
 </section>
 
 {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
-{#if picker.open}<MovePicker onmoved={() => load()} />{/if}
+{#if picker.open}<MovePicker onmoved={() => refresh()} />{/if}
 
 <style>
   .narrow {

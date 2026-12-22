@@ -225,14 +225,21 @@ public sealed class Inventory
     }
 
     /// <summary>Spule mit Spulenkörper gewogen: Restmenge = Brutto – Leergewicht.</summary>
+    /// <summary>Restmenge aus dem Gewicht auf der Waage. Tara 0 ist gültig (Waage mit leerer Spule genullt),
+    /// ohne Tara gilt das gespeicherte Leergewicht.</summary>
+    public static void ApplyWeigh(Spool s, double gross, double? tare)
+    {
+        if (tare is >= 0) s.SpoolWeight = tare.Value;
+        s.Remaining = Math.Round(Math.Max(0, gross - s.SpoolWeight), 1);
+    }
+
     public Spool Weigh(string spoolId, double gross, double? tare)
     {
         return _store.Write(d =>
         {
             var s = d.Spools.First(x => x.Id == spoolId);
-            if (tare is > 0) s.SpoolWeight = tare.Value;
             var before = s.Remaining;
-            s.Remaining = Math.Round(Math.Max(0, gross - s.SpoolWeight), 1);
+            ApplyWeigh(s, gross, tare);
             s.UpdatedAt = Now.Iso();
             AutoStatus(s);
             d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = "weigh", Note = $"Gewogen: {gross:0} g brutto" });

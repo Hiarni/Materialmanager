@@ -10,7 +10,8 @@
   let gross = $state<number | null>(null)
   let tare = $state(s.spoolWeight)
 
-  const rest = $derived(gross == null ? null : Math.max(0, Math.round((gross - tare) * 10) / 10))
+  // Leeres Feld: das gespeicherte Leergewicht, wie beim Speichern
+  const rest = $derived(gross == null ? null : Math.max(0, Math.round((gross - (tare ?? s.spoolWeight)) * 10) / 10))
   const diff = $derived(rest == null ? null : s.remaining - rest)
 
   let busy = false

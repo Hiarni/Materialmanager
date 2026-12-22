@@ -344,3 +344,17 @@ public class UnbookTests
         Assert.True(d.Jobs[0].Booked);
     }
 }
+
+public class WeighTareZeroTests
+{
+    [Theory]
+    [InlineData(0.0, 800.0)]     // Waage mit leerer Spule genullt
+    [InlineData(null, 550.0)]    // ohne Angabe: gespeichertes Leergewicht
+    [InlineData(200.0, 600.0)]
+    public void TareDecidesTheRemaining(double? tare, double remaining)
+    {
+        var s = new Spool { NetWeight = 1000, SpoolWeight = 250, Remaining = 900 };
+        Inventory.ApplyWeigh(s, 800, tare);
+        Assert.Equal(remaining, s.Remaining);
+    }
+}

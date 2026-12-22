@@ -52,6 +52,7 @@
       error = ''
       if (!d.entry.thumb && ['stl', 'obj'].includes(d.entry.kind)) mode = '3d'
     } catch (e: any) {
+      if (want !== path) return   // Fehler der vorher gewählten Datei
       error = e?.message ?? String(e)
     }
   }
