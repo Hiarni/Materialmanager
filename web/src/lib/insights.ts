@@ -52,16 +52,25 @@ export interface FileCost {
  * Kosten vor dem Druck: je Filament der Preis der passendsten Spule im Bestand (gleiches Material, ähnliche Farbe),
  * sonst der Durchschnittspreis des Materials. Dazu Strom über die geschätzte Druckzeit.
  */
+// Aktive Spulen mit Preis je Material, einmal je Spulenliste: sonst prüft jede Datei jedes Filament gegen jede Spule
+const pricedCache = new WeakMap<Spool[], Map<string, Spool[]>>()
+function pricedOfType(spools: Spool[], type: string): Spool[] {
+  let m = pricedCache.get(spools)
+  if (!m) pricedCache.set(spools, (m = new Map()))
+  const key = type.toUpperCase()
+  let list = m.get(key)
+  if (!list) m.set(key, (list = spools.filter((s) => s.status === 'active' && sameType(s.material, type) && pricePerGram(s) != null)))
+  return list
+}
+
 export function fileCost(needs: FilamentUse[], printSec: number | null | undefined, spools: Spool[], st: Settings, avg = averagePrices(spools)): FileCost | null {
   const used = needs.filter((n) => n.grams > 0)
   if (!used.length && !printSec) return null
   let material = 0
   let estimated = false
   let unknown = false
-  const active = spools.filter((s) => s.status === 'active')
   for (const n of used) {
-    const best = active
-      .filter((s) => sameType(s.material, n.type) && pricePerGram(s) != null)
+    const best = pricedOfType(spools, n.type)
       .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, n.color))) }))
       .sort((a, b) => a.d - b.d)[0]
     if (best && best.d < 40) material += pricePerGram(best.s)! * n.grams
@@ -149,6 +158,13 @@ export function forecasts(spools: Spool[], usage: UsageEntry[], days: number, no
   }
   // Nicht den ganzen Zeitraum ansetzen, wenn die älteste Spule der Sorte jünger ist
   const out = new Map<string, Forecast>()
+  // Älteste Spule je Sorte in einem Durchgang (vorher je Sorte über alle Spulen)
+  const firstOf = new Map<string, number>()
+  for (const s of spools) {
+    const k = sortKey(s)
+    const at = new Date(s.createdAt).getTime() || now
+    if (at < (firstOf.get(k) ?? Infinity)) firstOf.set(k, at)
+  }
   for (const s of spools.filter((x) => x.status === 'active')) {
     const k = sortKey(s)
     const f = out.get(k) ?? { key: k, spools: [], remaining: 0, perDay: 0, days: null }
@@ -158,7 +174,7 @@ export function forecasts(spools: Spool[], usage: UsageEntry[], days: number, no
   }
   for (const f of out.values()) {
     const g = used.get(f.key) ?? 0
-    const first = Math.min(...spools.filter((s) => sortKey(s) === f.key).map((s) => new Date(s.createdAt).getTime() || now))
+    const first = firstOf.get(f.key) ?? now
     const window = Math.max(7, Math.min(span, (now - first) / 86400000))
     f.perDay = g / window
     f.days = f.perDay > 0.05 ? f.remaining / f.perDay : null

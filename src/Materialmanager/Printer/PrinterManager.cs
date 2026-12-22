@@ -372,7 +372,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     _lastPercent[running] = st.Percent;
                     var (jid, pct) = (running, st.Percent);
-                    _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.Percent = pct; });
+                    _store.WriteQuiet(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jid) is { } j) j.Percent = pct; });
                 }
                 RearmRecording(st, running);
                 Progress(st, running);

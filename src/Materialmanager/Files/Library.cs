@@ -441,7 +441,7 @@ public sealed class Library : IDisposable
         c = new CacheItem { Size = f.Length, Ticks = f.LastWriteTimeUtc.Ticks, Info = ModelReader.Read(f.FullName) };
         // Lesefehler gleich nach dem Schreiben (Slicer hält die Datei noch offen) und Netz- oder Sperrfehler nicht merken,
         // sonst bleibt die Datei „nicht geslict“
-        if (c.Info.Error == null || (!c.Info.Transient && DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromMinutes(2))) _cache[f.FullName] = c;
+        if (c.Info.Error == null || (!c.Info.Transient && DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromMinutes(2))) { _cache[f.FullName] = c; _cacheDirty = true; }
         return c;
     }
 
@@ -532,6 +532,7 @@ public sealed class Library : IDisposable
         foreach (var f in Directory.EnumerateFiles(AppPaths.Thumbs, "*.img").Where(f => !System.IO.Path.GetFileName(f).StartsWith("job-")))
             try { File.Delete(f); } catch { }
         _cache.Clear();
+        _cacheDirty = true;
         SaveCache();
     }
 
@@ -901,8 +902,16 @@ public sealed class Library : IDisposable
 
     private void RestartWatchersLocked()
     {
-        foreach (var w in _watchers) w.Dispose();
+        // Die alten Wächter laufen weiter, bis die neuen stehen: ein ausgeschaltetes NAS bremst das Aufsetzen sonst
+        // um seine Wartezeit, und so lange gingen Änderungen und neue Downloads unbemerkt durch
+        var old = _watchers.ToList();
         _watchers.Clear();
+        try { RestartWatchersCore(); }
+        finally { foreach (var w in old) w.Dispose(); }
+    }
+
+    private void RestartWatchersCore()
+    {
         // Beim Beenden kann der Start im Hintergrund (NAS mit langer Wartezeit) noch laufen: dann keine neuen Wächter
         if (_disposed) return;
         foreach (var r in AllRootPaths())
@@ -997,10 +1006,20 @@ public sealed class Library : IDisposable
         catch { }
     }
 
+    private volatile bool _cacheDirty;
+    private int _cacheSaving;
+    private DateTime _cachePruned = DateTime.MinValue;
+
     private void SaveCache()
     {
+        // Nur bei neuen Einträgen, nie zweimal gleichzeitig (Zeitgeber, Beenden, Vorschaubilder leeren)
+        if (!_cacheDirty || Interlocked.Exchange(ref _cacheSaving, 1) == 1) return;
         try
         {
+            _cacheDirty = false;
+            // Verschwundene Dateien nur selten aussortieren: auf dem NAS kostet jede Prüfung einen Netzwerkaufruf
+            var prune = DateTime.UtcNow - _cachePruned > TimeSpan.FromHours(6);
+            if (prune) _cachePruned = DateTime.UtcNow;
             // Einträge auf gerade nicht erreichbaren Laufwerken (NAS aus) behalten, sonst wird später alles neu gelesen.
             // Nur das Laufwerk zählt: ein umbenannter oder gelöschter Ordner auf einem erreichbaren Laufwerk fliegt raus.
             var roots = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -1010,11 +1029,12 @@ public sealed class Library : IDisposable
                 if (!roots.TryGetValue(r, out var ok)) roots[r] = ok = r.Length > 0 && Directory.Exists(r);
                 return ok;
             }
-            var snapshot = _cache.Where(kv => File.Exists(kv.Key) || !Reachable(kv.Key))
+            var snapshot = _cache.Where(kv => !prune || File.Exists(kv.Key) || !Reachable(kv.Key))
                 .ToDictionary(kv => kv.Key, kv => kv.Value);
             File.WriteAllText(_cacheFile, JsonSerializer.Serialize(snapshot, Store.Json));
         }
-        catch (Exception ex) { Log.Error("Cache", ex); }
+        catch (Exception ex) { Log.Error("Cache", ex); _cacheDirty = true; }
+        finally { Volatile.Write(ref _cacheSaving, 0); }
     }
 
     public void Dispose()

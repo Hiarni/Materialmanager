@@ -81,6 +81,14 @@ public sealed class Store : IDisposable
 
     public void Write(Action<AppData> f) => Write(d => { f(d); return 0; });
 
+    /// <summary>Speichern ohne Änderungsmeldung an die Oberfläche: für Werte, die sie nicht aus den Daten liest
+    /// (Fortschritt eines Drucks kommt über den Druckerstatus). Sonst lüde jeder Prozentschritt alles neu.</summary>
+    public void WriteQuiet(Action<AppData> f)
+    {
+        lock (_gate) { f(_data); _dirty = true; }
+        _timer.Change(400, Timeout.Infinite);
+    }
+
     /// <summary>Tiefe Kopie, damit die Oberfläche nie mit den Live-Objekten arbeitet.</summary>
     public T Snapshot<T>(Func<AppData, T> f)
     {

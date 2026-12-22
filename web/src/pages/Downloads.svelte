@@ -31,10 +31,17 @@
 
   // Nur bei geändertem Ordner neu laden, nicht bei jeder Speicherung (app.data wird dabei ersetzt)
   const folder = $derived(app.data.settings.downloadsFolder)
+  // Doppelte suchen kostet auf dem NAS: nur neu laden, wenn sich im Download-Ordner etwas getan hat
+  let lastFolder: string | undefined
   $effect(() => {
     app.filesVersion
-    void folder
-    untrack(load)
+    const f = folder
+    untrack(() => {
+      const dl = data?.folder.toLowerCase().replace(/[\\/]+$/, '')
+      const touched = !dl || lastFolder !== f || app.changedDirs.length === 0 || app.changedDirs.some((d) => d.toLowerCase().replace(/[\\/]+$/, '') === dl)
+      lastFolder = f
+      if (touched) load()
+    })
   })
 
   const files = $derived.by(() => {

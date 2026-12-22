@@ -395,7 +395,8 @@ public sealed class AppHost : IAsyncDisposable
     private void Register()
     {
         // ---- Gesamtzustand
-        On("state.get", _ => Store.Snapshot(d => new
+        // Einmal unter der Sperre in JSON wandeln (statt tief kopieren und danach noch einmal): bei Tausenden Drucken spürbar
+        On("state.get", _ => Store.Read(d => JsonSerializer.SerializeToElement(new
         {
             settings = d.Settings,
             spools = d.Spools,
@@ -410,7 +411,7 @@ public sealed class AppHost : IAsyncDisposable
             scheduled = d.Scheduled,
             videos = d.Videos,
             fileProjects = d.FileNotes.Where(n => n.Project.Length > 0).Select(n => new { n.Path, n.Project }).ToList(),
-        }));
+        }, Store.Json)));
         On("app.info", _ => new
         {
             version = typeof(AppHost).Assembly.GetName().Version?.ToString(3),
