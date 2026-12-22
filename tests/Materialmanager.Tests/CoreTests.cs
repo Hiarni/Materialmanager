@@ -345,3 +345,53 @@ public sealed class PrinterGapTests
         Assert.False(PrinterManager.StillSending(null, null, "PLA|FFFFFFFF", now));
     }
 }
+
+public sealed class DownloadAndVideoTests
+{
+    [Theory]
+    [InlineData(null, 1000L, 0L, 999L)]
+    [InlineData("bytes=0-", 1000L, 0L, 999L)]
+    [InlineData("bytes=100-199", 1000L, 100L, 199L)]
+    [InlineData("bytes=-100", 1000L, 900L, 999L)]      // die letzten 100 Bytes (MP4-Index am Ende)
+    [InlineData("bytes=-5000", 1000L, 0L, 999L)]
+    [InlineData("bytes=900-5000", 1000L, 900L, 999L)]
+    public void VideoRangesAreRead(string? range, long total, long start, long end) =>
+        Assert.Equal((start, end), MainForm.VideoRange(range, total));
+
+    [Theory]
+    [InlineData("bytes=1000-", 1000L)]
+    [InlineData("bytes=500-100", 1000L)]
+    [InlineData(null, 0L)]
+    public void ImpossibleRangesAreRefused(string? range, long total) => Assert.Null(MainForm.VideoRange(range, total));
+
+    [Fact]
+    public void LargeRangesComeInPieces() => Assert.Equal((0L, 4L * 1024 * 1024 - 1), MainForm.VideoRange(null, 100_000_000));
+
+    private sealed class Silent : Stream
+    {
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => 0; public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override int Read(byte[] b, int o, int c) => throw new NotSupportedException();
+        public override long Seek(long o, SeekOrigin s) => 0; public override void SetLength(long v) { }
+        public override void Write(byte[] b, int o, int c) { }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        { await Task.Delay(Timeout.Infinite, ct); return 0; }
+    }
+
+    [Fact]
+    public async Task AStalledDownloadStopsWithAMessage()
+    {
+        var ex = await Assert.ThrowsAsync<IOException>(() =>
+            Materialmanager.Util.AppUpdate.ReadOrStall(new Silent(), new byte[16], CancellationToken.None, TimeSpan.FromMilliseconds(100)));
+        Assert.Contains("nicht mehr voran", ex.Message);
+    }
+
+    [Fact]
+    public async Task CancellingByTheUserIsNotAStall()
+    {
+        using var cts = new CancellationTokenSource(50);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Materialmanager.Util.AppUpdate.ReadOrStall(new Silent(), new byte[16], cts.Token, TimeSpan.FromSeconds(30)));
+    }
+}

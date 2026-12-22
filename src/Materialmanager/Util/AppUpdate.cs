@@ -142,7 +142,7 @@ public static partial class AppUpdate
                 var buf = new byte[81920];
                 long got = 0;
                 int n;
-                while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                while ((n = await ReadOrStall(src, buf, ct).ConfigureAwait(false)) > 0)
                 {
                     await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                     got += n;
@@ -219,6 +219,19 @@ public static partial class AppUpdate
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Liest ein Stück; kommt 60 Sekunden lang nichts (PC im Ruhezustand, WLAN weg), Abbruch statt ewig warten.
+    /// Die Zeitgrenze des HttpClient gilt nach den Kopfzeilen nicht mehr.</summary>
+    public static async Task<int> ReadOrStall(Stream src, Memory<byte> buf, CancellationToken ct, TimeSpan? stall = null)
+    {
+        using var c = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        c.CancelAfter(stall ?? TimeSpan.FromSeconds(60));
+        try { return await src.ReadAsync(buf, c.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException("Der Download kommt nicht mehr voran. Später noch einmal versuchen.");
         }
     }
 

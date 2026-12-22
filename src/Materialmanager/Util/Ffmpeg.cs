@@ -287,7 +287,7 @@ public static partial class Ffmpeg
                 var buf = new byte[1 << 16];
                 long got = 0, last = 0;
                 int n;
-                while ((n = await src.ReadAsync(buf, ct)) > 0)
+                while ((n = await AppUpdate.ReadOrStall(src, buf, ct)) > 0)
                 {
                     await dst.WriteAsync(buf.AsMemory(0, n), ct);
                     got += n;

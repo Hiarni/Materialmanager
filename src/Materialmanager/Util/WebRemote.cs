@@ -381,7 +381,17 @@ public sealed class WebRemote : IDisposable
         await Send(s, 404, "text/plain", "Not found"u8.ToArray());
     }
 
+    // Anmeldungen nacheinander: sonst kommen hundert gleichzeitige Versuche alle vor der ersten gezählten Sperre durch
+    private readonly SemaphoreSlim _loginGate = new(1, 1);
+
     private async Task Login(NetworkStream s, Req r, Settings settings)
+    {
+        await _loginGate.WaitAsync();
+        try { await LoginOne(s, r, settings); }
+        finally { _loginGate.Release(); }
+    }
+
+    private async Task LoginOne(NetworkStream s, Req r, Settings settings)
     {
         var key = r.Ip.ToString();
         if (_guard.Locked(key, DateTime.UtcNow) is { } wait) { await Json(s, new { error = "locked", seconds = (int)wait.TotalSeconds }, 429); return; }

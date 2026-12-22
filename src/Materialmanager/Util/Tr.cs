@@ -96,6 +96,7 @@ public static class Tr
         ["ffmpeg.exe fehlt im Paket."] = "ffmpeg.exe is missing from the package.",
         ["Die geladene Datei ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert."] = "The downloaded file is damaged (checksum mismatch). Nothing was changed.",
         ["Dieser Pfad liegt außerhalb deiner Bibliotheksordner."] = "This path is outside your library folders.",
+        ["Der Download kommt nicht mehr voran. Später noch einmal versuchen."] = "The download has stalled. Please try again later.",
         ["Der Drucker ist gerade beschäftigt."] = "The printer is busy right now.",
         ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",
         ["Keine Verbindung zum Download-Server."] = "No connection to the download server.",

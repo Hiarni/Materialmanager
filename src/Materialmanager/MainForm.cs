@@ -77,7 +77,15 @@ public sealed class MainForm : Form
         Load += async (_, _) =>
         {
             try { await InitWebAsync(); }
-            catch (Exception ex) { Log.Error("WebView", ex); }
+            catch (Exception ex)
+            {
+                // Ohne Oberfläche startet auch der Rest nicht (Drucker, Handy-Seite): melden statt still dunkel bleiben
+                Log.Error("WebView", ex);
+                MessageBox.Show(this, Tr.T($"Die Oberfläche ließ sich nicht starten:\n{ex.Message}\n\nOft hilft es, Windows neu zu starten. Einzelheiten im Protokoll:\n{AppPaths.LogFile}",
+                        $"The interface could not be started:\n{ex.Message}\n\nRestarting Windows often helps. Details in the log:\n{AppPaths.LogFile}"),
+                    Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ExitApp();
+            }
         };
         FormClosing += OnClosing;
         Shown += (_, _) =>
@@ -476,7 +484,21 @@ public sealed class MainForm : Form
 
         if (path == "video")
         {
-            e.Response = Video(env, e.Request, System.Web.HttpUtility.ParseQueryString(uri.Query));
+            // Im Hintergrund lesen: Aufnahmen auf einem schlafenden NAS würden sonst das Fenster einfrieren
+            var deferral = e.GetDeferral();
+            var vq = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var rangeHeader = e.Request.Headers.Contains("Range") ? e.Request.Headers.GetHeader("Range") : null;
+            Task.Run(() =>
+            {
+                (byte[]? data, int status, string reason, string headers) r;
+                try { r = Video(vq, rangeHeader); }
+                catch (Exception ex) { Log.Info("Video", ex.Message); r = (null, 404, "Not found", ""); }
+                BeginInvoke(() =>
+                {
+                    try { e.Response = env.CreateWebResourceResponse(r.data == null ? null : new MemoryStream(r.data), r.status, r.reason, r.headers); }
+                    finally { deferral.Complete(); }
+                });
+            });
             return;
         }
 
@@ -529,29 +551,41 @@ public sealed class MainForm : Form
     /// Aufnahme oder Zeitraffer abspielen. Der Player fragt Stücke mit „Range“ an; jedes Stück höchstens 4 MB,
     /// damit auch große Dateien nie ganz in den Speicher kommen und Vorspulen geht. Läuft die Aufnahme noch, wird mitgelesen.
     /// </summary>
-    private CoreWebView2WebResourceResponse Video(CoreWebView2Environment env, CoreWebView2WebResourceRequest req, System.Collections.Specialized.NameValueCollection q)
+    private (byte[]? data, int status, string reason, string headers) Video(System.Collections.Specialized.NameValueCollection q, string? range)
     {
         var file = _host.MediaPath(q["v"], q["t"]);
-        if (file == null || !File.Exists(file)) return env.CreateWebResourceResponse(null, 404, "Not found", "");
+        if (file == null || !File.Exists(file)) return (null, 404, "Not found", "");
         using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var total = fs.Length;
-        long start = 0, end = total - 1;
-        var range = req.Headers.Contains("Range") ? req.Headers.GetHeader("Range") : null;
-        var m = range == null ? null : System.Text.RegularExpressions.Regex.Match(range, @"bytes=(\d*)-(\d*)");
-        if (m is { Success: true })
-        {
-            if (m.Groups[1].Value.Length > 0) start = long.Parse(m.Groups[1].Value);
-            if (m.Groups[2].Value.Length > 0) end = long.Parse(m.Groups[2].Value);
-            else if (m.Groups[1].Value.Length == 0) start = 0;
-        }
-        if (start >= total) return env.CreateWebResourceResponse(null, 416, "Range Not Satisfiable", $"Content-Range: bytes */{total}");
-        end = Math.Min(Math.Min(end, total - 1), start + 4 * 1024 * 1024 - 1);
+        if (VideoRange(range, total) is not var (start, end)) return (null, 416, "Range Not Satisfiable", $"Content-Range: bytes */{total}");
         var buf = new byte[end - start + 1];
         fs.Position = start;
         fs.ReadExactly(buf);
         var type = file.EndsWith(".avi", StringComparison.OrdinalIgnoreCase) ? "video/x-msvideo" : "video/mp4";
-        return env.CreateWebResourceResponse(new MemoryStream(buf), 206, "Partial Content",
+        return (buf, 206, "Partial Content",
             $"Content-Type: {type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {buf.Length}\r\nCache-Control: no-cache");
+    }
+
+    /// <summary>Bereich aus „Range: bytes=a-b“, „bytes=a-“ oder „bytes=-n“ (die letzten n Bytes), höchstens 4 MB je Stück.
+    /// null, wenn er nicht passt (Anfang hinter dem Ende, rückwärts, leere Datei).</summary>
+    public static (long Start, long End)? VideoRange(string? range, long total)
+    {
+        if (total <= 0) return null;
+        long start = 0, end = total - 1;
+        var m = range == null ? null : System.Text.RegularExpressions.Regex.Match(range, @"bytes=(\d*)-(\d*)");
+        if (m is { Success: true })
+        {
+            var a = m.Groups[1].Value;
+            var b = m.Groups[2].Value;
+            if (a.Length == 0 && b.Length > 0) start = Math.Max(0, total - long.Parse(b));
+            else
+            {
+                if (a.Length > 0) start = long.Parse(a);
+                if (b.Length > 0) end = long.Parse(b);
+            }
+        }
+        if (start >= total || end < start) return null;
+        return (start, Math.Min(Math.Min(end, total - 1), start + 4 * 1024 * 1024 - 1));
     }
 
     private (byte[]? data, string type, int status) Dynamic(string path, System.Collections.Specialized.NameValueCollection q)
