@@ -698,8 +698,10 @@ public sealed class Library : IDisposable
     }
 
     /// <summary>Verschieben über Laufwerke: kopieren, dann das Original löschen. Nur wenn das Löschen wirklich scheitert
-    /// (Rechte, NAS, Virenscanner), die Kopie wieder weg: alles bleibt, wie es war. Nie nachträglich mit File.Exists prüfen,
-    /// eine zum Löschen vorgemerkte Datei gibt es da noch. Schreibschutz verhindert das Verschieben nicht (wie auf einem Laufwerk).</summary>
+    /// (Rechte, NAS, Virenscanner), die Kopie wieder weg: alles bleibt, wie es war. Nach einem gelungenen Löschen nie mit
+    /// File.Exists prüfen, eine zum Löschen vorgemerkte Datei gibt es da noch. Meldet das Löschen einen Fehler, obwohl das
+    /// Original schon weg ist (NAS hat gelöscht, dann brach die Verbindung ab), bleibt die Kopie: sonst wäre die Datei an
+    /// beiden Orten weg. Schreibschutz verhindert das Verschieben nicht (wie auf einem Laufwerk).</summary>
     public static void CopyThenDelete(string p, string target)
     {
         File.Copy(p, target);
@@ -711,10 +713,45 @@ public sealed class Library : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { if (File.Exists(p)) File.SetAttributes(p, attrs); } catch { }
+            bool still;
+            try { still = File.Exists(p); } catch { still = true; }
+            if (!still) return;
+            try { File.SetAttributes(p, attrs); } catch { }
             try { File.SetAttributes(target, FileAttributes.Normal); File.Delete(target); } catch { }
             throw new IOException("Die Datei ließ sich nicht verschieben (noch geöffnet?).");
         }
+    }
+
+    /// <summary>Hauptfenster als Besitzer der Rückfragen von Windows (sonst liegen sie womöglich hinter der App).</summary>
+    public static IntPtr OwnerWindow { get; set; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShFileOp
+    {
+        public IntPtr Hwnd;
+        public uint Func;
+        public string From;
+        public string? To;
+        public ushort Flags;
+        [MarshalAs(UnmanagedType.Bool)] public bool AnyAborted;
+        public IntPtr NameMappings;
+        public string? Title;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHFileOperationW(ref ShFileOp op);
+
+    /// <summary>In den Papierkorb. Passt etwas nicht hinein (zu groß, Papierkorb abgeschaltet), fragt Windows vor dem
+    /// endgültigen Löschen nach. Auf Netzlaufwerken und Wechseldatenträgern hat die Oberfläche das schon gesagt.</summary>
+    private static void Recycle(string path)
+    {
+        const ushort FofSilent = 0x4, FofNoConfirmation = 0x10, FofAllowUndo = 0x40, FofNoConfirmMkdir = 0x200, FofWantNukeWarning = 0x4000;
+        var flags = (ushort)(FofSilent | FofNoConfirmation | FofAllowUndo | FofNoConfirmMkdir);
+        if (!IsNetworkPath(path)) flags |= FofWantNukeWarning;
+        var op = new ShFileOp { Hwnd = OwnerWindow, Func = 3 /* FO_DELETE */, From = System.IO.Path.GetFullPath(path) + "\0\0", Flags = flags };
+        var rc = SHFileOperationW(ref op);
+        if (op.AnyAborted) throw new IOException("Löschen abgebrochen.");
+        if (rc != 0) throw new IOException("Die Datei ließ sich nicht löschen (noch geöffnet?).");
     }
 
     public static bool SameVolume(string a, string b) =>
@@ -761,10 +798,7 @@ public sealed class Library : IDisposable
         {
             Guard(p);
             GuardNotRoot(p);
-            if (Directory.Exists(p))
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            else if (File.Exists(p))
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(p, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            if (Directory.Exists(p) || File.Exists(p)) Recycle(p);
             _store.Write(d => DropPaths(d, p));
         }
     }
@@ -1109,6 +1143,8 @@ public sealed class Library : IDisposable
         try
         {
             var dl = DownloadsDir;
+            // Eigener Download-Ordner auf NAS oder USB, der noch nicht da ist: wie die Bibliotheken später neu versuchen
+            if (!Directory.Exists(dl) && S.DownloadsFolder.Length > 0) missing = true;
             if (Directory.Exists(dl) && !IsUnderRoots(dl))
             {
                 var w = new FileSystemWatcher(dl) { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
@@ -1120,7 +1156,7 @@ public sealed class Library : IDisposable
                 _watchers.Add(w);
             }
         }
-        catch (Exception ex) { Log.Error("Watcher", ex); }
+        catch (Exception ex) { Log.Error("Watcher", ex); missing = true; }
         // Während des Aufsetzens beendet (Dispose kam nicht an die Sperre): selbst aufräumen
         if (_disposed)
         {

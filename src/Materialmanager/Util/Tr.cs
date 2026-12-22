@@ -110,6 +110,8 @@ public static class Tr
         ["Gespeichert werden hier nur CSV- und JSON-Dateien."] = "Only CSV and JSON files can be saved here.",
         ["Dieses ffmpeg liegt in einem Ordner, in den jedes Konto schreiben kann. Bitte über „Wählen“ bestätigen."] = "This ffmpeg is in a folder every account can write to. Please confirm it with “Choose”.",
         ["Die Datei ließ sich nicht verschieben (noch geöffnet?)."] = "The file could not be moved (still open?).",
+        ["Die Datei ließ sich nicht löschen (noch geöffnet?)."] = "The file could not be deleted (still open?).",
+        ["Löschen abgebrochen."] = "Deleting cancelled.",
         ["Ordner bitte über „Ändern“ wählen."] = "Please choose the folder with “Change”.",
         ["Den Slicer bitte über „Wählen“ auswählen."] = "Please choose the slicer with “Choose”.",
         ["ffmpeg bitte aus der Liste oder über „Wählen“ auswählen."] = "Please pick ffmpeg from the list or with “Choose”.",

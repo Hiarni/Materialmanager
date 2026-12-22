@@ -109,6 +109,7 @@ public sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        Files.Library.OwnerWindow = Handle;
         ApplyTheme(_host.Store.Read(d => d.Settings.Theme));
     }
 
