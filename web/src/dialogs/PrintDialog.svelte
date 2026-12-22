@@ -9,7 +9,7 @@
   import { sameType } from '../lib/match'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
-  import { money } from '../lib/util'
+  import { money, stageLabel } from '../lib/util'
   import { t, locale } from '../lib/i18n.svelte'
 
   const req = app.printDialog!
@@ -103,7 +103,7 @@
     const p: string[] = []
     if (!printer) p.push(t('Kein Drucker gewählt.'))
     else if (printer.link !== 'online') p.push(t('{name} ist nicht verbunden.', { name: printer.name }))
-    else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: printer.stage }))
+    else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: stageLabel(printer.stage) }))
     p.push(...nozzleIssues)
     if (info && !current?.sliced) p.push(t('Diese Platte ist nicht geslict.'))
     const checkedSlots = new Set<string>()

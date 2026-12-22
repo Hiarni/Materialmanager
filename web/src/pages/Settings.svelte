@@ -5,7 +5,7 @@
   import type { ChangelogEntry, FfmpegStatus, Settings, Spool } from '../lib/types'
   import { parseCsv, uid } from '../lib/util'
   import { BRAND_NAMES } from '../lib/filaments'
-  import { t, tn, locale } from '../lib/i18n.svelte'
+  import { t, tn, locale, numLocale } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
 
   const s = $derived(app.data.settings)
@@ -317,7 +317,7 @@
   const earlier = $derived(changelog.filter((c) => c !== currentEntry))
   const earlierShown = $derived(showAllEarlier ? earlier : earlier.slice(0, 5))
 
-  const mb = (n: number) => (n / 1048576).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB'
+  const mb = (n: number) => (n / 1048576).toLocaleString(numLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB'
   function checkedText(iso: string | null | undefined) {
     if (!iso) return t('Noch nicht geprüft')
     const d = new Date(iso)
@@ -797,7 +797,7 @@
             </div>
           </div>
           <div class="line sub">
-            <div class="grow"><strong>{t('Höchstens so viel Platz')}</strong><span class="muted small">{t('Wird es mehr, gehen die ältesten Aufnahmen zuerst. 0 ohne Grenze. Belegt: {gb} GB in {n} Aufnahmen.', { gb: (videoBytes / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: 1 }), n: (app.data.videos ?? []).length })}</span></div>
+            <div class="grow"><strong>{t('Höchstens so viel Platz')}</strong><span class="muted small">{t('Wird es mehr, gehen die ältesten Aufnahmen zuerst. 0 ohne Grenze. Belegt: {gb} GB in {n} Aufnahmen.', { gb: (videoBytes / 1024 ** 3).toLocaleString(numLocale(), { maximumFractionDigits: 1 }), n: (app.data.videos ?? []).length })}</span></div>
             <div class="input-group w">
               <input class="input num" type="number" min="0" step="1" value={s.recordMaxGb} onchange={(e) => save({ recordMaxGb: Math.max(0, num(e)) })} />
               <span class="unit">GB</span>

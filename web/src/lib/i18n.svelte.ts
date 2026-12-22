@@ -31,9 +31,14 @@ export function tn(n: number, one: string, many: string, vars?: Record<string, s
   return t(n === 1 ? one : many, { n, ...vars })
 }
 
-/** Gebietsschema für Datum, Zeit und Zahlen. */
+/** Gebietsschema für Datum und Zeit (Österreich: „Jänner“). */
 export function locale(): string {
   return i18n.lang === 'en' ? 'en-GB' : 'de-AT'
+}
+
+/** Gebietsschema für Zahlen: überall 1.234,5 bzw. 1,234.5 (de-AT trennte Tausender mit Leerzeichen). */
+export function numLocale(): string {
+  return i18n.lang === 'en' ? 'en-GB' : 'de-DE'
 }
 
 export function setLang(lang: string | null | undefined) {

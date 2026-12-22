@@ -9,6 +9,7 @@
   import type { FileEntry, Spool } from '../lib/types'
   import { grams, kg, pct, spoolTitle, colorFamily, FAMILY_SWATCH, stageLabel, duration, eta, shortDuration, money, fileStem, lowLimit } from '../lib/util'
   import { t, tn, locale } from '../lib/i18n.svelte'
+  import { isConsumption, fileSec } from '../lib/insights'
 
   let queue = $state<FileEntry[]>([])
   let hover = $state<Spool | null>(null)
@@ -36,7 +37,7 @@
     const out: { day: string; g: number; label: string }[] = []
     const map = new Map<string, number>()
     for (const u of app.data.usage) {
-      if (u.kind === 'weigh' || u.grams <= 0) continue
+      if (!isConsumption(u)) continue
       const d = u.at.slice(0, 10)
       map.set(d, (map.get(d) ?? 0) + u.grams)
     }
@@ -61,7 +62,7 @@
   )
   const weeks = (d: number) => (d < 1 ? t('heute') : d < 14 ? tn(Math.round(d), 'in {n} Tag', 'in {n} Tagen') : t('in {n} Wochen', { n: Math.round(d / 7) }))
   const running = $derived(app.printerList.filter((p) => p.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(p.stage)))
-  const queueTime = $derived(queue.reduce((a, q) => a + (q.info?.printSec ?? 0), 0))
+  const queueTime = $derived(queue.reduce((a, q) => a + fileSec(q), 0))
 
   function jobThumb(printerId: string) {
     return app.data.jobs.filter((j) => j.printerId === printerId && j.result === 'running').at(-1)?.thumb
@@ -148,7 +149,7 @@
     {#if app.maintDue.length}
       <button class="review panel" onclick={() => app.go('printers')}>
         <Icon name="settings" size={18} />
-        <span class="grow"><strong>{tn(app.maintDue.length, 'Eine Wartung ist fällig', '{n} Wartungen sind fällig')}</strong><br /><span class="muted small">{app.maintDue.map((m) => m.name).slice(0, 3).join(', ')}</span></span>
+        <span class="grow"><strong>{tn(app.maintDue.length, 'Eine Wartung ist fällig', '{n} Wartungen sind fällig')}</strong><br /><span class="muted small">{app.maintDue.map((m) => t(m.name)).slice(0, 3).join(', ')}</span></span>
         <span class="btn sm">{t('Ansehen')}</span>
       </button>
     {/if}
@@ -233,7 +234,7 @@
               <button class="nx" onclick={() => app.go('queue')} title={q.name}>
                 <div class="nimg"><FileThumb entry={q} /><span class="pos">{i + 1}</span></div>
                 <span class="ellipsis small">{fileStem(q.name)}</span>
-                <span class="faint small num">{shortDuration(q.info?.printSec)}</span>
+                <span class="faint small num">{shortDuration(fileSec(q))}</span>
               </button>
             {/each}
           </div>

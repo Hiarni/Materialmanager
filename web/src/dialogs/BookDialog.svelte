@@ -6,7 +6,7 @@
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import type { FileEntry, JobFilament, ModelInfo, PrintJob } from '../lib/types'
   import { matchStock } from '../lib/match'
-  import { grams, duration, fileStem, pct, spoolTitle } from '../lib/util'
+  import { grams, duration, fileStem, pct, spoolTitle, localIso } from '../lib/util'
   import { t } from '../lib/i18n.svelte'
 
   const req = app.bookDialog!
@@ -68,8 +68,8 @@
           name: fileStem(entry.name) + (copies > 1 ? ` (${copies}×)` : ''),
           filePath: req.path,
           printerId: null,
-          startedAt: new Date(now.getTime() - sec * 1000).toISOString().slice(0, 19),
-          endedAt: now.toISOString().slice(0, 19),
+          startedAt: localIso(new Date(now.getTime() - sec * 1000)),
+          endedAt: localIso(now),
           durationSec: sec || null,
           result,
           plate,

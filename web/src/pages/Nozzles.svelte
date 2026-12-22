@@ -9,7 +9,7 @@
   import type { Nozzle } from '../lib/types'
   import { abrasiveOk, hoursText, mm, nozzleHours, nozzleType, NOZZLE_POSITIONS, sameType, stateLabel } from '../lib/nozzles'
   import { t } from '../lib/i18n.svelte'
-  import { date, money, relative } from '../lib/util'
+  import { date, money, relative, num } from '../lib/util'
   import { compareUrl } from '../lib/filaments'
 
   type Filter = 'all' | 'installed' | 'spare' | 'retired'
@@ -49,7 +49,7 @@
       if (!items.length) continue
       const st = app.printers[p.id]
       const reported = (st?.nozzles ?? []).map((x) => x.diameter).filter(Boolean)
-      out.push({ id: 'p' + p.id, title: t('Eingebaut in {name}', { name: p.name }), sub: reported.length ? t('Der Drucker meldet: {list}', { list: reported.map((d) => d + ' mm').join(', ') }) : undefined, items })
+      out.push({ id: 'p' + p.id, title: t('Eingebaut in {name}', { name: p.name }), sub: reported.length ? t('Der Drucker meldet: {list}', { list: reported.map((d) => num(parseFloat(d ?? ''), 2) + ' mm').join(', ') }) : undefined, items })
     }
     const orphan = shown.filter((n) => n.state === 'installed' && !app.data.printers.some((p) => p.id === n.printerId))
     if (orphan.length) out.push({ id: 'orphan', title: t('Eingebaut in einem gelöschten Drucker'), items: orphan })

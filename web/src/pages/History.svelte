@@ -5,7 +5,7 @@
   import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
-  import { groupJobs, groupProjects, yearReview, type GroupStat } from '../lib/insights'
+  import { groupJobs, groupProjects, yearReview, isFailed, isConsumption, type GroupStat } from '../lib/insights'
   import { t, tn, locale } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
@@ -63,7 +63,7 @@
   const jobs = $derived(
     [...app.data.jobs]
       .filter((j) => inRange(j.startedAt))
-      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? j.result !== 'finished' && j.result !== 'running' : j.result === filter))
+      .filter((j) => filter === 'all' || (filter === 'open' ? !j.booked && j.result !== 'running' && j.filaments.some((f) => f.grams > 0) : filter === 'failed' ? isFailed(j) : j.result === filter))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
   )
 
@@ -75,7 +75,9 @@
     const ok = done.filter((j) => j.result === 'finished' && j.rating !== 'bad').length
     const rejected = done.filter((j) => j.result === 'finished' && j.rating === 'bad').length
     const hours = done.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
-    const consumed = usage.filter((u) => u.kind !== 'weigh' && u.grams > 0)
+    // Erfolgsquote wie bei Marken und Material: abgebrochene Drucke zählen nicht mit
+    const rated = done.filter((j) => j.result !== 'cancelled').length
+    const consumed = usage.filter(isConsumption)
     const g = consumed.reduce((a, u) => a + u.grams, 0)
     let cost = 0
     const byMat = new Map<string, number>()
@@ -93,10 +95,10 @@
       const mo = u.at.slice(0, 7)
       byMonth.set(mo, (byMonth.get(mo) ?? 0) + u.grams)
     }
-    const failedG = app.data.jobs.filter((j) => j.result === 'failed' && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
+    const failedG = app.data.jobs.filter((j) => isFailed(j) && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
     const months = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
     return {
-      count: done.length, ok, rejected, rate: done.length ? Math.round((ok / done.length) * 100) : null, hours, g, cost, failedG,
+      count: done.length, ok, rejected, rate: rated ? Math.round((ok / rated) * 100) : null, hours, g, cost, failedG,
       energy: energyCost(hours * 3600),
       byMat: [...byMat.entries()].sort((a, b) => b[1] - a[1]),
       byFam: [...byFam.entries()].sort((a, b) => b[1] - a[1]),
@@ -204,9 +206,10 @@
         </div>
       {:else}
         <ul class="jobs">
-          {#each jobs as j (j.id)}
+          <!-- Bei tausenden Drucken nur die neuesten 600 zeigen (wie die Buchungen), Bilder erst beim Hinscrollen -->
+          {#each jobs.slice(0, 600) as j (j.id)}
             <li class="job panel">
-              <div class="th">{#if j.thumb}<img src={j.thumb} alt="" />{:else}<Icon name="cube" size={26} stroke={1.3} />{/if}</div>
+              <div class="th">{#if j.thumb}<img src={j.thumb} alt="" loading="lazy" />{:else}<Icon name="cube" size={26} stroke={1.3} />{/if}</div>
               <div class="grow main">
                 <strong class="ellipsis">{j.name}</strong>
                 <span class="muted small">{date(j.startedAt, true)}{j.durationSec ? `, ${duration(j.durationSec)}` : ''}{j.printerId ? `, ${app.data.printers.find((p) => p.id === j.printerId)?.name ?? ''}` : ''}</span>

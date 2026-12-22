@@ -15,8 +15,10 @@
 
   let box: HTMLDivElement
   $effect(() => {
+    // Ohne Eingabefeld und Hauptknopf (z. B. Löschen bestätigen) den Dialog selbst: sonst bleibt der Fokus
+    // auf dem Knopf dahinter, Esc schließt nichts und Enter öffnet die Nachfrage ein zweites Mal
     const first = box?.querySelector<HTMLElement>('[autofocus], input, select, textarea, button.primary')
-    first?.focus()
+    ;(first ?? box)?.focus()
   })
 
   function key(e: KeyboardEvent) {
@@ -29,7 +31,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="backdrop" onmousedown={(e) => e.target === e.currentTarget && onclose()} onkeydown={key}>
-  <div class="modal" style:width="{width}px" bind:this={box} role="dialog" aria-modal="true" aria-label={title}>
+  <div class="modal" style:width="{width}px" bind:this={box} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <header>
       <div class="grow">
         <h2>{title}</h2>

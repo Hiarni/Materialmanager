@@ -29,8 +29,10 @@ export function matchStock(needs: FilamentUse[], spools: Spool[]): StockMatch[] 
       .sort((a, b) => a.d - b.d || b.s.remaining - a.s.remaining)
     const best = candidates.find((c) => c.d < 40 && c.s.remaining - (taken.get(c.s.id) ?? 0) >= need.grams) ?? candidates[0]
     if (!best) return { need, spool: null, enough: false, close: false }
+    // Was andere Bedarfe schon von dieser Spule beanspruchen, fehlt diesem
+    const free = best.s.remaining - (taken.get(best.s.id) ?? 0)
     taken.set(best.s.id, (taken.get(best.s.id) ?? 0) + need.grams)
     const close = best.d < 40
-    return { need, spool: best.s, enough: close && best.s.remaining >= need.grams, close }
+    return { need, spool: best.s, enough: close && free >= need.grams, close }
   })
 }

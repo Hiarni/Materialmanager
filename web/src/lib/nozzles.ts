@@ -1,6 +1,6 @@
 // Düsen und Hotends: Vorlagen, Vorschläge und Berechnungen
 import type { Nozzle, PrintJob } from './types'
-import { t, locale } from './i18n.svelte'
+import { t, numLocale } from './i18n.svelte'
 
 export const NOZZLE_MATERIALS = ['Gehärteter Stahl', 'Edelstahl', 'Wolframkarbid', 'Messing', 'Kupfer vernickelt']
 export const NOZZLE_FLOWS = ['Standard', 'Hochfluss']
@@ -27,7 +27,7 @@ export const NOZZLE_PRESETS: { label: string; v: Partial<Nozzle> }[] = [
 ]
 
 export function mm(d: number): string {
-  return `${d.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 2 })} mm`
+  return `${d.toLocaleString(numLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 2 })} mm`
 }
 
 export function nozzleTitle(n: Pick<Nozzle, 'diameter' | 'material'>): string {
@@ -59,5 +59,5 @@ export const sameType = (a: Nozzle, b: Nozzle) =>
   Math.abs(a.diameter - b.diameter) < 0.001 && a.material.toLowerCase() === b.material.toLowerCase() && (a.flow || 'Standard') === (b.flow || 'Standard')
 
 export function hoursText(h: number): string {
-  return h < 10 ? `${h.toLocaleString(locale(), { maximumFractionDigits: 1 })} h` : `${Math.round(h).toLocaleString(locale())} h`
+  return h < 10 ? `${h.toLocaleString(numLocale(), { maximumFractionDigits: 1 })} h` : `${Math.round(h).toLocaleString(numLocale())} h`
 }

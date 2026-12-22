@@ -349,7 +349,7 @@
                 {@const sp = tr.spoolId ? app.spoolsById.get(tr.spoolId) : null}
                 <button class="tray" class:active={tr.active} onclick={() => (assign = tr)}>
                   <SpoolGraphic colors={tr.empty ? ['#555'] : sp ? sp.colors : tr.colors} pct={tr.empty ? 0 : sp ? pct(sp) : 0.8} size={78} empty={tr.empty} active={tr.active} />
-                  {#if tr.empty}<span class="faint small">{t('leer')}</span>{:else}<strong class="small">{tr.type}</strong><span class="muted small ellipsis">{sp ? `#${sp.number} ${sp.colorName}` : t('nicht zugeordnet')}</span>{/if}
+                  {#if tr.empty}<span class="faint small">{t('leer')}</span>{:else}<strong class="small">{tr.type}</strong><span class="muted small ellipsis">{sp ? `#${sp.number} ${t(sp.colorName)}` : t('nicht zugeordnet')}</span>{/if}
                 </button>
               {/each}
             </div>

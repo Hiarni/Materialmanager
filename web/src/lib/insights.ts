@@ -1,8 +1,16 @@
 // Auswertungen, die nur aus vorhandenen Daten rechnen: Kosten je Datei, „Reicht die Spule?“,
 // Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
-import type { FilamentUse, PrintJob, PrinterStatus, Settings, Spool, TrayState, UsageEntry } from './types'
+import type { FileEntry, FilamentUse, PrintJob, PrinterStatus, Settings, Spool, TrayState, UsageEntry } from './types'
 import { colorDistance } from './util'
 import { sameType } from './match'
+
+/** Verbrauch: gedruckt oder von Hand gebucht. Wiegen und RFID-Abgleich sind Korrekturen, kein Verbrauch. */
+export const isConsumption = (u: UsageEntry) => u.grams > 0 && u.kind !== 'weigh' && u.kind !== 'rfid'
+
+/** Gedruckt wird die erste geslicte Platte: Zeit und Gewicht einer Datei überall von ihr, nie die Summe aller Platten. */
+export const plateOf = (e: FileEntry) => e.info?.plates.find((x) => x.sliced)
+export const fileSec = (e: FileEntry) => plateOf(e)?.printSec ?? e.info?.printSec ?? 0
+export const fileGrams = (e: FileEntry) => plateOf(e)?.grams ?? e.info?.grams ?? 0
 
 // ------------------------------------------------------------------ Kosten
 
@@ -132,7 +140,7 @@ export function forecasts(spools: Spool[], usage: UsageEntry[], days: number, no
   const byId = new Map(spools.map((s) => [s.id, s]))
   const used = new Map<string, number>()
   for (const u of usage) {
-    if (u.grams <= 0 || u.kind === 'weigh' || u.kind === 'rfid') continue
+    if (!isConsumption(u)) continue
     if (new Date(u.at).getTime() < from) continue
     const s = byId.get(u.spoolId)
     if (!s) continue
@@ -295,7 +303,7 @@ export interface YearReview {
 export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], spools: Spool[], spoolsById: Map<string, Spool>, st: Settings): YearReview {
   const y = String(year)
   const js = jobs.filter((j) => j.startedAt.startsWith(y) && j.result !== 'running')
-  const us = usage.filter((u) => u.at.startsWith(y) && u.grams > 0 && u.kind !== 'weigh')
+  const us = usage.filter((u) => u.at.startsWith(y) && isConsumption(u))
   const months = new Map<string, number>()
   for (const j of js) months.set(j.startedAt.slice(0, 7), (months.get(j.startedAt.slice(0, 7)) ?? 0) + 1)
   const mat = new Map<string, number>()

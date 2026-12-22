@@ -1,10 +1,10 @@
 import type { Spool } from './types'
-import { t, locale, i18n } from './i18n.svelte'
+import { t, locale, numLocale, i18n } from './i18n.svelte'
 
 // Zahlenformate je Sprache (Deutsch: 1.234,5 · Englisch: 1,234.5)
 const fmts = new Map<string, Intl.NumberFormat[]>()
 function nfs(): Intl.NumberFormat[] {
-  const l = i18n.lang === 'en' ? 'en-GB' : 'de-DE'
+  const l = numLocale()
   let f = fmts.get(l)
   if (!f) {
     f = [
@@ -38,7 +38,7 @@ export function num(n: number | null | undefined, digits = 0): string {
 export function money(v: number | null | undefined, currency = 'EUR'): string {
   if (v == null || isNaN(v)) return '–'
   try {
-    return new Intl.NumberFormat(i18n.lang === 'en' ? 'en-GB' : 'de-DE', { style: 'currency', currency }).format(v)
+    return new Intl.NumberFormat(numLocale(), { style: 'currency', currency }).format(v)
   } catch {
     return nf2.format(v) + ' ' + currency
   }
@@ -46,9 +46,11 @@ export function money(v: number | null | undefined, currency = 'EUR'): string {
 
 export function duration(sec: number | null | undefined): string {
   if (sec == null || sec <= 0) return '–'
-  const d = Math.floor(sec / 86400)
-  const h = Math.floor((sec % 86400) / 3600)
-  const m = Math.round((sec % 3600) / 60)
+  // Erst auf ganze Minuten runden, dann teilen: sonst „1 Std 60 Min“ bei 7190 s
+  const tm = Math.round(sec / 60)
+  const d = Math.floor(tm / 1440)
+  const h = Math.floor((tm % 1440) / 60)
+  const m = tm % 60
   if (d > 0) return t('{d} T {h} Std', { d, h })
   if (h > 0) return m > 0 ? t('{h} Std {m} Min', { h, m }) : t('{h} Std', { h })
   return t('{m} Min', { m: Math.max(1, m) })
@@ -56,8 +58,9 @@ export function duration(sec: number | null | undefined): string {
 
 export function shortDuration(sec: number | null | undefined): string {
   if (sec == null || sec <= 0) return '–'
-  const h = Math.floor(sec / 3600)
-  const m = Math.round((sec % 3600) / 60)
+  const tm = Math.round(sec / 60)
+  const h = Math.floor(tm / 60)
+  const m = tm % 60
   return h > 0 ? `${h}:${String(m).padStart(2, '0')} h` : `${m} min`
 }
 
@@ -87,6 +90,12 @@ export function relative(iso: string | null | undefined): string {
   if (days === 1) return t('gestern')
   if (days < 30) return t('vor {n} Tagen', { n: days })
   return date(iso)
+}
+
+/** Lokale Zeit als „JJJJ-MM-TTThh:mm:ss“ wie im Programm (toISOString wäre UTC und um 1–2 Stunden verschoben). */
+export function localIso(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 
 export function today(): string {

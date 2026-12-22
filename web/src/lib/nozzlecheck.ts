@@ -1,7 +1,7 @@
 // Passt die Düse zur Datei? Durchmesser aus der 3MF gegen die eingebaute Düse,
 // und ob Edelstahl für CF/GF-Filament (abrasiv) reicht.
 import type { ModelInfo, Nozzle, PrinterStatus } from './types'
-import { t, locale } from './i18n.svelte'
+import { t, numLocale } from './i18n.svelte'
 
 /** CF- oder GF-Filament schleift die Düse ab (PLA-CF, PAHT-CF, PETG-GF …). */
 export const abrasive = (type: string) => /\b(CF|GF)\d*\b/i.test(type)
@@ -19,7 +19,7 @@ const parseMm = (v: string | number | null | undefined) => {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(',', '.'))
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null
 }
-const mm = (n: number) => `${n.toLocaleString(locale())} mm`
+const mm = (n: number) => `${n.toLocaleString(numLocale())} mm`
 
 const and = () => ' ' + t('und') + ' '
 

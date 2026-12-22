@@ -7,18 +7,20 @@
   import { shopUrlFor } from '../lib/filaments'
   import { grams, pct, spoolTitle, date, relative, money, pricePerKg, meters, num, lowLimit, dryState } from '../lib/util'
   import { t, tn } from '../lib/i18n.svelte'
+  import { isConsumption } from '../lib/insights'
 
   let { id }: { id: string } = $props()
 
   const s = $derived(app.spoolsById.get(id))
   const slot = $derived(s ? app.slotOf(s.id) : null)
   const usage = $derived(app.data.usage.filter((u) => u.spoolId === id).sort((a, b) => b.at.localeCompare(a.at)))
-  const used30 = $derived(usage.filter((u) => u.kind !== 'weigh' && Date.now() - new Date(u.at).getTime() < 30 * 86400000).reduce((a, u) => a + Math.max(0, u.grams), 0))
+  const used30 = $derived(usage.filter((u) => isConsumption(u) && Date.now() - new Date(u.at).getTime() < 30 * 86400000).reduce((a, u) => a + u.grams, 0))
   const prints = $derived(usage.filter((u) => u.kind === 'print').length)
   const mat = $derived(s ? app.info?.catalog.materials.find((m) => m.name.toLowerCase() === s.material.toLowerCase()) : undefined)
   const density = $derived(s?.density ?? mat?.density ?? 1.24)
   const value = $derived(s && s.price != null ? (s.price * s.remaining) / s.netWeight : null)
-  const daysLeft = $derived(used30 > 0 && s ? Math.round(s.remaining / (used30 / 30)) : null)
+  // Dieselbe Prognose wie die Spalte „Leer in“ der Spulenliste
+  const daysLeft = $derived.by(() => { const d = s ? app.forecastOf(s)?.days : null; return d != null ? Math.round(d) : null })
 
   const kindLabel: Record<string, string> = { print: t('Druck'), manual: t('Von Hand'), weigh: t('Gewogen'), rfid: t('AMS (RFID)') }
   const dry = $derived(s && app.data.settings.dryReminder ? dryState(s, app.data.settings) : null)

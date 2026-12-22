@@ -1,5 +1,5 @@
 import { call, on, inApp } from './api'
-import { dryState, lowLimit } from './util'
+import { dryState, lowLimit, today } from './util'
 import { forecasts, sortKey } from './insights'
 import { setLang, t } from './i18n.svelte'
 import type { AppInfo, AppState, Nozzle, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
@@ -248,7 +248,7 @@ class AppStore {
       nozzle: {
         id: Math.random().toString(16).slice(2, 14), number: 0, kind: 'hotend', brand: 'Bambu Lab', diameter: 0.4, material: 'Gehärteter Stahl',
         flow: 'Standard', fits: this.data.printers[0]?.model ?? '', state: 'new', printerId: null, position: '', installedAt: null, hours: 0,
-        price: null, purchaseDate: new Date().toISOString().slice(0, 10), shopUrl: '', location: '', notes: '',
+        price: null, purchaseDate: today(), shopUrl: '', location: '', notes: '',
         createdAt: '', updatedAt: '', log: [], ...base,
       },
     }
@@ -266,7 +266,7 @@ class AppStore {
       spool: {
         id: Math.random().toString(16).slice(2, 14), number: 0, brand: '', material: 'PLA', variant: '', colorName: '',
         colors: ['#FFFFFF'], diameter: 1.75, netWeight: s.defaultNetWeight, spoolWeight: s.defaultSpoolWeight,
-        remaining: s.defaultNetWeight, price: null, purchaseDate: new Date().toISOString().slice(0, 10), shop: '', shopUrl: '', location: s.locations[0] ?? '',
+        remaining: s.defaultNetWeight, price: null, purchaseDate: today(), shop: '', shopUrl: '', location: s.locations[0] ?? '',
         lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null, notes: '', status: 'active', favorite: false,
         rfidUuid: null, trayInfoIdx: null, openedAt: null, driedAt: null, tags: [], createdAt: '', updatedAt: '', lastUsedAt: null,
         ...base,

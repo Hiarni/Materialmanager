@@ -13,7 +13,7 @@
   import { fileMenu, rename, remove, newFolder, enqueue, picker, displayName, moveTo, reportDuplicates } from '../lib/fileActions.svelte'
   import { renderThumb } from '../lib/render3d'
   import { shortDuration, grams, bytes, date, debounce, money } from '../lib/util'
-  import { averagePrices, fileCost } from '../lib/insights'
+  import { averagePrices, fileCost, plateOf, fileSec, fileGrams } from '../lib/insights'
   import { t, tn } from '../lib/i18n.svelte'
 
   const firstLib = $derived(app.roots.find((r) => r.kind === 'library')?.path ?? app.roots[0]?.path ?? '')
@@ -61,7 +61,7 @@
   const avg = $derived(averagePrices(app.data.spools))
   const costOf = (e: FileEntry) => {
     if (e.isDir || !e.info) return null
-    const p = e.info.plates.find((x) => x.sliced)
+    const p = plateOf(e)
     return fileCost((p?.filaments ?? e.info.filaments).filter((f) => f.grams > 0), p?.printSec ?? e.info.printSec, app.data.spools, app.data.settings, avg)
   }
 
@@ -146,12 +146,15 @@
       name: (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }),
       date: (a, b) => b.modified.localeCompare(a.modified),
       size: (a, b) => b.size - a.size,
-      time: (a, b) => (b.info?.printSec ?? 0) - (a.info?.printSec ?? 0),
+      time: (a, b) => fileSec(b) - fileSec(a),
     }
     return [...list].sort(cmp[sort])
   })
   const folders = $derived(results ? [] : (listing?.folders ?? []))
   const all = $derived([...folders, ...entries])
+  // Kosten einmal je Liste: im Sortieren und in jeder Zelle neu gerechnet fror die Ansicht bei tausenden Dateien ein
+  const costs = $derived(new Map(all.map((e) => [e.path, costOf(e)])))
+  const costFor = (e: FileEntry) => (costs.has(e.path) ? costs.get(e.path)! : costOf(e))
 
   // STL/OBJ-Vorschaubilder im Hintergrund rendern
   $effect(() => {
@@ -299,11 +302,11 @@
     { id: 'name', label: t('Name'), fixed: true, sort: dirsFirst((a, b) => a.name.localeCompare(b.name)) },
     { id: 'filament', label: t('Filament'), width: 120 },
     { id: 'types', label: t('Material'), width: 120, hidden: true },
-    { id: 'time', label: t('Druckzeit'), width: 100, align: 'right', sort: dirsFirst((a, b) => (a.info?.printSec ?? 0) - (b.info?.printSec ?? 0)) },
-    { id: 'grams', label: t('Gewicht'), width: 90, align: 'right', sort: dirsFirst((a, b) => (a.info?.grams ?? 0) - (b.info?.grams ?? 0)) },
+    { id: 'time', label: t('Druckzeit'), width: 100, align: 'right', sort: dirsFirst((a, b) => fileSec(a) - fileSec(b)) },
+    { id: 'grams', label: t('Gewicht'), width: 90, align: 'right', sort: dirsFirst((a, b) => fileGrams(a) - fileGrams(b)) },
     { id: 'plates', label: t('Platten'), width: 80, align: 'right', hidden: true },
     { id: 'printer', label: t('Drucker||einer'), width: 100, hidden: true },
-    { id: 'cost', label: t('Kosten'), width: 90, align: 'right', sort: dirsFirst((a, b) => (costOf(a)?.total ?? 0) - (costOf(b)?.total ?? 0)) },
+    { id: 'cost', label: t('Kosten'), width: 90, align: 'right', sort: dirsFirst((a, b) => (costFor(a)?.total ?? 0) - (costFor(b)?.total ?? 0)) },
     { id: 'project', label: t('Projekt'), width: 140, sort: dirsFirst((a, b) => (a.note?.project ?? '').localeCompare(b.note?.project ?? '')) },
     { id: 'printed', label: t('Gedruckt'), width: 90, align: 'right', hidden: true, sort: dirsFirst((a, b) => (a.note?.printed ?? 0) - (b.note?.printed ?? 0)) },
     { id: 'note', label: t('Notiz und Schlagworte'), width: 200, hidden: true },
@@ -404,7 +407,7 @@
         {#if coll && results}
           <Icon name={coll.kind === 'project' ? 'folder2' : 'tag'} size={16} />
           <strong>{coll.kind === 'tag' ? '#' : ''}{coll.name}</strong>
-          <span class="muted">{tn(results.length, '{n} Datei', '{n} Dateien')}{(() => { const sum = results.reduce((a, x) => a + (costOf(x)?.total ?? 0), 0); return sum > 0 ? t(', zusammen etwa {x}', { x: money(sum, app.data.settings.currency) }) : '' })()}</span>
+          <span class="muted">{tn(results.length, '{n} Datei', '{n} Dateien')}{(() => { const sum = results.reduce((a, x) => a + (costFor(x)?.total ?? 0), 0); return sum > 0 ? t(', zusammen etwa {x}', { x: money(sum, app.data.settings.currency) }) : '' })()}</span>
           <button class="btn sm ghost" onclick={renameColl}><Icon name="edit" size={14} /> {t('Umbenennen')}</button>
           <button class="btn sm ghost" onclick={() => { coll = null; results = null }}>{t('Schließen')}</button>
         {:else if results}
@@ -493,8 +496,8 @@
                 <div class="name">{displayName(e)}</div>
                 {#if !e.isDir}
                   <div class="meta faint small num">
-                    {#if e.info?.printSec}<span><Icon name="clock" size={12} /> {shortDuration(e.info.printSec)}</span>{/if}
-                    {#if e.info?.grams}<span><Icon name="weight" size={12} /> {grams(e.info.grams)}</span>{/if}
+                    {#if fileSec(e)}<span><Icon name="clock" size={12} /> {shortDuration(fileSec(e))}</span>{/if}
+                    {#if fileGrams(e)}<span><Icon name="weight" size={12} /> {grams(fileGrams(e))}</span>{/if}
                     {#if !e.info?.printSec && !e.info?.grams}<span>{e.ext.toUpperCase()}, {bytes(e.size)}</span>{/if}
                     {#if e.note?.printed}<span title={t('{n}× gedruckt', { n: e.note.printed })}><Icon name="check" size={12} /> {e.note.printed}</span>{/if}
                   </div>
@@ -519,12 +522,12 @@
               {:else if c === 'name'}<strong>{displayName(e)}</strong>{#if !e.isDir}<span class="faint small"> .{e.ext}</span>{/if}
               {:else if c === 'filament'}{#each (e.info?.filaments ?? []).slice(0, 8) as f}<span class="swatch" style:background={f.color} style="margin-right:3px" title={f.type}></span>{/each}
               {:else if c === 'types'}<span class="muted">{[...new Set((e.info?.filaments ?? []).map((f) => f.type))].join(', ')}</span>
-              {:else if c === 'time'}<span class="num">{e.isDir ? '' : shortDuration(e.info?.printSec)}</span>
-              {:else if c === 'grams'}<span class="num">{e.isDir ? '' : grams(e.info?.grams)}</span>
+              {:else if c === 'time'}<span class="num">{e.isDir ? '' : shortDuration(fileSec(e))}</span>
+              {:else if c === 'grams'}<span class="num">{e.isDir ? '' : grams(fileGrams(e))}</span>
               {:else if c === 'plates'}<span class="num muted">{e.info?.plates?.length || ''}</span>
               {:else if c === 'printer'}<span class="muted">{e.info?.printerModel ?? ''}</span>
               {:else if c === 'printed'}<span class="num muted">{e.note?.printed ? `${e.note.printed}×` : ''}</span>
-              {:else if c === 'cost'}{@const k = costOf(e)}<span class="num" class:muted={k?.estimated} title={k ? t('Material {x}', { x: money(k.material, app.data.settings.currency) }) + (k.energy ? t(', Strom {x}', { x: money(k.energy, app.data.settings.currency) }) : '') + (k.estimated ? ` (${t('teils Durchschnittspreis')})` : '') : ''}>{k && k.total > 0 ? (k.estimated || k.unknown ? '≈ ' : '') + money(k.total, app.data.settings.currency) : ''}</span>
+              {:else if c === 'cost'}{@const k = costFor(e)}<span class="num" class:muted={k?.estimated} title={k ? t('Material {x}', { x: money(k.material, app.data.settings.currency) }) + (k.energy ? t(', Strom {x}', { x: money(k.energy, app.data.settings.currency) }) : '') + (k.estimated ? ` (${t('teils Durchschnittspreis')})` : '') : ''}>{k && k.total > 0 ? (k.estimated || k.unknown ? '≈ ' : '') + money(k.total, app.data.settings.currency) : ''}</span>
               {:else if c === 'project'}{#if e.note?.project}<button class="lnk proj" onclick={(ev) => { ev.stopPropagation(); openColl('project', e.note!.project!) }}>{e.note.project}</button>{/if}
               {:else if c === 'note'}<span class="muted">{[...(e.note?.tags ?? []), e.note?.note].filter(Boolean).join(' · ')}</span>
               {:else if c === 'modified'}<span class="muted">{date(e.modified, true)}</span>

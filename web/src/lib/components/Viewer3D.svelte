@@ -14,7 +14,8 @@
   let dims = $state<{ x: number; y: number; z: number } | null>(null)
   let wire = $state(false)
   let cleanup: (() => void) | null = null
-  let mat: THREE.MeshStandardMaterial | null = null
+  // Reaktiv, damit „Gitternetz“ und Farbwechsel das Modell erreichen (sonst lief der Effekt nur einmal mit null)
+  let mat = $state.raw<THREE.MeshStandardMaterial | null>(null)
 
   $effect(() => {
     const p = path

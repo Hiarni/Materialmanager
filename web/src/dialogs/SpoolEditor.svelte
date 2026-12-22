@@ -7,7 +7,7 @@
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
   import { shopUrlFor, BRAND_NAMES, VARIANTS, type CatalogEntry } from '../lib/filaments'
   import type { Spool } from '../lib/types'
-  import { NAMED_COLORS, colorName, grams, meters, date } from '../lib/util'
+  import { NAMED_COLORS, colorName, grams, meters, date, localIso } from '../lib/util'
   import { nozzleOf, normNozzle } from '../lib/insights'
   import { exportStudioProfile } from '../lib/fileActions.svelte'
   import { t } from '../lib/i18n.svelte'
@@ -84,7 +84,7 @@
     // Erster Drucker, der für seine eingesetzte Düse noch keinen Wert hat; sonst eine leere Zeile zum Ausfüllen
     const free = app.data.printers.find((p) => !s.pa!.some((e) => e.printerId === p.id && normNozzle(e.nozzle) === normNozzle(nozzleOf(app.printers[p.id]))))
     const p = free ?? app.data.printers[0]
-    s.pa!.push({ printerId: p.id, nozzle: free ? nozzleOf(app.printers[p.id]) : '', k: 0.02, caliIdx: null, at: new Date().toISOString(), source: 'manual' })
+    s.pa!.push({ printerId: p.id, nozzle: free ? nozzleOf(app.printers[p.id]) : '', k: 0.02, caliIdx: null, at: localIso(), source: 'manual' })
   }
 
   /** K-Liste aufräumen: Düse vereinheitlichen, leere Werte weg; bei doppeltem Drucker/Düse gilt der neueste Wert
@@ -293,7 +293,7 @@
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>
                     {:else}<span class="grow ellipsis">{printerName(e.printerId)}</span>{/if}
                     <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label={t('Düse')} /><span class="unit">mm</span></div>
-                    <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="0.001" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = new Date().toISOString() }} /></div>
+                    <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="0.001" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = localIso() }} /></div>
                     <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? t('von Hand') : e.caliIdx != null ? t('Profil {n}', { n: e.caliIdx }) : t('gelernt')}</span>
                     <button type="button" class="btn icon sm ghost" title={t('Entfernen')} onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
                   </li>
