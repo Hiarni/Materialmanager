@@ -54,7 +54,7 @@
       camOn = false
       frame = null
     }
-    if (lastId !== id) storage = null
+    if (lastId !== id) { storage = null; storagePath = '/' }
     lastId = id
   })
 
@@ -88,9 +88,13 @@
 
   async function loadStorage(path = storagePath) {
     if (!id) return
+    const forId = id
     storageBusy = true
     try {
-      storage = await call<RemoteFile[]>('printer.files', { id, path })
+      const list = await call<RemoteFile[]>('printer.files', { id: forId, path })
+      // Inzwischen anderer Drucker gewählt: die Liste gehört nicht zu ihm (Löschen träfe den falschen)
+      if (forId !== id) return
+      storage = list
       storagePath = path
     } catch (e) {
       app.error(e)

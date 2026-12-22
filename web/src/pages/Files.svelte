@@ -44,10 +44,14 @@
     app.data.fileProjects
     untrack(loadColls)
   })
+  // Nur die Antwort der letzten Anfrage zählt (Suche oder Projekt), eine langsamere ältere wird verworfen
+  let searchSeq = 0
   async function openColl(kind: 'project' | 'tag', name: string) {
     coll = { kind, name }
     query = ''
-    kind === 'project' ? (results = await call<FileEntry[]>('files.inCollection', { project: name })) : (results = await call<FileEntry[]>('files.inCollection', { tag: name }))
+    const my = ++searchSeq
+    const r = await call<FileEntry[]>('files.inCollection', kind === 'project' ? { project: name } : { tag: name })
+    if (my === searchSeq) results = r
   }
   async function renameColl() {
     if (!coll) return
@@ -109,12 +113,16 @@
 
   const runSearch = debounce(async () => {
     const q = query.trim()
+    // Leeres Suchfeld bei offenem Projekt: das Projekt bleibt stehen
+    if (!q && coll) return
+    const my = ++searchSeq
     if (!q && !kind) {
       results = null
       return
     }
     try {
-      results = await call<FileEntry[]>('files.search', { query: q, kind: kind || null })
+      const r = await call<FileEntry[]>('files.search', { query: q, kind: kind || null })
+      if (my === searchSeq) results = r
     } catch (e) {
       app.error(e)
     }

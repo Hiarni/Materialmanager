@@ -397,8 +397,9 @@ public sealed class AppHost : IAsyncDisposable
         {
             settings = d.Settings,
             spools = d.Spools,
-            usage = d.Usage.Count > 5000 ? d.Usage.Skip(d.Usage.Count - 5000).ToList() : d.Usage,
-            jobs = d.Jobs.Count > 1500 ? d.Jobs.Skip(d.Jobs.Count - 1500).ToList() : d.Jobs,
+            // Vollständig: Statistik, Jahresrückblick und Düsenstunden rechnen über alles (die Listen zeigen nur die neuesten)
+            usage = d.Usage,
+            jobs = d.Jobs,
             printers = d.Printers,
             slotLinks = d.SlotLinks,
             brands = d.Brands,

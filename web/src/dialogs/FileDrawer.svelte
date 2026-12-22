@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { app } from '../lib/state.svelte'
   import { call } from '../lib/api'
   import Drawer from '../lib/components/Drawer.svelte'
@@ -7,7 +8,7 @@
   import FileThumb from '../lib/components/FileThumb.svelte'
   import type { FileEntry, ModelInfo, PrintJob } from '../lib/types'
   import { matchStock } from '../lib/match'
-  import { duration, grams, bytes, date, fileStem, debounce, money } from '../lib/util'
+  import { duration, grams, bytes, date, fileStem, money } from '../lib/util'
   import { fileCost } from '../lib/insights'
   import { canPrint, startPrint, enqueue, archive, rename, remove } from '../lib/fileActions.svelte'
   import { t } from '../lib/i18n.svelte'
@@ -27,8 +28,12 @@
   let error = $state('')
 
   async function load() {
+    // Noch nicht gespeicherte Notiz gehört zur vorigen Datei: erst dort ablegen
+    await flushNote()
+    const want = path
     try {
-      const d = await call<{ entry: FileEntry; info: ModelInfo; jobs: PrintJob[]; plateUrl: string }>('files.details', { path })
+      const d = await call<{ entry: FileEntry; info: ModelInfo; jobs: PrintJob[]; plateUrl: string }>('files.details', { path: want })
+      if (want !== path) return   // inzwischen eine andere Datei gewählt
       entry = d.entry
       info = d.info
       jobs = d.jobs
@@ -58,13 +63,26 @@
   const cost = $derived(app.data.settings.showFileCost && info ? fileCost(needs, current?.printSec ?? info.printSec, app.data.spools, app.data.settings) : null)
   const mainColor = $derived(needs[0]?.color ?? info?.filaments[0]?.color ?? '#C9D1DC')
 
-  const saveNote = debounce(async () => {
+  // Die Notiz merkt sich beim Tippen, zu welcher Datei sie gehört; ein Klick auf eine andere Datei schreibt sie nicht dorthin
+  let pendingNote: { path: string; note: string; project: string; tags: string[] } | null = null
+  let noteTimer: ReturnType<typeof setTimeout> | undefined
+  function saveNote() {
+    pendingNote = { path, note, project: project.trim(), tags: tags.split(',').map((x) => x.trim()).filter(Boolean) }
+    clearTimeout(noteTimer)
+    noteTimer = setTimeout(flushNote, 600)
+  }
+  async function flushNote() {
+    clearTimeout(noteTimer)
+    const p = pendingNote
+    pendingNote = null
+    if (!p) return
     try {
-      await call('files.note', { path, note, project: project.trim(), tags: tags.split(',').map((x) => x.trim()).filter(Boolean) })
+      await call('files.note', p)
     } catch (e) {
       app.error(e)
     }
-  }, 600)
+  }
+  onDestroy(() => { flushNote() })
 
   async function toggleFav() {
     if (!entry) return

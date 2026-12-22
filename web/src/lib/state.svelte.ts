@@ -176,8 +176,14 @@ class AppStore {
     this.ready = true
   }
 
+  private reloadSeq = 0
+  private saveChain: Promise<unknown> = Promise.resolve()
+
   async reload() {
-    this.data = await call<AppState>('state.get')
+    // Nur die neueste Antwort übernehmen, eine ältere langsamere setzt sonst Einstellungen zurück
+    const my = ++this.reloadSeq
+    const d = await call<AppState>('state.get')
+    if (my === this.reloadSeq) this.data = d
   }
 
   async loadRoots() {
@@ -190,7 +196,10 @@ class AppStore {
     const next = { ...$state.snapshot(this.data.settings), ...patch } as Settings
     const langChanged = patch.language != null && patch.language !== this.data.settings.language
     this.data.settings = next
-    await call('settings.save', next)
+    // Nacheinander speichern: im Hintergrund parallel könnte der ältere Stand zuletzt geschrieben werden
+    const run = this.saveChain.then(() => call('settings.save', next))
+    this.saveChain = run.catch(() => {})
+    await run
     // Neue Sprache: einmal neu laden, damit auch fest gebaute Listen und Menüs umschalten
     if (langChanged) {
       setLang(next.language)
