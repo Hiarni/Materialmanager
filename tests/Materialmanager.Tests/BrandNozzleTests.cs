@@ -32,6 +32,20 @@ public sealed class BrandTests
     }
 
     [Fact]
+    public void RenamingABrandThatOnlyStandsOnSpoolsRenamesTheSpools()
+    {
+        // z. B. nach dem Einspielen einer alten Sicherung oder einer Spule aus dem AMS
+        var d = new AppData();
+        var s = new Spool { Brand = "Sunlu" };
+        d.Spools.Add(s);
+
+        Inventory.SaveBrandIn(d, "Sunlu", new BrandInfo { Name = "SUNLU" });
+
+        Assert.Equal("SUNLU", s.Brand);
+        Assert.Equal("SUNLU", Assert.Single(d.Brands).Name);
+    }
+
+    [Fact]
     public void ANewBrandWithAnExistingNameIsRefused()
     {
         var d = new AppData();

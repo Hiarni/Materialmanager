@@ -269,6 +269,8 @@ public sealed class Inventory
     public static BrandInfo SaveBrandIn(AppData d, string? oldName, BrandInfo input)
     {
         {
+            // Marken, die bisher nur an Spulen stehen (alte Sicherung, Spule aus dem AMS), erst übernehmen
+            SyncBrands(d);
             var old = string.IsNullOrWhiteSpace(oldName) ? null : d.Brands.FirstOrDefault(b => b.Name.Equals(oldName.Trim(), StringComparison.OrdinalIgnoreCase));
             var clash = d.Brands.FirstOrDefault(b => b.Name.Equals(input.Name, StringComparison.OrdinalIgnoreCase));
             if (clash != null && clash != old) throw new InvalidOperationException($"Die Marke „{clash.Name}“ gibt es schon.");
