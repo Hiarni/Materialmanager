@@ -764,7 +764,7 @@ public sealed class AppHost : IAsyncDisposable
         On("spools.status", p => { Inventory.SetStatus(L(p, "ids"), S(p, "status")); return null; });
         On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });
         On("spools.consume", p => Inventory.Consume(S(p, "id"), D(p, "grams"), "manual", S(p, "note")));
-        On("spools.weigh", p => Inventory.Weigh(S(p, "id"), D(p, "gross"), p.TryGetProperty("tare", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null));
+        On("spools.weigh", p => Store.Write(d => Stocktakes.WeighIn(d, S(p, "id"), D(p, "gross"), p.TryGetProperty("tare", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null)));
         // ---- Inventur
         On("stocktake.start", p => Store.Write(d => Stocktakes.StartIn(d, S(p, "location"))));
         On("stocktake.check", p => Store.Write(d => Stocktakes.CheckIn(d, S(p, "id"),

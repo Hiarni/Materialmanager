@@ -66,12 +66,13 @@ public static class Stocktakes
         return item;
     }
 
-    /// <summary>Wiegen außerhalb der Inventur-Ansicht: hakt nur ab, was an diesen Ort gehört, und trägt nichts um.</summary>
-    public static void WeighIn(AppData d, string spoolId, double gross, double? tare)
+    /// <summary>Wiegen außerhalb der Inventur-Ansicht, am PC wie am Handy: hakt nur ab, was an diesen Ort gehört, und trägt nichts um.</summary>
+    public static Spool WeighIn(AppData d, string spoolId, double gross, double? tare)
     {
         var at = d.Spools.FirstOrDefault(x => x.Id == spoolId)?.Location ?? "";
         if (d.Stocktake is { } st && (st.Location.Length == 0 || Same(at, st.Location) || st.Items.Any(i => i.SpoolId == spoolId))) CheckIn(d, spoolId, gross, tare);
         else Inventory.WeighIn(d, spoolId, gross, tare);
+        return d.Spools.First(x => x.Id == spoolId);
     }
 
     /// <summary>Haken zurück. Eine gewogene Restmenge bleibt, sie ist gemessen.</summary>

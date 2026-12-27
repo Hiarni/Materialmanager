@@ -337,8 +337,6 @@ public sealed class Inventory
         s.Remaining = Math.Round(Math.Max(0, gross - (tare is >= 0 ? tare.Value : s.SpoolWeight)), 1);
     }
 
-    public Spool Weigh(string spoolId, double gross, double? tare) => _store.Write(d => WeighIn(d, spoolId, gross, tare));
-
     public static Spool WeighIn(AppData d, string spoolId, double gross, double? tare)
     {
         var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
