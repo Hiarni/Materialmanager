@@ -123,6 +123,7 @@ public static class Tr
         ["Bitte die Sicherung über „Sicherung einspielen“ wählen."] = "Please choose the backup with “Restore backup”.",
         ["Kopiert, aber das Original ließ sich nicht ganz löschen (Datei noch geöffnet?)."] = "Copied, but the original could not be fully deleted (file still open?).",
         ["Der Download kommt nicht mehr voran. Später noch einmal versuchen."] = "The download has stalled. Please try again later.",
+        ["Der Drucker hat seinen Zustand noch nicht gemeldet. Bitte gleich noch einmal versuchen."] = "The printer has not reported its state yet. Please try again in a moment.",
         ["Der Drucker ist gerade beschäftigt."] = "The printer is busy right now.",
         ["Während des Hochladens hat sich etwas geändert. Der Start wird neu geprüft."] = "Something changed during the upload. The start is being checked again.",
         ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",

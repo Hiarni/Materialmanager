@@ -1,0 +1,103 @@
+using System.Text.Json.Nodes;
+using Materialmanager.Data;
+using Materialmanager.Printer;
+using Xunit;
+
+namespace Materialmanager.Tests;
+
+/// <summary>Unterbrochene Drucke, Antworten auf Befehle, geplante Drucke beim Programmende.</summary>
+public class PrinterResumeTests
+{
+    private static JsonObject J(string s) => (JsonObject)JsonNode.Parse(s)!;
+    private static readonly DateTime Noon = new(2026, 12, 27, 12, 0, 0);
+
+    private static AppData Cut(int percent = 60)
+    {
+        var d = new AppData();
+        d.Spools.Add(new Spool { Id = "s", NetWeight = 1000, Remaining = 1000 });
+        d.Jobs.Add(new PrintJob
+        {
+            Id = "j", PrinterId = "p", Name = "Vase.gcode.3mf", Result = "cancelled", Percent = percent, EndedAt = "2026-12-27T11:50:00", EndSeenAt = "2026-12-27T11:55:00",
+            Filaments = [new JobFilament { Index = 1, SpoolId = "s", Grams = 60 }],
+        });
+        return d;
+    }
+
+    private static PrinterStatus St(string stage = "RUNNING", int percent = 60, string file = "Vase") => new() { Id = "p", Stage = stage, Percent = percent, File = file };
+
+    [Fact]
+    public void AfterAPowerCutTheSamePrintGoesOn()
+    {
+        var d = Cut();
+        PrinterManager.BookIn(d, "j", d.Jobs[0].Filaments);
+        Assert.Equal(940, d.Spools[0].Remaining);
+        Assert.Same(d.Jobs[0], PrinterManager.Interrupted(d, St(), Noon));
+        PrinterManager.Reopen(d, d.Jobs[0]);
+        Assert.Equal(1000, d.Spools[0].Remaining);
+        Assert.Equal(("running", false, null), (d.Jobs[0].Result, d.Jobs[0].Booked, d.Jobs[0].EndedAt));
+        Assert.Empty(d.Usage);
+    }
+
+    [Fact]
+    public void ARealNewPrintIsNotTakenForTheInterruptedOne()
+    {
+        Assert.Null(PrinterManager.Interrupted(Cut(), St(percent: 3), Noon));
+        Assert.Null(PrinterManager.Interrupted(Cut(), St("PREPARE"), Noon));
+        Assert.Null(PrinterManager.Interrupted(Cut(), St(file: "Box"), Noon));
+        Assert.Null(PrinterManager.Interrupted(Cut(), St(), Noon.AddDays(2)));
+        // Am Drucker gestoppt oder fertig: das Ende hat er selbst gemeldet
+        var d = Cut();
+        d.EndsSeen["p"] = "FAILED|Vase";
+        Assert.Null(PrinterManager.Interrupted(d, St(), Noon));
+        d = Cut();
+        d.Jobs.Add(new PrintJob { PrinterId = "p", Name = "Box", Result = "finished" });
+        Assert.Null(PrinterManager.Interrupted(d, St(), Noon));
+    }
+
+    [Fact]
+    public void AnUploadCutOffByTheEndOfTheProgramWaitsAgain()
+    {
+        var d = new AppData();
+        d.Scheduled.Add(new ScheduledPrint { State = "started", SentAt = "2026-12-27T11:00:00", Uploading = true });
+        d.Scheduled.Add(new ScheduledPrint { State = "started", SentAt = "2026-12-27T11:00:00" });
+        PrinterManager.ResetUploads(d);
+        Assert.Equal(["waiting", "started"], d.Scheduled.Select(x => x.State));
+        Assert.Null(d.Scheduled[0].SentAt);
+        Assert.False(d.Scheduled[0].Uploading);
+    }
+
+    [Fact]
+    public void AnswersToCommandsAreNoPrinterState()
+    {
+        Assert.Null(BambuPrinter.ReplyOnly(J("""{"command":"push_status","mc_percent":5}""")));
+        Assert.Null(BambuPrinter.ReplyOnly(J("""{"mc_percent":5}""")));
+        Assert.Empty(BambuPrinter.ReplyOnly(J("""{"command":"extrusion_cali_get","nozzle_diameter":"0.2"}"""))!);
+        Assert.Equal(["ams_mapping"], BambuPrinter.ReplyOnly(J("""{"command":"project_file","subtask_name":"x","ams_mapping":[1,0]}"""))!.Select(x => x.Key));
+    }
+
+    [Fact]
+    public void APartialStartDoesNotKeepTheOldName()
+    {
+        var print = J("""{"gcode_state":"RUNNING","subtask_name":"Alt","gcode_file":"Alt.3mf"}""");
+        Assert.True(BambuPrinter.ForgetProgress(print, "FINISH", J("""{"gcode_state":"RUNNING"}""")));
+        Assert.False(print.ContainsKey("subtask_name"));
+        Assert.False(BambuPrinter.ForgetProgress(print, "FINISH", J("""{"gcode_state":"RUNNING","subtask_name":"Neu"}""")));
+    }
+
+    [Theory]
+    [InlineData("/sdcard/teile/Halter.gcode", "Halter.gcode")]
+    [InlineData("Halter.gcode", "Halter.gcode")]
+    [InlineData("/usr/etc/print/auto_cali_for_user.gcode", "")]
+    [InlineData("", "")]
+    public void PrintsWithoutAJobNameUseTheFileName(string gcode, string name) => Assert.Equal(name, BambuPrinter.NameFromGcode(gcode));
+
+    [Fact]
+    public void DeletingADryingBringsBackTheDateBefore()
+    {
+        var s = new Spool { DriedAt = "2026-12-20", Dryings = [new DryEntry { At = "2026-12-10T10:00:00", Before = "2026-10-01" }, new DryEntry { At = "2026-12-20T10:00:00", Before = "2026-12-10" }] };
+        Inventory.DeleteDryingIn(s, "2026-12-10T10:00:00");
+        Assert.Equal("2026-12-20", s.DriedAt);
+        Inventory.DeleteDryingIn(s, "2026-12-20T10:00:00");
+        Assert.Equal("2026-10-01", s.DriedAt);
+    }
+}

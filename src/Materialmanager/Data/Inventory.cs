@@ -251,7 +251,7 @@ public sealed class Inventory
     public Spool Dry(string id, int? temp, double? hours, string note) => _store.Write(d =>
     {
         var s = d.Spools.FirstOrDefault(x => x.Id == id) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
-        var e = new DryEntry { Temp = temp is > 0 and < 200 ? temp : null, Hours = hours is > 0 and < 200 ? hours : null, Note = note.Trim() };
+        var e = new DryEntry { Temp = temp is > 0 and < 200 ? temp : null, Hours = hours is > 0 and < 200 ? hours : null, Note = note.Trim(), Before = s.DriedAt };
         s.Dryings.Add(e);
         if (s.Dryings.Count > 100) s.Dryings.RemoveAt(0);
         s.DriedAt = e.At[..10];
@@ -262,10 +262,20 @@ public sealed class Inventory
     public void DeleteDrying(string id, string at) => _store.Write(d =>
     {
         var s = d.Spools.FirstOrDefault(x => x.Id == id);
-        if (s == null) return;
-        s.Dryings.RemoveAll(x => x.At == at);
-        s.DriedAt = s.Dryings.Count > 0 ? s.Dryings[^1].At[..10] : null;
+        if (s != null) DeleteDryingIn(s, at);
     });
+
+    public static void DeleteDryingIn(Spool s, string at)
+    {
+        var i = s.Dryings.FindIndex(x => x.At == at);
+        if (i < 0) return;
+        var gone = s.Dryings[i];
+        s.Dryings.RemoveAt(i);
+        // Mittendrin: der nächste Eintrag erbt das Datum von davor
+        if (i < s.Dryings.Count) s.Dryings[i].Before = gone.Before;
+        // Seither von Hand geändert: das Datum bleibt
+        else if (s.DriedAt == gone.At[..10]) s.DriedAt = gone.Before ?? (s.Dryings.Count > 0 ? s.Dryings[^1].At[..10] : null);
+    }
 
     internal static void AddLog(Spool s, string text)
     {

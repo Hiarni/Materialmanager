@@ -252,16 +252,22 @@ public sealed class BambuPrinter : IAsyncDisposable
     {
         var text = Encoding.UTF8.GetString(payload.ToArray());
         if (JsonNode.Parse(text) is not JsonObject msg) return;
+        var askAll = false;
         lock (_gate)
         {
             foreach (var kv in msg.ToList())
             {
                 if (kv.Value is not JsonObject part) continue;
+                if (kv.Key == "print" && ReplyOnly(part) is { } reply)
+                {
+                    if (_raw["print"] is JsonObject known) Merge(known, reply);
+                    continue;
+                }
                 if (kv.Key == "print" && part.ContainsKey("gcode_state")) _staleStage = false;
                 var before = (_raw[kv.Key] as JsonObject)?["gcode_state"]?.ToString();
                 if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
                 else _raw[kv.Key] = part.DeepClone();
-                if (kv.Key == "print") ForgetProgress(_raw["print"] as JsonObject, before, part);
+                if (kv.Key == "print") askAll |= ForgetProgress(_raw["print"] as JsonObject, before, part);
                 // Druck vorbei: ältere Firmware meldet die Zuordnung nur einmal beim Start, sie gälte sonst auch für den nächsten
                 if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE" && !part.ContainsKey("mapping"))
                     ForgetMapping(_raw["print"] as JsonObject);
@@ -269,7 +275,18 @@ public sealed class BambuPrinter : IAsyncDisposable
         }
         LastSeen = DateTime.Now;
         if (Link != "online") SetLink("online", null);
+        if (askAll) _ = PushAll().ContinueWith(t => Log.Error("Drucker", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
         Updated?.Invoke(this);
+    }
+
+    /// <summary>Antwort auf einen Befehl (auch eines anderen Programms), kein Druckerstand: ihre Felder („nozzle_diameter“ einer
+    /// Kalibrierung, „param“ …) gälten sonst als gemeldet. Nur die Fächer eines Druckstarts zählen. null = Druckerstand.</summary>
+    public static JsonObject? ReplyOnly(JsonObject print)
+    {
+        if (print["command"]?.ToString() is not { Length: > 0 } cmd || cmd == "push_status" || print.ContainsKey("gcode_state")) return null;
+        var keep = new JsonObject();
+        if (cmd == "project_file" && print["ams_mapping"] is { } map) keep["ams_mapping"] = map.DeepClone();
+        return keep;
     }
 
     /// <summary>P1/A1 senden nur geänderte Felder: Arrays mit "id" werden je Eintrag zusammengeführt.</summary>
@@ -304,12 +321,13 @@ public sealed class BambuPrinter : IAsyncDisposable
     }
 
     /// <summary>Neuer Druck: P1/A1 melden beim Start oft nur den Zustand. Fortschritt, Restzeit und Schicht vom vorigen Druck
-    /// gälten sonst für den neuen (falscher Beginn, falsches Fach).</summary>
-    public static void ForgetProgress(JsonObject? print, string? before, JsonObject part)
+    /// gälten sonst für den neuen (falscher Beginn, falsches Fach), ebenso der Name. Ergebnis: Name fehlt, bitte alles anfordern.</summary>
+    public static bool ForgetProgress(JsonObject? print, string? before, JsonObject part)
     {
-        if (before is not ("FINISH" or "FAILED" or "IDLE") || part["gcode_state"]?.ToString() is not ("PREPARE" or "SLICING" or "RUNNING")) return;
-        foreach (var k in new[] { "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num" })
+        if (before is not ("FINISH" or "FAILED" or "IDLE") || part["gcode_state"]?.ToString() is not ("PREPARE" or "SLICING" or "RUNNING")) return false;
+        foreach (var k in new[] { "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num", "subtask_name", "gcode_file" })
             if (!part.ContainsKey(k)) print?.Remove(k);
+        return !part.ContainsKey("subtask_name");
     }
 
     private static void ForgetMapping(JsonObject? print)
@@ -362,6 +380,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             NozzleDiameter = Str(p, "nozzle_diameter"),
             NozzleType = Str(p, "nozzle_type"),
         };
+        if (s.File.Length == 0 && s.Stage is "RUNNING" or "PAUSE" or "FINISH" or "FAILED") s.File = NameFromGcode(s.GcodeFile);
         if (p["s_obj"] is JsonArray sobj)
             s.SkippedObjects = sobj.Select(x => x is JsonValue v && v.TryGetValue<int>(out var i) ? i : (int?)null).OfType<int>().ToList();
         if (s.PrintError != 0)
@@ -546,6 +565,11 @@ public sealed class BambuPrinter : IAsyncDisposable
         // 247 bis 253: Fächer für 2,85-mm-Spulen
         return ext.FirstOrDefault(x => x == $"ext:{unit}") ?? (unit >= 254 && ext.Count == 1 ? ext[0] : null);
     }
+
+    /// <summary>Vom Speicher gestartete .gcode ohne Auftragsnamen: der Dateiname, sonst bliebe der Druck unbemerkt.
+    /// Eigene Abläufe des Druckers (Kalibrierung unter /usr) sind kein Druckauftrag.</summary>
+    public static string NameFromGcode(string gcodeFile) =>
+        gcodeFile.StartsWith("/usr/", StringComparison.Ordinal) ? "" : gcodeFile[(gcodeFile.LastIndexOf('/') + 1)..];
 
     public static string CameraKindFor(PrinterConfig cfg, JsonObject? print = null)
     {

@@ -78,6 +78,8 @@ public sealed class DryEntry
     public int? Temp { get; set; }
     public double? Hours { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>„Zuletzt getrocknet“ von davor (auch von Hand eingetragen): kommt beim Löschen dieses Eintrags zurück.</summary>
+    public string? Before { get; set; }
 }
 
 public sealed class SpoolEvent
@@ -207,6 +209,8 @@ public sealed class ScheduledPrint
     public string CreatedAt { get; set; } = Now.Iso();
     /// <summary>„Liegt noch etwas auf der Platte?“ schon gemeldet</summary>
     public bool PlateTold { get; set; }
+    /// <summary>Datei wird gerade hochgeladen, der Startbefehl ging noch nicht hinaus.</summary>
+    public bool Uploading { get; set; }
     /// <summary>„Platte ist frei“: Druckenden davor blockieren den Plan nicht mehr.</summary>
     public string? ClearedAt { get; set; }
 }
