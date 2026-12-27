@@ -40,9 +40,13 @@
     }
   }
 
+  // Auch das Programm selbst sortiert um (Fehldruck wieder nach oben)
+  const queueOrder = $derived(app.data.settings.queueOrder.join('|'))
   $effect(() => {
     app.filesVersion
-    untrack(load)
+    queueOrder
+    // Beim eigenen Umsortieren lädt sendOrder nach dem letzten Schritt
+    untrack(() => { if (!ordersOpen) load() })
   })
 
   function needsOf(e: FileEntry): FilamentUse[] {
@@ -67,7 +71,10 @@
     const raw = items.filter((e) => e.kind === '3mf' && !e.info?.sliced && !e.info?.error).length
     if (raw) parts.push(t('{n} nicht geslict', { n: raw }))
     if (cfg.showFileCost && totalCost > 0) parts.push(t('etwa {x}', { x: money(totalCost, cfg.currency) }))
-    if (lastEnd) parts.push(t('alles fertig {at}', { at: dayHm(lastEnd) }))
+    // Geplante Dateien enden zu ihrer Zeit, oft erst nach der Reihe
+    const ends = items.map((e) => ({ at: planFor(e.path)?.at, sec: fileSec(e) })).filter((x) => x.at && x.sec > 0).map((x) => new Date(x.at!).getTime() + x.sec * 1000)
+    if (lastEnd) ends.push(lastEnd.getTime())
+    if (ends.length) parts.push(t('alles fertig {at}', { at: dayHm(new Date(Math.max(...ends))) }))
     return parts.join(', ')
   })
 
@@ -119,8 +126,14 @@
   const costOf = (e: FileEntry) => (cfg.showFileCost && e.info ? fileCost(needsOf(e), plateOf(e)?.printSec ?? e.info.printSec, app.data.spools, cfg, avg) : null)
   const costs = $derived(new Map(items.map((e) => [e.path, costOf(e)])))
   const totalCost = $derived([...costs.values()].reduce((a, c) => a + (c?.total ?? 0), 0))
+  // Die gerade laufende Datei liegt bis zum Ende noch in der Warteschlange, ihre Restzeit zählt schon als laufender Druck
+  const runningPath = $derived(
+    mainPrinter?.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(mainPrinter.stage)
+      ? app.data.jobs.filter((j) => j.printerId === mainPrinter.id && j.result === 'running').at(-1)?.filePath?.toLowerCase()
+      : undefined,
+  )
   // Geplante Dateien laufen zu ihrer Zeit, nicht in der Reihe
-  const timeline = $derived(planQueue(items.filter((e) => !planFor(e.path)).map((e) => ({ path: e.path, name: displayName(e), sec: plateOf(e)?.printSec ?? e.info?.printSec ?? null })), mainPrinter, cfg, new Date(clock)))
+  const timeline = $derived(planQueue(items.filter((e) => !planFor(e.path) && e.path.toLowerCase() !== runningPath).map((e) => ({ path: e.path, name: displayName(e), sec: plateOf(e)?.printSec ?? e.info?.printSec ?? null })), mainPrinter, cfg, new Date(clock)))
   const planOf = $derived(new Map(timeline.map((p) => [p.path, p])))
   const lastEnd = $derived(timeline.filter((p) => p.sec > 0).at(-1)?.end ?? null)
   const hm = (d: Date) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
@@ -196,8 +209,17 @@
     loadSeq++
     items = list
     dragIdx = overIdx = null
-    await app.run('queue.reorder', { paths: list.map((x) => x.path) })
-    load()   // eine verworfene Abfrage kann eine neue Datei enthalten haben
+    await sendOrder(list)
+  }
+
+  // Der Reihe nach senden: gleichzeitige Aufrufe können sich im Programm überholen, dann gewänne eine ältere Reihenfolge
+  let orderChain: Promise<unknown> = Promise.resolve()
+  let ordersOpen = 0
+  async function sendOrder(list: FileEntry[]) {
+    ordersOpen++
+    const mine = (orderChain = orderChain.then(() => app.run('queue.reorder', { paths: list.map((x) => x.path) })))
+    await mine
+    if (--ordersOpen === 0) load()   // eine verworfene Abfrage kann eine neue Datei enthalten haben
   }
 
   async function move(i: number, d: number) {
@@ -207,8 +229,7 @@
     ;[list[i], list[j]] = [list[j], list[i]]
     loadSeq++
     items = list
-    await app.run('queue.reorder', { paths: list.map((x) => x.path) })
-    load()
+    await sendOrder(list)
   }
 
   // Dateien aus dem Explorer

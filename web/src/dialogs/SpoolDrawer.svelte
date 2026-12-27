@@ -17,7 +17,7 @@
   const s = $derived(app.spoolsById.get(id))
   const slot = $derived(s ? app.slotOf(s.id) : null)
   const usage = $derived(app.data.usage.filter((u) => u.spoolId === id).sort((a, b) => b.at.localeCompare(a.at)))
-  const used30 = $derived(usage.filter((u) => isConsumption(u) && Date.now() - new Date(u.at).getTime() < 30 * 86400000).reduce((a, u) => a + u.grams, 0))
+  const used30 = $derived(Math.max(0, usage.filter((u) => isConsumption(u) && Date.now() - new Date(u.at).getTime() < 30 * 86400000).reduce((a, u) => a + u.grams, 0)))
   const prints = $derived(usage.filter((u) => u.kind === 'print').length)
   const mat = $derived(s ? app.info?.catalog.materials.find((m) => m.name.toLowerCase() === s.material.toLowerCase()) : undefined)
   const density = $derived(s?.density ?? mat?.density ?? 1.24)

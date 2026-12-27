@@ -60,9 +60,9 @@ export function numLocale(): string {
 
 export function setLang(lang: string | null | undefined) {
   const l: Lang = lang === 'en' ? 'en' : 'de'
+  document.documentElement.lang = l
   if (l === i18n.lang) return
   i18n.lang = l
   try { localStorage.setItem('mm-lang', l) } catch { /* egal */ }
-  document.documentElement.lang = l
 }
 

@@ -2,10 +2,13 @@
 // Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
 import type { FileEntry, FilamentUse, PrintJob, PrinterStatus, Settings, Spool, TrayState, UsageEntry } from './types'
 import { colorDistance } from './util'
-import { sameType } from './match'
+import { sameType, supportGap } from './match'
 
-/** Verbrauch: gedruckt oder von Hand gebucht. Wiegen und RFID-Abgleich sind Korrekturen, kein Verbrauch. */
-export const isConsumption = (u: UsageEntry) => u.grams > 0 && u.kind !== 'weigh' && u.kind !== 'rfid'
+/**
+ * Verbrauch: gedruckt oder von Hand gebucht. Wiegen und RFID-Abgleich sind Korrekturen, kein Verbrauch. Eine von Hand
+ * zurückgebuchte Menge zieht ab. „Restmenge geändert“ nach oben nicht: das kann auch ein neues Refill im selben Eintrag sein.
+ */
+export const isConsumption = (u: UsageEntry) => u.kind !== 'weigh' && u.kind !== 'rfid' && (u.grams > 0 || (u.grams < 0 && u.note !== 'Restmenge geändert'))
 
 /** Gedruckt wird die erste geslicte Platte: Zeit und Gewicht einer Datei überall von ihr, nie die Summe aller Platten. */
 export const plateOf = (e: FileEntry) => e.info?.plates.find((x) => x.sliced)
@@ -71,8 +74,8 @@ export function fileCost(needs: FilamentUse[], printSec: number | null | undefin
   let unknown = false
   for (const n of used) {
     const best = pricedOfType(spools, n.type)
-      .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, n.color))) }))
-      .sort((a, b) => a.d - b.d)[0]
+      .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, n.color))), gap: supportGap(s.material, n.type, s.variant) }))
+      .sort((a, b) => a.d + a.gap - b.d - b.gap)[0]
     if (best && best.d < 40) material += pricePerGram(best.s)! * n.grams
     else {
       const a = avg.get(n.type.toUpperCase()) ?? [...avg].find(([k]) => sameType(k, n.type))?.[1]
@@ -112,9 +115,9 @@ export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null |
   return needs.filter((n) => n.grams > 0).map((need) => {
     const cands = trays
       .filter((t) => sameType(t.type, need.type))
-      .map((t) => ({ t, d: Math.min(...(t.colors.length ? t.colors : [t.color]).map((c) => colorDistance(c, need.color))) }))
+      .map((t) => ({ t, d: Math.min(...(t.colors.length ? t.colors : [t.color]).map((c) => colorDistance(c, need.color))), gap: supportGap(t.type, need.type) }))
       .filter((c) => c.d < 40)
-      .sort((a, b) => a.d - b.d)
+      .sort((a, b) => a.d + a.gap - b.d - b.gap)
     const main = cands.find((c) => !taken.has(c.t.slot))
     if (!main) return { need, tray: null, spool: null, remaining: null, enough: null, backup: null, backupSpool: null }
     taken.add(main.t.slot)
@@ -122,7 +125,7 @@ export function checkSlots(needs: FilamentUse[], printer: PrinterStatus | null |
     const raw = trayGrams(main.t, spool)
     const remaining = raw == null ? null : Math.max(0, raw - (used?.get(main.t.slot) ?? 0))
     const enough = remaining == null ? null : remaining >= need.grams
-    const other = cands.find((c) => c.t.slot !== main.t.slot && c.t.amsId < 128 && main.t.amsId < 128)
+    const other = cands.find((c) => c.t.slot !== main.t.slot && c.gap === main.gap && c.t.amsId < 128 && main.t.amsId < 128)
     const backupSpool = other?.t.spoolId ? spoolsById.get(other.t.spoolId) ?? null : null
     return { need, tray: main.t, spool, remaining, enough, backup: other?.t ?? null, backupSpool }
   })
@@ -173,7 +176,7 @@ export function forecasts(spools: Spool[], usage: UsageEntry[], days: number, no
     out.set(k, f)
   }
   for (const f of out.values()) {
-    const g = used.get(f.key) ?? 0
+    const g = Math.max(0, used.get(f.key) ?? 0)
     const first = firstOf.get(f.key) ?? now
     const window = Math.max(7, Math.min(span, (now - first) / 86400000))
     f.perDay = g / window
@@ -192,7 +195,6 @@ export interface PlanItem {
   sec: number
   /** Druck fällt (ganz oder teilweise) in die Ruhezeit. */
   quiet: boolean
-  scheduled?: boolean
 }
 
 function minutesOf(hhmm: string): number {
@@ -202,6 +204,8 @@ function minutesOf(hhmm: string): number {
 
 /** Liegt ein Zeitpunkt in der Ruhezeit (über Mitternacht möglich)? */
 export function inQuiet(d: Date, from: string, to: string): boolean {
+  // Ein geleertes Zeitfeld: keine Ruhezeit, wie im Programm (InQuietTime)
+  if (!from || !to) return false
   const m = d.getHours() * 60 + d.getMinutes()
   const a = minutesOf(from), b = minutesOf(to)
   return a === b ? false : a < b ? m >= a && m < b : m >= a || m < b
@@ -233,7 +237,8 @@ export function planQueue(
     const start = new Date(t)
     const end = new Date(t + sec * 1000)
     out.push({ path: it.path, name: it.name, start, end, sec, quiet: st.planWarnQuiet && st.quietHours && sec > 0 && overlapsQuiet(start, end, st.quietFrom, st.quietTo) })
-    t = end.getTime() + gap
+    // Ungeslicte Dateien lassen sich nicht drucken: für sie auch keine Pause
+    t = end.getTime() + (sec > 0 ? gap : 0)
   }
   return out
 }
@@ -343,7 +348,7 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
     jobs: js.length,
     ok: js.filter((j) => j.result === 'finished' && j.rating !== 'bad').length,
     hours,
-    grams: us.reduce((a, u) => a + u.grams, 0),
+    grams: Math.max(0, us.reduce((a, u) => a + u.grams, 0)),
     cost,
     longest: js.filter((j) => j.result === 'finished').sort((a, b) => (b.durationSec ?? 0) - (a.durationSec ?? 0))[0] ?? null,
     busiestMonth: [...months].sort((a, b) => b[1] - a[1])[0] ?? null,

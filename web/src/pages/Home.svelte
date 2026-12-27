@@ -14,9 +14,12 @@
   let queue = $state<FileEntry[]>([])
   let queueSeq = 0
   let hover = $state<Spool | null>(null)
+  // Auch das Programm selbst sortiert um (Fehldruck wieder nach oben)
+  const queueOrder = $derived(app.data.settings.queueOrder.join('|'))
 
   $effect(() => {
     app.filesVersion
+    queueOrder
     const my = ++queueSeq
     untrack(() => call<FileEntry[]>('queue.list').then((q) => { if (my === queueSeq) queue = q }).catch(() => {}))
   })
@@ -43,10 +46,12 @@
       const d = u.at.slice(0, 10)
       map.set(d, (map.get(d) ?? 0) + u.grams)
     }
+    const now = new Date()
     for (let i = 29; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000)
+      // Kalendertage: der Tag der Zeitumstellung hat 23 oder 25 Stunden
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      out.push({ day: key, g: map.get(key) ?? 0, label: d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) })
+      out.push({ day: key, g: Math.max(0, map.get(key) ?? 0), label: d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) })
     }
     return out
   })
@@ -57,11 +62,10 @@
 
   const lows = $derived([...app.lowStock].sort((a, b) => a.remaining - b.remaining).slice(0, 6))
   /** „Bald leer“ nach dem Verbrauch, nur wenn die Prognose auf die Einkaufsliste soll; je Sorte die leerste Spule. */
-  const soon = $derived(
-    app.data.settings.forecastToCart
-      ? app.soonEmpty.slice(0, Math.max(0, 6 - lows.length)).map((f) => ({ f, s: [...f.spools].sort((a, b) => a.remaining - b.remaining)[0] }))
-      : [],
+  const soonAll = $derived(
+    app.data.settings.forecastToCart ? app.soonEmpty.map((f) => ({ f, s: [...f.spools].sort((a, b) => a.remaining - b.remaining)[0] })) : [],
   )
+  const soon = $derived(soonAll.slice(0, Math.max(0, 6 - lows.length)))
   const weeks = (d: number) => (d < 1 ? t('heute') : d < 14 ? tn(Math.round(d), 'in {n} Tag', 'in {n} Tagen') : t('in {n} Wochen', { n: Math.round(d / 7) }))
   const running = $derived(app.printerList.filter((p) => p.link === 'online' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(p.stage)))
   const queueTime = $derived(queue.reduce((a, q) => a + fileSec(q), 0))
@@ -77,8 +81,8 @@
   async function copyShoppingList() {
     const seen = new Set<string>()
     const lines: string[] = []
-    const forecast = new Set(soon.map((x) => x.s.id))
-    for (const s of [...app.lowStock, ...soon.map((x) => x.s)]) {
+    const forecast = new Set(soonAll.map((x) => x.s.id))
+    for (const s of [...app.lowStock, ...soonAll.map((x) => x.s)]) {
       const key = `${s.brand}|${s.material}|${s.variant}|${s.colorName}`.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)

@@ -142,7 +142,7 @@ export default {
   'Erfolgsquote': 'Success rate',
   'Druckstunden': 'Print hours',
   'Fehldrucke': 'Failed prints',
-  'dazu {n} als Ausschuss bewertet': 'plus {n} rated as reject',
+  'davon {n} als Ausschuss bewertet': 'including {n} rated as reject',
   'Stromkosten': 'Electricity cost',
   '{w} W geschätzt': '{w} W estimated',
   'Verbrauch je Monat': 'Usage per month',

@@ -2,7 +2,7 @@
   import { app, waitsForBooking } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import type { PrintJob, VideoFile } from '../lib/types'
-  import { duration, grams, date, kg, money, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
+  import { duration, grams, date, kg, money, num, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
   import { groupJobs, groupProjects, yearReview, isFailed, isConsumption, energyCost, type GroupStat } from '../lib/insights'
@@ -78,7 +78,7 @@
     // Erfolgsquote wie bei Marken und Material: abgebrochene Drucke zählen nicht mit
     const rated = done.filter((j) => j.result !== 'cancelled').length
     const consumed = usage.filter(isConsumption)
-    const g = consumed.reduce((a, u) => a + u.grams, 0)
+    const g = Math.max(0, consumed.reduce((a, u) => a + u.grams, 0))
     let cost = 0
     const byMat = new Map<string, number>()
     const byFam = new Map<string, number>()
@@ -96,12 +96,12 @@
       byMonth.set(mo, (byMonth.get(mo) ?? 0) + u.grams)
     }
     const failedG = app.data.jobs.filter((j) => isFailed(j) && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
-    const months = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
+    const months = [...byMonth.entries()].map(([m, x]): [string, number] => [m, Math.max(0, x)]).sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
     return {
       count: done.length, ok, rejected, rate: rated ? Math.round((ok / rated) * 100) : null, hours, g, cost, failedG,
       energy: energyCost(hours * 3600, app.data.settings),
-      byMat: [...byMat.entries()].sort((a, b) => b[1] - a[1]),
-      byFam: [...byFam.entries()].sort((a, b) => b[1] - a[1]),
+      byMat: [...byMat.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]),
+      byFam: [...byFam.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]),
       months,
       top: Object.entries(app.data.jobs.filter((j) => j.result === 'finished' && inRange(j.startedAt)).reduce((m, j) => ((m[j.name] = (m[j.name] ?? 0) + 1), m), {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 6),
     }
@@ -260,7 +260,7 @@
         <div class="panel kpi"><span class="muted small">{t('Drucke')}</span><strong class="display-num">{stats.count}</strong></div>
         <div class="panel kpi"><span class="muted small">{t('Erfolgsquote')}</span><strong class="display-num">{stats.rate ?? '–'}{#if stats.rate != null}<small> %</small>{/if}</strong></div>
         <div class="panel kpi"><span class="muted small">{t('Druckstunden')}</span><strong class="display-num">{Math.round(stats.hours)}</strong></div>
-        <div class="panel kpi"><span class="muted small">{t('Fehldrucke')}</span><strong class="display-num">{grams(stats.failedG)}</strong>{#if stats.rejected}<span class="faint small">{t('dazu {n} als Ausschuss bewertet', { n: stats.rejected })}</span>{/if}</div>
+        <div class="panel kpi"><span class="muted small">{t('Fehldrucke')}</span><strong class="display-num">{grams(stats.failedG)}</strong>{#if stats.rejected}<span class="faint small">{t('davon {n} als Ausschuss bewertet', { n: stats.rejected })}</span>{/if}</div>
         {#if app.data.settings.energyPrice > 0}
           <div class="panel kpi"><span class="muted small">{t('Stromkosten')}</span><strong class="display-num">{money(stats.energy, app.data.settings.currency)}</strong><span class="faint small">{t('{w} W geschätzt', { w: app.data.settings.printWatts })}</span></div>
         {/if}
@@ -318,7 +318,7 @@
                     <td class="r num">{g.jobs}</td>
                     <td><span class="fail"><i style:width="{failPct(g)}%" class:hi={failPct(g) >= 20}></i></span><span class="num small" class:badc={failPct(g) >= 20}>{g.failed ? `${g.failed} · ${failPct(g)} %` : '0'}</span></td>
                     <td class="r num">{grams(g.grams)}</td>
-                    <td class="r num">{g.hours.toFixed(1)}</td>
+                    <td class="r num">{num(g.hours, 1)}</td>
                     <td class="r num">{g.cost > 0 ? money(g.cost, app.data.settings.currency) : '–'}</td>
                   </tr>
                 {/each}
@@ -340,7 +340,7 @@
             <div class="rv">
               <div><strong class="display-num">{review.jobs}</strong><span class="muted small">{t('Drucke, {n} gelungen', { n: review.ok })}</span></div>
               <div><strong class="display-num">{kg(review.grams)}<small> kg</small></strong><span class="muted small">{t('Filament verdruckt')}</span></div>
-              <div><strong class="display-num">{Math.round(review.hours)}<small> h</small></strong><span class="muted small">{t('gedruckt, {d} Tage am Stück', { d: (review.hours / 24).toFixed(1) })}</span></div>
+              <div><strong class="display-num">{Math.round(review.hours)}<small> h</small></strong><span class="muted small">{t('gedruckt, {d} Tage am Stück', { d: num(review.hours / 24, 1) })}</span></div>
               {#if review.cost > 0}<div><strong class="display-num">{money(review.cost, app.data.settings.currency)}</strong><span class="muted small">{app.data.settings.energyPrice > 0 ? t('Material und Strom') : t('Material')}</span></div>{/if}
             </div>
             <ul class="facts">
