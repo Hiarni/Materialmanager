@@ -761,18 +761,25 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Nach einem Stromausfall meldet der Drucker erst „bereit“, dann druckt er dieselbe Datei beim alten Stand weiter:
-    /// das ist noch derselbe Druck. Ein echtes Ende (fertig, gestoppt, Fehler) steht in EndsSeen, da beginnt immer ein neuer.</summary>
-    public static PrintJob? Interrupted(AppData d, PrinterStatus st, DateTime now) =>
-        st.Stage is "RUNNING" or "PAUSE" && !d.EndsSeen.ContainsKey(st.Id)
-        && d.Jobs.LastOrDefault(j => j.PrinterId == st.Id) is { Result: "cancelled", Percent: > 0 } j && st.Percent >= j.Percent
-        && !OtherFile(j.Name, st) && DateTime.TryParse(j.EndSeenAt, out var end) && Since(end, now) < TimeSpan.FromHours(24) ? j : null;
+    /// das ist noch derselbe Druck (auch ein nach der Restzeit nur vermutetes „fertig“). Ein echtes Ende (fertig, gestoppt, Fehler)
+    /// steht in EndsSeen, da beginnt immer ein neuer.</summary>
+    public static PrintJob? Interrupted(AppData d, PrinterStatus st, DateTime now)
+    {
+        if (st.Stage is not ("RUNNING" or "PAUSE" or "PREPARE") || d.EndsSeen.ContainsKey(st.Id)) return null;
+        if (d.Jobs.LastOrDefault(j => j.PrinterId == st.Id) is not { Result: "cancelled" or "finished", Percent: > 0 } j || st.Percent < j.Percent || OtherFile(j.Name, st)) return null;
+        if (!DateTime.TryParse(j.EndSeenAt, out var end) || Since(end, now) >= TimeSpan.FromHours(24)) return null;
+        // Erst viel weiter wieder gesehen (PC schlief) und nach dem Fortschritt erst nach dem alten Ende begonnen: neu gestartet
+        return st.Percent > j.Percent + 5 && EstimatedStart(now, st.Percent, st.RemainingMin) > end ? null : j;
+    }
 
     /// <summary>Einen zu früh beendeten Druck wieder öffnen; was schon für ihn gebucht war, kommt zurück auf die Spule.</summary>
     public static void Reopen(AppData d, PrintJob j)
     {
+        if (j.Result == "finished" && d.FileNotes.FirstOrDefault(n => n.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase)) is { Printed: > 0 } note) note.Printed--;
         foreach (var id in d.Usage.Where(u => u.Kind == "print" && u.JobId == j.Id).Select(u => u.Id).ToList()) Inventory.DeleteUsageIn(d, id, true);
         (j.Result, j.EndedAt, j.EndSeenAt, j.DurationSec, j.ErrorCode, j.ErrorText) = ("running", null, null, null, null, null);
-        (j.Booked, j.SpoolSwitched, j.UsageUnknown, j.FileFetched) = (false, false, false, false);
+        // Ein Spulenwechsel davor bleibt vermerkt: am Ende wird nachgefragt
+        (j.Booked, j.UsageUnknown, j.FileFetched) = (false, false, false);
         // Die Mengen sind auf den gedruckten Anteil gekürzt: neu aus der Datei lesen
         j.Filaments.Clear();
     }
@@ -781,15 +788,19 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         if (StartingNow(st) || _store.Read(d => Interrupted(d, st, DateTime.Now) != null) == false) return null;
         PrintJob? job = null;
+        Dictionary<int, string?> spools = [];
         _store.Write(d =>
         {
             if (Interrupted(d, st, DateTime.Now) is not { } j) return;
+            foreach (var f in j.Filaments) spools[f.Index] = f.SpoolId;
             Reopen(d, j);
             job = System.Text.Json.JsonSerializer.Deserialize<PrintJob>(System.Text.Json.JsonSerializer.Serialize(j, Store.Json), Store.Json);
         });
         if (job == null) return null;
         if (job.FilePath != null) FillFilaments(job, job.FilePath, st, st.Mapping);
-        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) j.Filaments = job.Filaments; });
+        // Während des Ausfalls eine andere Spule eingelegt
+        var switched = job.Filaments.Any(f => f.SpoolId != null && spools.GetValueOrDefault(f.Index) is { } was && was != f.SpoolId);
+        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) { j.Filaments = job.Filaments; j.SpoolSwitched |= switched; } });
         Notify?.Invoke("job.updated", new { id = job.Id });
         if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
         Resume(p, st, job.Id);
@@ -1194,7 +1205,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds);
             // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
             // (vor dem Kürzen unten, das auf 0 g gehen kann)
-            j.SpoolSwitched = MatchUsed(jobId, j.Filaments);
+            j.SpoolSwitched |= MatchUsed(jobId, j.Filaments);
             // Abgebrochene Drucke: nur den gedruckten Anteil ansetzen; ist er unbekannt, nachfragen statt raten
             if (result != "finished")
             {
@@ -1220,7 +1231,11 @@ public sealed class PrinterManager : IAsyncDisposable
         if (_recs.TryGetValue(st.Id, out var rec) && !rec.Manual && rec.JobId == job.Id)
         {
             var tail = Math.Clamp(_store.Read(d => d.Settings.RecordTailSec), 0, 300);
-            _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(__ => StopRecording(st.Id, job.Id));
+            _ = Task.Delay(TimeSpan.FromSeconds(tail)).ContinueWith(__ =>
+            {
+                // Inzwischen fortgesetzt (Stromausfall): weiter aufnehmen
+                if (!_store.Read(d => d.Jobs.Any(x => x.Id == job.Id && x.Result == "running"))) StopRecording(st.Id, job.Id);
+            });
         }
         if (_printers.TryGetValue(st.Id, out var printer)) _ = AfterJob(printer.Config, job, result, st.Name, lateEnd);
         Notify?.Invoke("job.ended", new { id = job.Id, name = job.Name, result, printer = st.Name, error = job.ErrorText });

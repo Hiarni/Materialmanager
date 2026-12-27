@@ -39,10 +39,25 @@ public class PrinterResumeTests
     }
 
     [Fact]
+    public void TheInterruptedPrintIsFoundWhileHeatingAndAfterAGuessedEnd()
+    {
+        Assert.NotNull(PrinterManager.Interrupted(Cut(), St("PREPARE"), Noon));
+        var d = Cut();
+        (d.Jobs[0].Result, d.Jobs[0].FilePath, d.Jobs[0].SpoolSwitched) = ("finished", @"C:\W\Vase.3mf", true);
+        d.FileNotes.Add(new FileNote { Path = @"C:\W\vase.3mf", Printed = 3 });
+        PrinterManager.Reopen(d, PrinterManager.Interrupted(d, St(), Noon)!);
+        Assert.Equal((2, "running", true), (d.FileNotes[0].Printed, d.Jobs[0].Result, d.Jobs[0].SpoolSwitched));
+    }
+
+    [Fact]
     public void ARealNewPrintIsNotTakenForTheInterruptedOne()
     {
         Assert.Null(PrinterManager.Interrupted(Cut(), St(percent: 3), Noon));
-        Assert.Null(PrinterManager.Interrupted(Cut(), St("PREPARE"), Noon));
+        Assert.Null(PrinterManager.Interrupted(Cut(), St("PREPARE", 0), Noon));
+        // PC schlief: seit einer Stunde bei 40 %, das alte Ende (10 %) liegt länger zurück
+        var restarted = St(percent: 40);
+        restarted.RemainingMin = 90;
+        Assert.Null(PrinterManager.Interrupted(Cut(10), restarted, Noon.AddHours(3)));
         Assert.Null(PrinterManager.Interrupted(Cut(), St(file: "Box"), Noon));
         Assert.Null(PrinterManager.Interrupted(Cut(), St(), Noon.AddDays(2)));
         // Am Drucker gestoppt oder fertig: das Ende hat er selbst gemeldet
