@@ -973,20 +973,21 @@ public sealed class PrinterManager : IAsyncDisposable
             .FirstOrDefault();
     }
 
-    /// <summary>Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ nicht (Fasern), „PETG“ nicht zu „PET“.</summary>
+    /// <summary>Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ nicht (Fasern), „PLA-S“ nicht (Stützmaterial), „PETG“ nicht zu „PET“.</summary>
     public static bool SameType(string a, string b)
     {
         static string N(string s) => s.ToUpperInvariant().Replace("-", "").Replace(" ", "");
         var x = N(a); var y = N(b);
         if (x.Length == 0 || y.Length == 0) return true;
         var fx = Catalog.FamilyOf(a); var fy = Catalog.FamilyOf(b);
-        if (fx != null && fy != null) return fx == fy && Reinforced(x[fx.Length..]) == Reinforced(y[fy.Length..]);
+        if (fx != null && fy != null) return fx == fy && Variant(x[fx.Length..]) == Variant(y[fy.Length..]);
         return x == y || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
     }
 
-    private static bool Reinforced(string rest) =>
-        rest.StartsWith("CF", StringComparison.Ordinal) || rest.StartsWith("GF", StringComparison.Ordinal)
-        || rest.EndsWith("CF", StringComparison.Ordinal) || rest.EndsWith("GF", StringComparison.Ordinal);
+    /// <summary>Was ein Grundmaterial zu einem anderen macht: Kohlefaser, Glasfaser oder Stützmaterial („PLA-S“).</summary>
+    private static string Variant(string rest) =>
+        new[] { "CF", "GF" }.FirstOrDefault(f => rest.StartsWith(f, StringComparison.Ordinal) || rest.EndsWith(f, StringComparison.Ordinal))
+        ?? (rest == "S" ? "S" : "");
 
     /// <summary>Fehlt dem Druck noch die Verbrauchsliste aus der wirklich gedruckten Datei?</summary>
     public static bool NeedsPrinterFile(PrintJob j) =>
@@ -1166,7 +1167,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (n == null && result == "finished") d.FileNotes.Add(n = new FileNote { Path = j.FilePath });
                 if (n != null && result == "finished") { n.Printed++; n.LastPrinted = Now.Iso(); }
             }
-            job = j;
+            // Eigene Kopie: holt ein Abruf gleich danach die gedruckte Datei, änderte sich sonst unten die Entscheidung
+            // (von selbst gebucht und trotzdem nachgefragt)
+            job = System.Text.Json.JsonSerializer.Deserialize<PrintJob>(System.Text.Json.JsonSerializer.Serialize(j, Store.Json), Store.Json);
         });
         if (job == null) { ForgetSlots(jobId); return; }
 
@@ -1423,7 +1426,11 @@ public sealed class PrinterManager : IAsyncDisposable
                             && DateTime.TryParse(sent.SentAt, out var sentAt) && pp.LastSeen > sentAt;
                 if (!fresh && !SentTooLong(sent, now, TimeSpan.FromHours(2))) continue;
                 // Lief doch an, nur ohne Vormerkung erkannt (Programm neu gestartet, PC schlief): gestartet, nicht gescheitert
-                if (_store.Read(d => SeenStarted(sent, stNow, d.Jobs)))
+                // Durchgehend zugesehen (kein Neustart, kein Ruhezustand, gleich nach der Frist)? Dann ist ein „fertig“ von vor dem
+                // Senden noch das alte
+                var watched = _pending.TryGetValue(sent.PrinterId, out var note) && note.LocalPath.Equals(sent.Path, StringComparison.OrdinalIgnoreCase)
+                              && DateTime.TryParse(sent.SentAt, out var sentAt2) && _wokeAt <= sentAt2 && Since(sentAt2, now) < TimeSpan.FromMinutes(15);
+                if (_store.Read(d => SeenStarted(sent, stNow, d.Jobs, watched && OldEnd(d, sent, stNow))))
                     ConfirmScheduled(sent.PrinterId, sent.Path, pp?.Config.Name ?? "", sent.Id);
                 else
                     FailScheduled(sent, Library.StripExt(Path.GetFileName(sent.Path)), fresh ? "Der Drucker hat den Druck nicht gestartet. Bitte am Drucker nachsehen."
@@ -1582,15 +1589,21 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Der geschickte Plan lief an, auch wenn die Vormerkung fehlte: ein Druck dieser Datei auf dem Drucker seit dem
     /// Senden, oder der Drucker meldet gerade diese Datei.</summary>
-    public static bool SeenStarted(ScheduledPrint sp, PrinterStatus? st, IEnumerable<PrintJob> jobs)
+    /// <param name="oldEnd">Das gemeldete „fertig“ stammt noch von einem Druck vor dem Senden (<see cref="OldEnd"/>).</param>
+    public static bool SeenStarted(ScheduledPrint sp, PrinterStatus? st, IEnumerable<PrintJob> jobs, bool oldEnd = false)
     {
         if (!DateTime.TryParse(sp.SentAt, out var sent)) return false;
         var since = sent.AddMinutes(-2).ToString("yyyy-MM-ddTHH:mm:ss");
         if (jobs.Any(j => j.PrinterId == sp.PrinterId && string.CompareOrdinal(j.StartedAt, since) >= 0
                 && (string.Equals(j.FilePath, sp.Path, StringComparison.OrdinalIgnoreCase) || SameName(j.Name, sp.Path))))
             return true;
-        return st != null && st.Stage is "PREPARE" or "RUNNING" or "PAUSE" or "FINISH" && SameName(st.File, sp.Path);
+        return st != null && (st.Stage is "PREPARE" or "RUNNING" or "PAUSE" || st.Stage == "FINISH" && !oldEnd) && SameName(st.File, sp.Path);
     }
+
+    /// <summary>Dieses Ende hat das Programm schon vor dem Senden des Plans verarbeitet (dieselbe Datei wurde davor gedruckt).</summary>
+    public static bool OldEnd(AppData d, ScheduledPrint sp, PrinterStatus? st) =>
+        st != null && d.EndsSeen.TryGetValue(sp.PrinterId, out var key) && key == EndKey(st)
+        && d.LastEndAt.TryGetValue(sp.PrinterId, out var last) && string.CompareOrdinal(last, sp.SentAt) < 0;
 
     public static bool SentTooLong(ScheduledPrint sp, DateTime now) => SentTooLong(sp, now, TimeSpan.FromMinutes(10));
 
@@ -1695,7 +1708,8 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         // Ein Start dauert (Hochladen); in der Zeit meldet der Drucker noch „bereit“. Ein zweiter Start (Zeitplan, Doppelklick)
         // würde dann mitlaufen, und der Drucker nähme nur einen davon.
-        if (!_starting.TryAdd(printerId, 0)) throw new InvalidOperationException("Auf diesem Drucker wird gerade schon ein Druck gestartet.");
+        // „Belegt“: ein geplanter Druck, der genau dann fällig wird, wartet weiter, statt zu scheitern
+        if (!_starting.TryAdd(printerId, 0)) throw new PrinterBusyException("Auf diesem Drucker wird gerade schon ein Druck gestartet.");
         try { await StartPrintCore(printerId, localPath, plate, slots, bedLeveling, flowCali, vibration, timelapse, progress, keepPending ?? TimeSpan.FromMinutes(15), stillOk); }
         finally { _starting.TryRemove(printerId, out _); }
     }
@@ -1959,7 +1973,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var s = _store.Read(d => d.Settings);
         var all = _store.Snapshot(d => d.Videos.ToList());
         // Laufend: was gerade aufnimmt, und frühere Teile eines Drucks, der noch läuft (Kamera kurz weg)
-        var runningJobs = _store.Read(d => d.Jobs.Where(j => j.Result == "running").Select(j => j.Id).ToHashSet());
+        var runningJobs = _store.Read(d => d.Jobs.Where(j => Recordings.StillRunning(j, DateTime.Now)).Select(j => j.Id).ToHashSet());
         var running = _recs.Values.Select(r => r.VideoId)
             .Concat(all.Where(v => v.JobId != null && runningJobs.Contains(v.JobId)).Select(v => v.Id)).ToHashSet();
         // Abgebrochene Aufnahmen (Absturz, Stromausfall, NAS weg beim Beenden) haben noch keine Größe: nachlesen,

@@ -20,14 +20,15 @@ const family = (raw: string) => {
   return families.find((f) => first.startsWith(f))
 }
 // Fasern direkt hinter dem Grundmaterial oder am Ende („PA6-CF“, „PLA Tough CF“), nicht mitten im Wort („PC FR“)
-const reinforced = (rest: string) => /^(CF|GF)|(CF|GF)$/.test(rest)
+// Kohle- und Glasfaser sind nicht dasselbe, „PLA-S“ ist Stützmaterial (wie PrinterManager.Variant)
+const variant = (rest: string) => rest.match(/^(CF|GF)/)?.[0] ?? rest.match(/(CF|GF)$/)?.[0] ?? (rest === 'S' ? 'S' : '')
 
 /** Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ aber nicht (Fasern, andere Düse), „PETG“ nicht zu „PET“. */
 export function sameType(a: string, b: string): boolean {
   const x = norm(a), y = norm(b)
   if (!x || !y) return true
   const fx = family(a), fy = family(b)
-  if (fx && fy) return fx === fy && reinforced(x.slice(fx.length)) === reinforced(y.slice(fy.length))
+  if (fx && fy) return fx === fy && variant(x.slice(fx.length)) === variant(y.slice(fy.length))
   return x === y || x.startsWith(y) || y.startsWith(x)
 }
 

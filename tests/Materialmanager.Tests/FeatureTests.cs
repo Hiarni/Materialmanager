@@ -495,6 +495,62 @@ public class ScheduleConfirmTests
     }
 
     [Fact]
+    public void AnOldFinishOfTheSameFileIsNotTheScheduledStart()
+    {
+        var st = new PrinterStatus { Id = "p", Stage = "FINISH", File = "Halter (v2)_1.gcode.3mf" };
+        var d = new AppData();
+        // Kein bekanntes Ende davor: der Plan kann gelaufen und schon fertig sein
+        Assert.False(PrinterManager.OldEnd(d, Sent(), st));
+        Assert.True(PrinterManager.SeenStarted(Sent(), st, []));
+        d.EndsSeen["p"] = PrinterManager.EndKey(st);
+        d.LastEndAt["p"] = "2026-12-22T01:00:00";
+        Assert.True(PrinterManager.OldEnd(d, Sent(), st));
+        Assert.False(PrinterManager.SeenStarted(Sent(), st, [], oldEnd: true));
+        // Ende nach dem Senden: das war der Plan
+        d.LastEndAt["p"] = "2026-12-22T02:08:00";
+        Assert.False(PrinterManager.OldEnd(d, Sent(), st));
+        // Läuft er gerade, zählt das alte Ende nicht
+        Assert.True(PrinterManager.SeenStarted(Sent(), new PrinterStatus { Id = "p", Stage = "RUNNING", File = st.File }, [], oldEnd: true));
+    }
+
+    [Fact]
+    public void AJobOfAPrinterThatIsGoneNoLongerProtectsItsRecordings()
+    {
+        var now = new DateTime(2026, 12, 22, 12, 0, 0);
+        Assert.True(Recordings.StillRunning(new PrintJob { StartedAt = "2026-12-01T12:00:00", SeenAt = "2026-12-22T11:55:00" }, now));
+        Assert.True(Recordings.StillRunning(new PrintJob { StartedAt = "2026-12-20T12:00:00" }, now));
+        Assert.False(Recordings.StillRunning(new PrintJob { StartedAt = "2026-12-01T12:00:00", SeenAt = "2026-12-02T12:00:00" }, now));
+        Assert.False(Recordings.StillRunning(new PrintJob { StartedAt = "2026-12-22T11:00:00", Result = "finished" }, now));
+    }
+
+    [Fact]
+    public void ANewPrintDoesNotKeepTheProgressOfThePreviousOne()
+    {
+        static System.Text.Json.Nodes.JsonObject J(string s) => (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(s)!;
+        const string old = """{"gcode_state":"RUNNING","mc_percent":50,"mc_remaining_time":120,"layer_num":40,"bed_temper":60}""";
+        var print = J(old);
+        BambuPrinter.ForgetProgress(print, "FAILED", J("""{"gcode_state":"RUNNING"}"""));
+        Assert.Equal(["gcode_state", "bed_temper"], print.Select(x => x.Key));
+        // Mitgemeldete Werte gelten, und bei einem laufenden Druck bleibt alles
+        print = J(old);
+        BambuPrinter.ForgetProgress(print, "FINISH", J("""{"gcode_state":"RUNNING","mc_percent":50}"""));
+        Assert.True(print.ContainsKey("mc_percent"));
+        Assert.False(print.ContainsKey("layer_num"));
+        print = J(old);
+        BambuPrinter.ForgetProgress(print, "PAUSE", J("""{"gcode_state":"RUNNING"}"""));
+        Assert.Equal(5, print.Count);
+    }
+
+    [Fact]
+    public void ANoteWithoutProjectIsRepairedOnLoading()
+    {
+        var d = System.Text.Json.JsonSerializer.Deserialize<AppData>("""{"fileNotes":[{"path":"C:\\a.3mf","project":null,"tags":null}]}""", Store.Json)!;
+        Store.Repair(d);
+        Assert.Equal("", d.FileNotes[0].Project);
+        Assert.Empty(d.FileNotes[0].Tags);
+    }
+
+    [Fact]
     public void AnOldRecordingFolderThatIsGoneDoesNotKeepEntries()
     {
         var s = new Settings { RecordFolder = @"Q:\gibt-es-nicht\Aufnahmen" };

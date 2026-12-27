@@ -13,6 +13,11 @@ public static class Recordings
         Bridge.AppHost.IsMedia(path)
         && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path!), @" \d{4}-\d{2}-\d{2} \d{2}-\d{2}( Teil \d+)?( \(\d+\))?\.mp4$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
+    /// <summary>Läuft der Druck noch? Meldet sich sein Drucker seit einer Woche nicht mehr (verkauft, abgebaut), bleibt er im
+    /// Verlauf „läuft“; seine Aufnahmen dürfen dann trotzdem aufgeräumt werden.</summary>
+    public static bool StillRunning(PrintJob j, DateTime now) =>
+        j.Result == "running" && (!DateTime.TryParse(j.SeenAt ?? j.StartedAt, out var last) || now - last < TimeSpan.FromDays(7));
+
     /// <summary>Halbe Zeitraffer-Downloads („X.mp4.&lt;Druck&gt;.part“), die ein beendetes Programm liegen ließ.</summary>
     public static bool StalePart(string name, DateTime lastWrite, DateTime now) =>
         System.Text.RegularExpressions.Regex.IsMatch(name, @"\.(mp4|avi)\.[^.\\/]+\.part$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)

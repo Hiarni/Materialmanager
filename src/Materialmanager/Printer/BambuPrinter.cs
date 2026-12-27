@@ -261,6 +261,7 @@ public sealed class BambuPrinter : IAsyncDisposable
                 var before = (_raw[kv.Key] as JsonObject)?["gcode_state"]?.ToString();
                 if (_raw[kv.Key] is JsonObject existing) Merge(existing, part);
                 else _raw[kv.Key] = part.DeepClone();
+                if (kv.Key == "print") ForgetProgress(_raw["print"] as JsonObject, before, part);
                 // Druck vorbei: ältere Firmware meldet die Zuordnung nur einmal beim Start, sie gälte sonst auch für den nächsten
                 if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE" && !part.ContainsKey("mapping"))
                     ForgetMapping(_raw["print"] as JsonObject);
@@ -300,6 +301,15 @@ public sealed class BambuPrinter : IAsyncDisposable
             }
             else target[kv.Key] = val?.DeepClone();
         }
+    }
+
+    /// <summary>Neuer Druck: P1/A1 melden beim Start oft nur den Zustand. Fortschritt, Restzeit und Schicht vom vorigen Druck
+    /// gälten sonst für den neuen (falscher Beginn, falsches Fach).</summary>
+    public static void ForgetProgress(JsonObject? print, string? before, JsonObject part)
+    {
+        if (before is not ("FINISH" or "FAILED" or "IDLE") || part["gcode_state"]?.ToString() is not ("PREPARE" or "SLICING" or "RUNNING")) return;
+        foreach (var k in new[] { "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num" })
+            if (!part.ContainsKey(k)) print?.Remove(k);
     }
 
     private static void ForgetMapping(JsonObject? print)
