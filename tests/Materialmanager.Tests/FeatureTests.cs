@@ -1521,7 +1521,7 @@ public sealed class FollowUpRound18Tests
         Assert.False(job.Booked);
         PrinterManager.BookIn(d, job.Id, [new JobFilament { SpoolId = s.Id, Grams = 90 }]);
         Assert.Equal(880, s.Remaining);
-        Assert.Equal("2026-12-22", s.OpenedAt![..10]);
+        Assert.Equal(DateTime.Now.ToString("yyyy-MM-dd"), s.OpenedAt![..10]);
         Assert.Equal([("print", 90.0), ("weigh", 30.0)], d.Usage.Select(u => (u.Kind, u.Grams)));
         // Vor dem Druck gewogen: wird abgezogen wie immer
         var next = new PrintJob { Name = "b", Result = "finished", EndedAt = "2026-12-22T12:00:00" };
