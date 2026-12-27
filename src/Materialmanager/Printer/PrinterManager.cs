@@ -43,7 +43,7 @@ public sealed class PrinterManager : IAsyncDisposable
     // Letzte Statusmeldung je Druck während des Drucks (für das Ende nach einer Verbindungslücke)
     private readonly ConcurrentDictionary<string, Sighting> _seen = new();
     /// <summary>Letzte Meldung eines laufenden Drucks: wann, und wie viele Minuten der Drucker noch angab.</summary>
-    public readonly record struct Sighting(DateTime At, int RemainingMin);
+    public readonly record struct Sighting(DateTime At, int RemainingMin, bool Paused = false);
     // Automatische Aufnahme, die ungewollt geendet hat (Drucker weg, Daten geändert): Druck-ID → nächster Teil.
     // Sie startet still wieder, sobald es geht, höchstens alle 2 Minuten.
     private readonly ConcurrentDictionary<string, (int Part, DateTime Tried)> _recLost = new();
@@ -376,7 +376,7 @@ public sealed class PrinterManager : IAsyncDisposable
         lock (_jobGate)
         {
             var (running, runningName, runningPct, storedSeen) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
-                ? (rj.Id, rj.Name, rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
+                ? (rj.Id, rj.Name, rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin, rj.SeenPaused)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
             var runningId = running;
             // Letzte Meldung zum laufenden Druck und Zeitpunkt dieser Meldung (nach dem Aufwachen kommt erst der alte Stand)
             Sighting? lastSeen = running != null && _seen.TryGetValue(running, out var inMem) ? inMem : storedSeen;
@@ -398,7 +398,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 var lowerBeforeRunning = st.Stage != "RUNNING" && running == runningId && st.Percent < (runningPct ?? 0);
                 // Zeitpunkt der letzten echten Meldung, nicht jetzt: nach dem Aufwachen kommt erst noch der alte Stand
                 // (z. B. ausgelöst durch die Kamera), bevor die Verbindung als getrennt erkannt ist
-                if (!lowerBeforeRunning) _seen[running] = new Sighting(p.LastSeen ?? DateTime.Now, st.RemainingMin);
+                if (!lowerBeforeRunning) _seen[running] = new Sighting(p.LastSeen ?? DateTime.Now, st.RemainingMin, st.Stage == "PAUSE");
                 // Fortschritt am Druck merken (erst nach dem Beenden des vorigen, sonst bekäme der den neuen Wert).
                 // In der Vorbereitung nie: dort steht noch 0 % oder, bei Druckern mit Teilmeldungen (P1/A1), der Wert des
                 // vorigen Drucks. Beides würde den Neustart derselben Datei verdecken oder vortäuschen.
@@ -409,11 +409,11 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     _seenStored[running] = DateTime.Now;
                     _lastPercent[running] = st.Percent;
-                    var (jid, pct, at, rem) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin);
+                    var (jid, pct, at, rem, paused) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin, st.Stage == "PAUSE");
                     _store.WriteQuiet(d =>
                     {
                         if (d.Jobs.FirstOrDefault(j => j.Id == jid) is not { } j) return;
-                        j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem;
+                        j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem; j.SeenPaused = paused;
                     });
                 }
                 // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin. Nicht in der
@@ -548,8 +548,8 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool Provisional(PrintJob j) => !j.StartedByApp && !j.FileFetched && j.Filaments.Any(f => f.Grams > 0);
 
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
-    public static Sighting? StoredSighting(string? seenAt, int? remainingMin) =>
-        DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0) : null;
+    public static Sighting? StoredSighting(string? seenAt, int? remainingMin, bool paused = false) =>
+        DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0, paused) : null;
 
     /// <summary>Was eine Druckermeldung für den laufenden Druck heißt: beenden (mit welchem Ergebnis) und ob ein neuer beginnt.</summary>
     public static (string? FinishAs, bool Start) Plan(bool hasRunning, string? runningName, int? runningPct, PrinterStatus st,
@@ -617,8 +617,10 @@ public sealed class PrinterManager : IAsyncDisposable
         return (result, stale);
     }
 
+    /// <summary>„Bereit“ nach einer Lücke: war die Restzeit um, ist der Druck fertig. Nicht, wenn er zuletzt pausiert war:
+    /// in der Pause läuft die Restzeit nicht ab.</summary>
     public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
-        result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0
+        result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0 && !s.Paused
             && s.At.AddMinutes(s.RemainingMin) <= now ? "finished" : result;
 
     /// <summary>Die laufende Meldung kommt mehr als 30 Minuten nach dem zuletzt angekündigten Ende: ein neuer Durchlauf.
@@ -1072,11 +1074,9 @@ public sealed class PrinterManager : IAsyncDisposable
                     ended = j.Result != "running";
                     // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
                     if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments);
-                    if (ended && j.Result != "finished" && !shareUnknown)
-                    {
-                        var share = (j.Percent ?? 0) / 100.0;
-                        foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * share, 2);
-                    }
+                    // Anteil unbekannt: volle Mengen stehen lassen, es wird ohnehin nachgefragt (0 % hieße still nichts verbraucht)
+                    if (ended && j.Result != "finished" && !shareUnknown && j.Percent is int pct)
+                        foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
                     j.Filaments = job.Filaments;
                     j.FileFetched = true;
                     if (j.Plate <= 0) j.Plate = 1;
@@ -1113,7 +1113,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _seen.TryRemove(jobId, out var seenEntry);
         // Nach einem Programmneustart ist nichts im Speicher: dann die am Druck gesicherte letzte Meldung
         var (stored, storedPct) = _store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId) is { } sj
-            ? (StoredSighting(sj.SeenAt, sj.SeenRemainingMin), sj.Percent) : (null, null));
+            ? (StoredSighting(sj.SeenAt, sj.SeenRemainingMin, sj.SeenPaused), sj.Percent) : (null, null));
         Sighting? seen = seenEntry != default ? seenEntry : stored;
         // Lag die Lücke bei uns (Programm neu gestartet, PC schlief)? Sonst war der Drucker weg (ausgeschaltet)
         var gapOurs = seenEntry == default || _wokeAt > seenEntry.At;
@@ -1204,32 +1204,39 @@ public sealed class PrinterManager : IAsyncDisposable
         // Läuft noch ein Abruf, braucht er sie und räumt selbst auf
         if (!_fetching.ContainsKey(jobId)) ForgetSlots(jobId);
 
+        // Im Hintergrund: hier hält noch die Sperre der Druckmeldungen, und auf dem NAS kostet jeder Dateizugriff einen Netzwerkaufruf
+        if (job.FilePath is { } printed) _ = Task.Run(() => TidyQueue(jobId, printed, result));
+    }
+
+    /// <summary>Nach dem Druck: Abgebrochenes wieder nach oben in die Warteschlange, Fertiges ins Archiv.</summary>
+    private void TidyQueue(string jobId, string path, string result)
+    {
         // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
         try
         {
-            if (result != "finished" && job.FilePath != null && _store.Read(d => d.Settings.RequeueTop) && _lib.LocationOf(job.FilePath) == "queue")
-                _lib.Reorder([job.FilePath]);
+            if (result != "finished" && _store.Read(d => d.Settings.RequeueTop) && _lib.LocationOf(path) == "queue")
+                _lib.Reorder([path]);
         }
         catch (Exception ex) { Log.Error("Warteschlange", ex); }
 
         // Fertige Drucke aus der Warteschlange ins Archiv legen
         // Nicht, solange ein geplanter Druck dieselbe Datei braucht oder sie noch andere Platten zum Drucken hat
-        if (result == "finished" && job.FilePath != null && _store.Read(d => d.Settings.ArchiveAfterPrint
-                && !d.Scheduled.Any(x => x.State is "waiting" or "started" && x.Path.Equals(job.FilePath, StringComparison.OrdinalIgnoreCase)))
-            && _lib.LocationOf(job.FilePath) == "queue")
+        if (result == "finished" && _store.Read(d => d.Settings.ArchiveAfterPrint
+                && !d.Scheduled.Any(x => x.State is "waiting" or "started" && x.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+            && _lib.LocationOf(path) == "queue")
         {
             try
             {
-                if (_lib.InfoFor(job.FilePath).Plates.Count(x => x.Sliced) <= 1)
+                if (_lib.InfoFor(path).Plates.Count(x => x.Sliced) <= 1)
                 {
-                    var moved = _lib.Archive(job.FilePath);
-                    _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == job.Id); if (j != null) j.FilePath = moved; });
+                    var moved = _lib.Archive(path);
+                    _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == jobId); if (j != null) j.FilePath = moved; });
                 }
             }
             catch (Exception ex)
             {
                 Log.Error("Archiv", ex);
-                var file = Path.GetFileName(job.FilePath);
+                var file = Path.GetFileName(path);
                 Notify?.Invoke("toast", new { kind = "error", text = Tr.T($"„{file}“ nicht ins Archiv gelegt: {Tr.Message(ex.Message)}", $"“{file}” not moved to the archive: {Tr.Message(ex.Message)}") });
             }
         }

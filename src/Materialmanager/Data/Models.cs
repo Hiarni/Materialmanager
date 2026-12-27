@@ -165,6 +165,8 @@ public sealed class PrintJob
     /// auch nach einem Programmneustart sagen, ob ein Druck in der Lücke fertig wurde.</summary>
     public string? SeenAt { get; set; }
     public int? SeenRemainingMin { get; set; }
+    /// <summary>War er da pausiert? Dann läuft die Restzeit nicht ab.</summary>
+    public bool SeenPaused { get; set; }
     /// <summary>Vom Programm gestartet: dann ist die lokale Datei sicher die gedruckte.</summary>
     public bool StartedByApp { get; set; }
     /// <summary>Beim Start aus dem Programm gewählte Fächer je Projektfilament</summary>

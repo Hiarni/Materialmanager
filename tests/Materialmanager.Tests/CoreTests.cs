@@ -891,6 +891,14 @@ public sealed class AfterGapTests
     }
 
     [Fact]
+    public void PausedBeforeTheGapIsNotTakenForFinished()
+    {
+        // Pausiert, PC schlief, am Drucker abgebrochen: in der Pause läuft die Restzeit nicht ab
+        Assert.Equal(("cancelled", true), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120) with { Paused = true }, gapOurs: true, Now));
+        Assert.True(PrinterManager.StoredSighting("2026-12-21T22:00:00", 480, true)!.Value.Paused);
+    }
+
+    [Fact]
     public void StopAtThePrinterStaysAsReported() =>
         Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, new PrinterManager.Sighting(Now.AddMinutes(-1), 120), gapOurs: true, Now));
 
