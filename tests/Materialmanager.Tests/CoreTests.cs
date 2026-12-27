@@ -114,7 +114,7 @@ public sealed class BookingTests
     public void BookingIsAllOrNothing()
     {
         var d = Data(out var a, out _);
-        var job = new PrintJob { Name = "Zwei Farben" };
+        var job = new PrintJob { Name = "Zwei Farben", Result = "finished" };
         d.Jobs.Add(job);
         var filaments = new List<JobFilament>
         {
@@ -132,7 +132,7 @@ public sealed class BookingTests
     public void BookingTwiceIsRefused()
     {
         var d = Data(out var a, out _);
-        var job = new PrintJob { Name = "Einmal" };
+        var job = new PrintJob { Name = "Einmal", Result = "finished" };
         d.Jobs.Add(job);
         var filaments = new List<JobFilament> { new() { SpoolId = a.Id, Grams = 40 } };
 

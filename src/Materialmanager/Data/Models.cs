@@ -178,6 +178,8 @@ public sealed class PrintJob
     public bool FileFetched { get; set; }
     /// <summary>Während des Drucks lief eine andere Spule als eingeplant: Mengen beim Buchen aufteilen.</summary>
     public bool SpoolSwitched { get; set; }
+    /// <summary>Zeit ohne Strom bei einem fortgesetzten Druck: zählt nicht zur Dauer.</summary>
+    public int? OffSec { get; set; }
     /// <summary>Die Druckdatei war nicht zu bekommen: der Verbrauch ist von Hand einzutragen.</summary>
     public bool UsageUnknown { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>

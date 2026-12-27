@@ -544,6 +544,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _usedSlots.TryRemove(jobId, out _);
         _mapping.TryRemove(jobId, out _);
         _fromStart.TryRemove(jobId, out _);
+        _switchedBefore.TryRemove(jobId, out _);
     }
 
     /// <summary>Mengen nur aus einer gleichnamigen Datei auf dem PC: sie kann älter oder anders geslict sein als die gedruckte.</summary>
@@ -566,7 +567,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (printing && !string.IsNullOrWhiteSpace(st.File))
         {
             // Andere Datei: der vorige ist vorbei
-            if (hasRunning && !string.Equals(runningName, st.File, StringComparison.OrdinalIgnoreCase)) return (runningPct >= 95 ? "finished" : "cancelled", true);
+            if (hasRunning && OtherFile(runningName, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
             // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
             // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
             if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
@@ -773,8 +774,10 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Einen zu früh beendeten Druck wieder öffnen; was schon für ihn gebucht war, kommt zurück auf die Spule.</summary>
-    public static void Reopen(AppData d, PrintJob j)
+    public static void Reopen(AppData d, PrintJob j, DateTime now)
     {
+        // Die Zeit ohne Strom ist keine Druckzeit
+        if (DateTime.TryParse(j.EndedAt, out var stopped)) j.OffSec = (j.OffSec ?? 0) + (int)Math.Max(0, Since(stopped, now).TotalSeconds);
         if (j.Result == "finished" && d.FileNotes.FirstOrDefault(n => n.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase)) is { Printed: > 0 } note) note.Printed--;
         foreach (var id in d.Usage.Where(u => u.Kind == "print" && u.JobId == j.Id).Select(u => u.Id).ToList()) Inventory.DeleteUsageIn(d, id, true);
         (j.Result, j.EndedAt, j.EndSeenAt, j.DurationSec, j.ErrorCode, j.ErrorText) = ("running", null, null, null, null, null);
@@ -784,23 +787,29 @@ public sealed class PrinterManager : IAsyncDisposable
         j.Filaments.Clear();
     }
 
+    // Fortgesetzte Drucke, bei denen schon vor dem Ausfall die Spule gewechselt wurde
+    private readonly ConcurrentDictionary<string, byte> _switchedBefore = new();
+
     private string? Continue(BambuPrinter p, PrinterStatus st)
     {
         if (StartingNow(st) || _store.Read(d => Interrupted(d, st, DateTime.Now) != null) == false) return null;
         PrintJob? job = null;
-        Dictionary<int, string?> spools = [];
+        List<JobFilament> before = [];
         _store.Write(d =>
         {
             if (Interrupted(d, st, DateTime.Now) is not { } j) return;
-            foreach (var f in j.Filaments) spools[f.Index] = f.SpoolId;
-            Reopen(d, j);
+            before = j.Filaments.ToList();
+            Reopen(d, j, DateTime.Now);
             job = System.Text.Json.JsonSerializer.Deserialize<PrintJob>(System.Text.Json.JsonSerializer.Serialize(j, Store.Json), Store.Json);
         });
         if (job == null) return null;
+        // Womit bis zum Ausfall gedruckt wurde: liegt danach eine andere Spule im Fach, fällt es am Ende auf, auch wenn die
+        // Verbrauchsliste erst später vom Drucker kommt
+        foreach (var f in before.Where(f => f.Slot != null && f.SpoolId != null && !f.Guessed && f.Grams > 0))
+            _usedSlots.GetOrAdd(job.Id, _ => new()).TryAdd((f.Slot!, f.SpoolId), 0);
+        if (job.SpoolSwitched) _switchedBefore[job.Id] = 0;
         if (job.FilePath != null) FillFilaments(job, job.FilePath, st, st.Mapping);
-        // Während des Ausfalls eine andere Spule eingelegt
-        var switched = job.Filaments.Any(f => f.SpoolId != null && spools.GetValueOrDefault(f.Index) is { } was && was != f.SpoolId);
-        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) { j.Filaments = job.Filaments; j.SpoolSwitched |= switched; } });
+        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) j.Filaments = job.Filaments; });
         Notify?.Invoke("job.updated", new { id = job.Id });
         if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
         Resume(p, st, job.Id);
@@ -1130,7 +1139,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
                     ended = j.Result != "running";
                     // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
-                    if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments);
+                    if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments) || _switchedBefore.ContainsKey(jobId);
                     // Anteil unbekannt: volle Mengen stehen lassen, es wird ohnehin nachgefragt (0 % hieße still nichts verbraucht)
                     if (ended && j.Result != "finished" && !shareUnknown && j.Percent is int pct)
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
@@ -1202,7 +1211,7 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             var end = JobEnd(now, seen, result);
             j.EndedAt = Now.Iso(end);
-            if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds);
+            if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds - (j.OffSec ?? 0));
             // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
             // (vor dem Kürzen unten, das auf 0 g gehen kann)
             j.SpoolSwitched |= MatchUsed(jobId, j.Filaments);
@@ -1763,10 +1772,17 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Bucht alle Filamente eines Drucks in einem Schritt: entweder alles oder nichts.</summary>
     public void Book(string jobId, List<JobFilament> filaments) => _store.Write(d => BookIn(d, jobId, filaments));
 
+    /// <summary>Nach einem Stromausfall fortgesetzt, das Buchungsfenster war noch offen: gebucht wird am Ende, sonst fehlte der Rest.</summary>
+    public static void NotRunning(PrintJob j)
+    {
+        if (j.Result == "running") throw new InvalidOperationException("Dieser Druck läuft wieder. Gebucht wird, wenn er fertig ist.");
+    }
+
     public static void BookIn(AppData d, string jobId, List<JobFilament> filaments)
     {
         var j = d.Jobs.FirstOrDefault(x => x.Id == jobId) ?? throw new InvalidOperationException("Druckauftrag nicht gefunden.");
         if (j.Booked) throw new InvalidOperationException("Der Verbrauch dieses Drucks ist schon gebucht.");
+        NotRunning(j);
         var book = filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
         if (book.Any(f => d.Spools.All(s => s.Id != f.SpoolId)))
             throw new InvalidOperationException("Eine der gewählten Spulen gibt es nicht mehr. Bitte neu zuordnen.");

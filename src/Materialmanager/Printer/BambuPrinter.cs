@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Materialmanager.Data;
 using MQTTnet;
 using MQTTnet.Formatter;
@@ -380,7 +381,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             NozzleDiameter = Str(p, "nozzle_diameter"),
             NozzleType = Str(p, "nozzle_type"),
         };
-        if (s.File.Length == 0 && s.Stage is "RUNNING" or "PAUSE" or "FINISH" or "FAILED") s.File = NameFromGcode(s.GcodeFile);
+        if (s.File.Length == 0 && p.ContainsKey("subtask_name") && s.Stage is "RUNNING" or "PAUSE" or "FINISH" or "FAILED") s.File = NameFromGcode(s.GcodeFile);
         if (p["s_obj"] is JsonArray sobj)
             s.SkippedObjects = sobj.Select(x => x is JsonValue v && v.TryGetValue<int>(out var i) ? i : (int?)null).OfType<int>().ToList();
         if (s.PrintError != 0)
@@ -567,9 +568,12 @@ public sealed class BambuPrinter : IAsyncDisposable
     }
 
     /// <summary>Vom Speicher gestartete .gcode ohne Auftragsnamen: der Dateiname, sonst bliebe der Druck unbemerkt.
-    /// Eigene Abläufe des Druckers (Kalibrierung unter /usr) sind kein Druckauftrag.</summary>
-    public static string NameFromGcode(string gcodeFile) =>
-        gcodeFile.StartsWith("/usr/", StringComparison.Ordinal) ? "" : gcodeFile[(gcodeFile.LastIndexOf('/') + 1)..];
+    /// Eigene Abläufe des Druckers (Kalibrierung unter /usr) sind kein Druckauftrag, „plate_1.gcode“ aus einer 3MF ist kein Name.</summary>
+    public static string NameFromGcode(string gcodeFile)
+    {
+        var name = gcodeFile[(gcodeFile.LastIndexOf('/') + 1)..];
+        return gcodeFile.StartsWith("/usr/", StringComparison.Ordinal) || Regex.IsMatch(name, @"^plate_\d+\.gcode$", RegexOptions.IgnoreCase) ? "" : name;
+    }
 
     public static string CameraKindFor(PrinterConfig cfg, JsonObject? print = null)
     {

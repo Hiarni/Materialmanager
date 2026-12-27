@@ -32,7 +32,10 @@ public class PrinterResumeTests
         PrinterManager.BookIn(d, "j", d.Jobs[0].Filaments);
         Assert.Equal(940, d.Spools[0].Remaining);
         Assert.Same(d.Jobs[0], PrinterManager.Interrupted(d, St(), Noon));
-        PrinterManager.Reopen(d, d.Jobs[0]);
+        PrinterManager.Reopen(d, d.Jobs[0], Noon);
+        Assert.Equal(600, d.Jobs[0].OffSec);
+        // Das Buchungsfenster vom Ausfall ist noch offen: der laufende Druck lässt sich nicht buchen
+        Assert.Throws<InvalidOperationException>(() => PrinterManager.BookIn(d, "j", [new JobFilament { SpoolId = "s", Grams = 60 }]));
         Assert.Equal(1000, d.Spools[0].Remaining);
         Assert.Equal(("running", false, null), (d.Jobs[0].Result, d.Jobs[0].Booked, d.Jobs[0].EndedAt));
         Assert.Empty(d.Usage);
@@ -45,7 +48,7 @@ public class PrinterResumeTests
         var d = Cut();
         (d.Jobs[0].Result, d.Jobs[0].FilePath, d.Jobs[0].SpoolSwitched) = ("finished", @"C:\W\Vase.3mf", true);
         d.FileNotes.Add(new FileNote { Path = @"C:\W\vase.3mf", Printed = 3 });
-        PrinterManager.Reopen(d, PrinterManager.Interrupted(d, St(), Noon)!);
+        PrinterManager.Reopen(d, PrinterManager.Interrupted(d, St(), Noon)!, Noon);
         Assert.Equal((2, "running", true), (d.FileNotes[0].Printed, d.Jobs[0].Result, d.Jobs[0].SpoolSwitched));
     }
 
@@ -67,6 +70,32 @@ public class PrinterResumeTests
         d = Cut();
         d.Jobs.Add(new PrintJob { PrinterId = "p", Name = "Box", Result = "finished" });
         Assert.Null(PrinterManager.Interrupted(d, St(), Noon));
+    }
+
+    [Fact]
+    public void TheSameNameWithAndWithoutExtensionIsOnePrint() =>
+        Assert.Equal((null, false), PrinterManager.Plan(true, "Vase", 60, St(file: "Vase.gcode.3mf")));
+
+    [Fact]
+    public void ARestOfAnInterruptedCopyIsNotInTheWay()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-rest").FullName;
+        try
+        {
+            var a = Path.Combine(dir, "Vase.3mf");
+            File.WriteAllText(a, "x");
+            File.WriteAllText(a + Materialmanager.Files.Library.PartExt, "x");
+            var rest = Directory.CreateDirectory(Path.Combine(dir, "Projekt" + Materialmanager.Files.Library.PartExt)).FullName;
+            File.WriteAllText(Path.Combine(rest, "halb.3mf"), "x");
+            Assert.Equal([a], Materialmanager.Files.Library.QueueFilesOf([dir]));
+            // Der nächste Versuch räumt den Rest weg
+            var src = Directory.CreateDirectory(Path.Combine(dir, "quelle")).FullName;
+            File.WriteAllText(Path.Combine(src, "ganz.3mf"), "x");
+            Materialmanager.Files.Library.CopyWhole(src, Path.Combine(dir, "Projekt"));
+            Assert.False(Directory.Exists(rest));
+            Assert.Equal(["ganz.3mf"], Directory.GetFiles(Path.Combine(dir, "Projekt")).Select(Path.GetFileName));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Fact]
@@ -103,6 +132,7 @@ public class PrinterResumeTests
     [InlineData("/sdcard/teile/Halter.gcode", "Halter.gcode")]
     [InlineData("Halter.gcode", "Halter.gcode")]
     [InlineData("/usr/etc/print/auto_cali_for_user.gcode", "")]
+    [InlineData("/data/Metadata/plate_2.gcode", "")]
     [InlineData("", "")]
     public void PrintsWithoutAJobNameUseTheFileName(string gcode, string name) => Assert.Equal(name, BambuPrinter.NameFromGcode(gcode));
 

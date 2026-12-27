@@ -279,6 +279,7 @@ export default {
   'Gedruckt: {name}': 'Printed: {name}',
   '{result} nach {d}. Prüfe Mengen und Spulen, dann buchen.': '{result} after {d}. Check amounts and spools, then log.',
   'Fehlgeschlagen': 'Failed',
+  'Der Druck läuft wieder. Gebucht wird, wenn er fertig ist.': 'The print is running again. It is booked when it is finished.',
   'Der Verbrauch wird von den gewählten Spulen abgezogen.': 'The usage is deducted from the selected spools.',
   'Platte': 'Plate',
   'Platte {n}': 'Plate {n}',

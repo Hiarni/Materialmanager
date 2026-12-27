@@ -100,7 +100,7 @@ public sealed class Library : IDisposable
             {
                 var opt = new EnumerationOptions { RecurseSubdirectories = r.Kind != "library", IgnoreInaccessible = true };
                 r.Count = r.Kind == "queue" ? QueueFiles(s).Count
-                    : Directory.EnumerateFiles(r.Path, "*", opt).Count(f => ModelReader.IsModelFile(f));
+                    : Directory.EnumerateFiles(r.Path, "*", opt).Count(f => ModelReader.IsModelFile(f) && !IsCopyRest(f));
             }
             catch { }
         }
@@ -263,7 +263,7 @@ public sealed class Library : IDisposable
             if (!Directory.Exists(r)) continue;
             foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
             {
-                if (!sizes.Contains(f.Length) || !ModelReader.IsModelFile(f.Name)) continue;
+                if (!sizes.Contains(f.Length) || !ModelReader.IsModelFile(f.Name) || IsCopyRest(f.FullName)) continue;
                 if (!bySize.TryGetValue(f.Length, out var l)) bySize[f.Length] = l = [];
                 if (!l.Contains(f.FullName, StringComparer.OrdinalIgnoreCase)) l.Add(f.FullName);
             }
@@ -403,7 +403,7 @@ public sealed class Library : IDisposable
         Guard(path);
         var dir = new DirectoryInfo(path);
         if (!dir.Exists) throw new DirectoryNotFoundException("Den Ordner gibt es nicht mehr.");
-        var dirs = dir.EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.Hidden) == 0).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var dirs = dir.EnumerateDirectories().Where(d => (d.Attributes & FileAttributes.Hidden) == 0 && !IsCopyRest(d.FullName)).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         // Einträge je Unterordner zählen, bis zu 6 gleichzeitig: auf dem NAS ist jede Abfrage ein Netzweg
         var counts = new int[dirs.Count];
         Parallel.For(0, dirs.Count, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
@@ -411,7 +411,7 @@ public sealed class Library : IDisposable
             try { counts[i] = dirs[i].EnumerateFileSystemInfos().Count(); } catch { }
         });
         var folders = dirs.Select((d, i) => new FileEntry { Path = d.FullName, Name = d.Name, IsDir = true, Kind = "folder", Modified = d.LastWriteTime.ToString("s"), Count = counts[i] }).ToList();
-        var files = dir.EnumerateFiles().Where(f => (f.Attributes & FileAttributes.Hidden) == 0 && !f.Name.StartsWith("~$")).ToList();
+        var files = dir.EnumerateFiles().Where(f => (f.Attributes & FileAttributes.Hidden) == 0 && !f.Name.StartsWith("~$") && !IsCopyRest(f.FullName)).ToList();
         var entries = Describe(files);
 
         // Brotkrumen bis zur Wurzel
@@ -441,7 +441,7 @@ public sealed class Library : IDisposable
             foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", opt))
             {
                 if (stop.IsCancellationRequested) return [];
-                if (!ModelReader.IsModelFile(f.Name)) continue;
+                if (!ModelReader.IsModelFile(f.Name) || IsCopyRest(f.FullName)) continue;
                 if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
                 // Nur der Teil unterhalb des Bibliotheksordners: „druck“ träfe sonst bei „…\3D-Druck“ jede Datei
                 var n = f.FullName[Math.Min(r.Length, f.FullName.Length)..].ToLowerInvariant() + " " + noteText.GetValueOrDefault(f.FullName, "");
@@ -814,8 +814,15 @@ public sealed class Library : IDisposable
     /// Versuch entstünde „Name (2)“.</summary>
     public static void CopyWhole(string src, string dst)
     {
-        var part = Unique(dst + ".part");
-        try { CopyDir(src, part); Directory.Move(part, dst); }
+        var part = PartFor(dst);
+        try
+        {
+            CopyDir(src, part);
+            // Virenscanner oder Suche haben eine frisch kopierte Datei noch offen: Windows benennt den Ordner dann kurz nicht um
+            for (var i = 1; ; i++)
+                try { Directory.Move(part, dst); break; }
+                catch (Exception ex) when (i < 10 && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
+        }
         catch
         {
             try { DeleteTree(part); }
@@ -824,11 +831,31 @@ public sealed class Library : IDisposable
         }
     }
 
-    /// <summary>Erst unter „….part“ kopieren, dann umbenennen: wird das Programm mittendrin beendet oder bricht das Netz ab,
+    /// <summary>Endung während des Kopierens. Eine eigene, nicht „.part“: das gilt als laufender Download von Firefox.</summary>
+    public const string PartExt = ".mmkopie";
+
+    /// <summary>Gerade beim Kopieren oder nach einem harten Programmende liegen geblieben (auch alles in so einem Ordner)?</summary>
+    public static bool IsCopyRest(string path) =>
+        path.EndsWith(PartExt, StringComparison.OrdinalIgnoreCase) || path.Contains(PartExt + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Platz für die Kopie; ein alter Rest vom letzten Versuch weicht.</summary>
+    private static string PartFor(string dst)
+    {
+        var part = dst + PartExt;
+        try
+        {
+            if (Directory.Exists(part)) DeleteTree(part);
+            else if (File.Exists(part)) { File.SetAttributes(part, FileAttributes.Normal); File.Delete(part); }
+        }
+        catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
+        return Unique(part);
+    }
+
+    /// <summary>Erst unter „….mmkopie“ kopieren, dann umbenennen: wird das Programm mittendrin beendet oder bricht das Netz ab,
     /// liegt unter dem echten Namen nie eine halbe Datei.</summary>
     private static void CopyFile(string src, string dst)
     {
-        var part = Unique(dst + ".part");
+        var part = PartFor(dst);
         try { File.Copy(src, part); File.Move(part, dst); }
         catch
         {
@@ -1063,7 +1090,7 @@ public sealed class Library : IDisposable
         var archiveInside = !string.IsNullOrWhiteSpace(s.ArchiveFolder) && Under(Full(s.ArchiveFolder), s.QueueFolder)
             && Full(s.ArchiveFolder).Length > Full(s.QueueFolder).Length;
         return new DirectoryInfo(s.QueueFolder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-            .Where(f => ModelReader.IsModelFile(f.Name) && !(archiveInside && Under(f.FullName, s.ArchiveFolder))).ToList();
+            .Where(f => ModelReader.IsModelFile(f.Name) && !IsCopyRest(f.FullName) && !(archiveInside && Under(f.FullName, s.ArchiveFolder))).ToList();
     }
 
     public List<FileEntry> Queue()
@@ -1094,7 +1121,7 @@ public sealed class Library : IDisposable
             // ein gesperrter Unterordner darf aber nicht den ganzen Import verhindern
             _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
             return Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.None })
-                .Where(f => ModelReader.IsModelFile(f) && !IsUnfinishedDownload(f)).ToList();
+                .Where(f => ModelReader.IsModelFile(f) && !IsUnfinishedDownload(f) && !IsCopyRest(f)).ToList();
         }
         return Queueable(path) ? [path] : [];
     }
@@ -1195,7 +1222,7 @@ public sealed class Library : IDisposable
             walked.Add(r);
             foreach (var f in Directory.EnumerateFiles(r, "*.3mf", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
             {
-                if (!StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!StripExt(System.IO.Path.GetFileName(f)).Equals(stem, StringComparison.OrdinalIgnoreCase) || IsCopyRest(f)) continue;
                 if (LocationOf(f) != "archive") return f;
                 archived ??= f;
             }
@@ -1239,7 +1266,7 @@ public sealed class Library : IDisposable
         finally { foreach (var w in old) w.Dispose(); }
         // Ein Ordner ist wieder da (NAS hochgefahren) oder ein Wächter war ausgefallen: was inzwischen geschah, hat niemand gemeldet
         var back = _missingRoots.Any(r => Directory.Exists(r));
-        _missingRoots = AllRootPaths().Where(r => !Directory.Exists(r)).ToList();
+        _missingRoots = AllRootPaths().Append(S.DownloadsFolder).Where(r => r.Length > 0 && !Directory.Exists(r)).ToList();
         if (_disposed || (!back && !_watcherLost)) return;
         _watcherLost = false;
         try { _changeTimer.Change(500, Timeout.Infinite); } catch (ObjectDisposedException) { }

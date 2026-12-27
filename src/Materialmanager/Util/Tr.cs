@@ -64,6 +64,7 @@ public static class Tr
         ["Gedruckt werden können nur geslicte 3MF-Dateien (.gcode.3mf)."] = "Only sliced 3MF files (.gcode.3mf) can be printed.",
         ["Den Zeitraffer gibt es nicht mehr."] = "The timelapse no longer exists.",
         ["Eine der gewählten Spulen gibt es nicht mehr. Bitte neu zuordnen."] = "One of the chosen spools no longer exists. Please assign again.",
+        ["Dieser Druck läuft wieder. Gebucht wird, wenn er fertig ist."] = "This print is running again. It is booked when it is finished.",
         ["Der Verbrauch dieses Drucks ist schon gebucht."] = "The usage of this print has already been booked.",
         ["Druckauftrag nicht gefunden."] = "Print job not found.",
         ["Die Kamera hat kein Bild geliefert."] = "The camera did not deliver an image.",

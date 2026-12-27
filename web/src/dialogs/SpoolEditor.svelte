@@ -48,7 +48,11 @@
     // Gewogen: der Rest folgt der Waage (bei gleichem Leergewicht meldet sich der Effekt unten nicht).
     // Nur vorbelegt: das Brutto folgt dem neuen Filament
     if (weighMode && gross === prefilled) prefill()
-    else fromGross()
+    else {
+      // Feld danach geleert: es gilt der Rest des neuen Filaments, nicht der des vorigen
+      if (ed.isNew) restBefore = e.netWeight
+      fromGross()
+    }
     nameTouched = true
     activeColor = 0
     picking = false

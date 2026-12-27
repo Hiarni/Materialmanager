@@ -768,7 +768,7 @@ public sealed class AppHost : IAsyncDisposable
 
         // ---- Druckaufträge
         On("jobs.book", p => { Printers.Book(S(p, "id"), O<List<JobFilament>>(p, "filaments")); return null; });
-        On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Booked = true; }); return null; });
+        On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) { PrinterManager.NotRunning(j); j.Booked = true; } }); return null; });
         On("jobs.rate", p =>
         {
             var r = SN(p, "rating");

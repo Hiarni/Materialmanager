@@ -22,6 +22,14 @@
   let busy = $state(false)
   let readError = $state('')
 
+  // Nach einem Stromausfall fortgesetzt: gebucht wird erst am Ende
+  $effect(() => {
+    if (job && job.result !== 'running' && app.data.jobs.find((j) => j.id === job!.id)?.result === 'running') {
+      app.toast(t('Der Druck läuft wieder. Gebucht wird, wenn er fertig ist.'), 'info')
+      app.bookDialog = null
+    }
+  })
+
   const spools = $derived(app.data.spools.filter((s) => s.status !== 'archived').sort((a, b) => a.material.localeCompare(b.material) || a.colorName.localeCompare(b.colorName)))
 
   if (req.path) {
