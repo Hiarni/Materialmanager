@@ -1,6 +1,6 @@
 // Auswertungen, die nur aus vorhandenen Daten rechnen: Kosten je Datei, „Reicht die Spule?“,
 // Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
-import type { FileEntry, FilamentUse, PrintJob, PrinterStatus, Settings, Spool, TrayState, UsageEntry } from './types'
+import type { AppState, FileEntry, FilamentUse, PrintJob, PrinterStatus, Settings, Spool, StocktakeItem, TrayState, UsageEntry } from './types'
 import { colorDistance } from './util'
 import { sameType, supportGap } from './match'
 
@@ -380,4 +380,43 @@ export function normNozzle(raw: string | number | null | undefined): string {
 export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string) {
   const n = normNozzle(nozzle)
   return s?.pa?.find((e) => e.printerId === printerId && normNozzle(e.nozzle) === n) ?? null
+}
+
+export interface StocktakeView {
+  /** Erwartete Spulen: am Ort (oder alle), dazu, was sonst noch auftauchte. */
+  expected: number
+  missing: Spool[]
+  found: { spool: Spool; item: StocktakeItem }[]
+  /** Gewogen und deutlich daneben: mindestens 20 g und 5 % der Spule. */
+  off: { spool: Spool; item: StocktakeItem }[]
+  weighed: number
+  moved: number
+}
+
+/** Stand der laufenden Inventur. Was im Drucker steckt, wird nicht gesucht. */
+export function stocktakeView(d: AppState): StocktakeView {
+  const st = d.stocktake
+  if (!st) return { expected: 0, missing: [], found: [], off: [], weighed: 0, moved: 0 }
+  const items = new Map(st.items.map((i) => [i.spoolId, i]))
+  const loaded = new Set(d.slotLinks.map((l) => l.spoolId))
+  const at = st.location.trim().toLowerCase()
+  const missing = d.spools
+    .filter((s) => s.status === 'active' && !items.has(s.id) && !loaded.has(s.id) && (!at || s.location.trim().toLowerCase() === at))
+    .sort((a, b) => a.number - b.number)
+  const byId = new Map(d.spools.map((s) => [s.id, s]))
+  const found = st.items
+    .filter((i) => byId.has(i.spoolId))
+    .map((item) => ({ item, spool: byId.get(item.spoolId)! }))
+    .sort((a, b) => b.item.at.localeCompare(a.item.at))
+  const off = found
+    .filter(({ item, spool }) => item.weighed && Math.abs(item.after - item.before) >= Math.max(20, spool.netWeight * 0.05))
+    .sort((a, b) => Math.abs(b.item.after - b.item.before) - Math.abs(a.item.after - a.item.before))
+  return {
+    expected: missing.length + found.length,
+    missing,
+    found,
+    off,
+    weighed: found.filter((f) => f.item.weighed).length,
+    moved: found.filter((f) => f.item.from != null).length,
+  }
 }

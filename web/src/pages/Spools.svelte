@@ -414,6 +414,8 @@
       {#each materials as [m, n]}
         <button class="chip" class:on={material === m} onclick={() => (material = material === m ? null : m)}>{m} <span class="count">{n}</span></button>
       {/each}
+      <span class="grow"></span>
+      <button class="btn sm stk" class:running={!!app.data.stocktake} title={t('Regal für Regal prüfen, was wirklich da ist')} onclick={() => (app.stocktakeOpen = true)}><Icon name="check" size={15} /> {app.data.stocktake ? t('Inventur läuft') : t('Inventur')}</button>
     {:else}
       <nav class="crumbs" aria-label={t('Pfad')}>
         <button class="crumb" class:on={brand == null} onclick={() => openBrand(null)}>{t('Alle Marken')}</button>
@@ -427,6 +429,7 @@
         {/if}
       </nav>
       <span class="grow"></span>
+      <button class="btn sm stk" class:running={!!app.data.stocktake} title={t('Regal für Regal prüfen, was wirklich da ist')} onclick={() => (app.stocktakeOpen = true)}><Icon name="check" size={15} /> {app.data.stocktake ? t('Inventur läuft') : t('Inventur')}</button>
       {#if brand == null}
         <select class="input narrow" bind:value={brandSort} aria-label={t('Marken sortieren')}>
           <option value="name">{t('Favoriten, dann A bis Z')}</option>
@@ -668,6 +671,10 @@
 {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
 
 <style>
+  .stk.running {
+    color: var(--ok);
+    border-color: var(--ok);
+  }
   .page {
     position: relative;
   }

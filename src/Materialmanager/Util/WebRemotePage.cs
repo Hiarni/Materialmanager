@@ -14,6 +14,8 @@ public static class WebRemotePage
             .Replace("{{pinTitle}}", T("PIN eingeben", "Enter PIN"))
             .Replace("{{pinHint}}", T("Die PIN steht im Materialmanager unter Einstellungen → Handy im Heimnetz.", "The PIN is in Materialmanager under Settings → Phone in home network."))
             .Replace("{{login}}", T("Anmelden", "Sign in"))
+            .Replace("{{tabPrinters}}", T("Drucker", "Printers"))
+            .Replace("{{tabSpools}}", T("Spulen", "Spools"))
             .Replace("{{logout}}", T("Abmelden", "Sign out"))
             .Replace("{{STR}}", System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
             {
@@ -52,6 +54,37 @@ public static class WebRemotePage
                 ["noPrinter"] = T("Kein Drucker eingerichtet.", "No printer set up."),
                 ["lost"] = T("Keine Verbindung zum PC.", "No connection to the PC."),
                 ["rec"] = T("Aufnahme läuft", "Recording"),
+                ["find"] = T("Nummer, Farbe oder Marke", "Number, color or brand"),
+                ["all"] = T("Alle", "All"),
+                ["none"] = T("Keine Spule gefunden.", "No spool found."),
+                ["gone"] = T("Spule #{n} gibt es nicht (mehr).", "Spool #{n} does not exist (anymore)."),
+                ["back"] = T("Alle Spulen", "All spools"),
+                ["of"] = T("von {g}", "of {g}"),
+                ["loaded"] = T("steckt im Drucker", "in the printer"),
+                ["noPlace"] = T("ohne Ort", "no location"),
+                ["weigh"] = T("Wiegen", "Weigh"),
+                ["gross"] = T("Gewicht auf der Waage", "Weight on the scale"),
+                ["tare"] = T("davon leere Spule", "of which empty spool"),
+                ["rest"] = T("Rest {g}", "{g} left"),
+                ["less"] = T("{g} weniger als eingetragen", "{g} less than recorded"),
+                ["more"] = T("{g} mehr als eingetragen", "{g} more than recorded"),
+                ["saveRest"] = T("Restmenge speichern", "Save remaining amount"),
+                ["place"] = T("Ort", "Location"),
+                ["otherPlace"] = T("Anderer Ort", "Other location"),
+                ["askPlace"] = T("Wo liegt die Spule jetzt?", "Where is the spool now?"),
+                ["isEmpty"] = T("Spule ist leer", "Spool is empty"),
+                ["emptyAsk"] = T("Spule wirklich als leer eintragen?", "Really mark the spool as empty?"),
+                ["saved"] = T("Gespeichert", "Saved"),
+                ["readOnly"] = T("Ändern ist in den Einstellungen am PC ausgeschaltet.", "Changes are turned off in the settings on the PC."),
+                ["stock"] = T("Inventur", "Stocktake"),
+                ["stockAll"] = T("Inventur: ganzer Bestand", "Stocktake: all spools"),
+                ["stockAt"] = T("Inventur: {l}", "Stocktake: {l}"),
+                ["stockStart"] = T("Inventur starten", "Start stocktake"),
+                ["stockAsk"] = T("Inventur für „{l}“ starten?", "Start a stocktake for “{l}”?"),
+                ["stockCount"] = T("{a} von {b} gefunden", "{a} of {b} found"),
+                ["stockEnd"] = T("Alles durch? Auswerten und beenden am PC unter Spulen, Inventur.", "All done? Review and finish on the PC under Spools, Stocktake."),
+                ["found"] = T("Gefunden", "Found"),
+                ["here"] = T("Ist da", "It's here"),
             }));
     }
 
@@ -68,7 +101,7 @@ public static class WebRemotePage
 :root{--bg:#161A21;--p1:#1D222B;--p2:#252B36;--line:#313846;--text:#E8ECF2;--muted:#9AA4B4;--amber:#F2A33A;--ok:#5BC48A;--bad:#E8655A;--warn:#E9B949}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-main{max-width:560px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(88px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .logo{width:30px;height:30px;border-radius:9px;background:var(--amber);display:grid;place-items:center;color:#161A21;font-weight:800}
 h1{font-size:17px;margin:0;font-weight:650;letter-spacing:-.01em;flex:1}
@@ -115,6 +148,43 @@ h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px}
 .err{color:var(--bad);min-height:20px;font-size:13px}
 .ghost{flex:0;background:none;border:0;color:var(--muted);padding:6px;min-height:0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:6px}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;background:var(--bg);border-top:1px solid var(--line);padding:8px 14px calc(8px + env(safe-area-inset-bottom));z-index:5}
+.tabs button{flex:1;max-width:270px;background:none;border-color:transparent;color:var(--muted);font-weight:600}
+.tabs button[aria-current]{background:var(--p2);color:var(--text)}
+input.f{width:100%;font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--p1);color:var(--text)}
+input.f::placeholder{color:var(--muted)}
+.chips{display:flex;gap:7px;overflow-x:auto;margin:10px -14px 12px;padding:0 14px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips.wrap{flex-wrap:wrap;margin:8px 0 0;padding:0}
+.chips button{flex:none;min-height:40px;padding:7px 13px;border-radius:20px;font-size:14px;color:var(--muted)}
+.chips button[aria-pressed=true]{color:#161A21;background:var(--amber);border-color:var(--amber);font-weight:600}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;border-radius:0;padding:11px 0;min-width:0}
+.disc{flex:none;width:42px;height:42px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);-webkit-mask:radial-gradient(circle,transparent 24%,#000 26%);mask:radial-gradient(circle,transparent 24%,#000 26%)}
+.row .n{flex:1;min-width:0}
+.row b,.row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row b{font-weight:600}
+.row small{color:var(--muted);font-size:13px}
+.row .g{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.low{color:var(--warn)}
+.tick{flex:none;width:48px;min-height:48px;padding:0;margin-left:10px;border-radius:14px;font-size:20px;line-height:1;color:transparent}
+.tick[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#10261A}
+.done .row{opacity:.55}
+.sp{display:flex;align-items:center;gap:16px}
+.sp .disc{width:84px;height:84px}
+.sp h2{margin:0;font-size:21px;letter-spacing:-.01em;line-height:1.2}
+.sp p{margin:3px 0 0;color:var(--muted);font-size:14px}
+.two{display:grid;grid-template-columns:3fr 2fr;gap:10px}
+.two label{font-size:13px;color:var(--muted)}
+.two input{margin-top:5px;font-size:20px;font-variant-numeric:tabular-nums}
+.res{min-height:24px;margin:10px 0;font-variant-numeric:tabular-nums}
+.res b{font-size:17px}
+.res span{color:var(--muted);font-size:13px}
+.wide{width:100%}
+.msg{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ok);color:#10261A;font-weight:600;padding:10px 18px;border-radius:22px;z-index:6;max-width:90vw}
+.msg.badm{background:var(--bad);color:#2A0C09}
+[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -130,9 +200,17 @@ h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px}
   </section>
   <section id="app" hidden>
     <header><div class="logo">M</div><h1>Materialmanager</h1><button class="ghost" id="out">{{logout}}</button></header>
-    <div id="printers"></div>
-    <div class="card" id="recent" hidden><h3></h3><ul class="jobs"></ul></div>
-    <div class="foot" id="foot"></div>
+    <div id="vPrinters">
+      <div id="printers"></div>
+      <div class="card" id="recent" hidden><h3></h3><ul class="jobs"></ul></div>
+      <div class="foot" id="foot"></div>
+    </div>
+    <div id="vSpools" hidden>
+      <div id="list"><input class="f" id="q" type="search" autocomplete="off" enterkeyhint="search"><div class="chips" id="places"></div><div id="stock" style="margin-top:12px"></div><ul class="list" id="rows"></ul></div>
+      <div id="one" hidden></div>
+    </div>
+    <nav class="tabs"><button data-tab="printers">{{tabPrinters}}</button><button data-tab="spools">{{tabSpools}}</button></nav>
+    <div class="msg" id="msg" role="status" hidden></div>
   </section>
 </main>
 <script>
@@ -148,7 +226,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j&&j.error||r.status);
   return j;
 }
-function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){load();clearInterval(timer);timer=setInterval(load,3000)}else{clearInterval(timer);clearInterval(camTimer);camTimer=null;$('#pin').focus()}}
+function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){route();load();clearInterval(timer);timer=setInterval(load,3000)}else{clearInterval(timer);clearInterval(camTimer);camTimer=null;$('#pin').focus()}}
 $('#lf').onsubmit=async e=>{
   e.preventDefault();$('#lerr').textContent='';
   const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});
@@ -200,6 +278,7 @@ function refreshCams(){document.querySelectorAll('img[data-cam]').forEach(i=>{if
 let camBusy=false;
 async function pullCams(){
   if(camBusy||document.hidden||!data)return;
+  if(tab!=='printers')return;
   camBusy=true;
   try{for(const p of data.printers){
     if(!data.camera||!p.cameraEnabled||p.link!=='online')continue;
@@ -208,12 +287,105 @@ async function pullCams(){
   }}finally{camBusy=false}
 }
 async function load(){
-  if(busy||document.hidden)return;busy=true;
+  if(busy||document.hidden||tab!=='printers')return;busy=true;
   try{data=await api('/api/status');render();if(!camTimer){pullCams();camTimer=setInterval(pullCams,4000)}}
   catch(e){if(e.message!=='login')$('#foot').textContent=S.lost}
   finally{busy=false}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+// ---- Spulen
+let tab='printers',stock=null,place='',open=null;
+const g=v=>Math.round(v).toLocaleString('{{lang}}')+' g';
+const col=c=>/^#[0-9a-f]{3,8}$/i.test(c||'')?c:'#888';
+const disc=s=>{const c=(s.colors.length?s.colors:['#888']).map(col),n=c.length;return `<i class="disc" style="background:${n>1?`conic-gradient(${c.map((x,i)=>`${x} ${i*360/n}deg ${(i+1)*360/n}deg`).join(',')})`:c[0]}"></i>`};
+const kind=s=>[s.material,s.variant].filter(Boolean).join(' ');
+const isLow=s=>s.remaining<(s.lowStock??stock.low);
+const same=(a,b)=>a.trim().toLowerCase()===b.trim().toLowerCase();
+let msgTimer=null;
+function say(text,bad){const m=$('#msg');m.textContent=text;m.className='msg'+(bad?' badm':'');m.hidden=false;clearTimeout(msgTimer);msgTimer=setTimeout(()=>m.hidden=true,bad?4500:1600)}
+function setTab(x){tab=x;$('#vPrinters').hidden=x!=='printers';$('#vSpools').hidden=x!=='spools';document.querySelectorAll('.tabs button').forEach(b=>b.dataset.tab===x?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
+// Adresse und Ansicht gehören zusammen: der QR-Code öffnet /s/12, „Zurück“ am Handy führt zur Liste
+function route(){
+  const m=/^\/s\/(\d+)$/.exec(location.pathname);
+  open=m?+m[1]:null;
+  setTab(m||location.hash==='#spulen'?'spools':'printers');
+  if(tab==='spools')loadSpools();else load();
+}
+function go(url){if(url!==location.pathname+location.hash)history.pushState(null,'',url);route();scrollTo(0,0)}
+addEventListener('popstate',route);
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>go(b.dataset.tab==='spools'?'/#spulen':'/'));
+async function loadSpools(){
+  if(stock)renderSpools();
+  try{stock=await api('/api/spools');renderSpools()}catch(e){if(e.message!=='login')say(S.lost,true)}
+}
+function renderSpools(){
+  const s=open&&stock.spools.find(x=>x.number===open);
+  if(open&&!s)say(S.gone.replace('{n}',open),true);
+  $('#list').hidden=!!s;$('#one').hidden=!s;
+  if(s)renderOne(s);else renderList();
+}
+function renderList(){
+  const st=stock.stocktake;
+  $('#q').placeholder=S.find;
+  if(st&&st.location)place=st.location;
+  $('#places').hidden=!!(st&&st.location)||!stock.locations.length;
+  $('#places').innerHTML=['',...stock.locations].map(l=>`<button aria-pressed="${same(l,place)}" data-l="${esc(l)}">${esc(l||S.all)}</button>`).join('');
+  $('#places').querySelectorAll('button').forEach(b=>b.onclick=()=>{place=b.dataset.l;renderList()});
+  const words=$('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const num=/^#?\d+$/.test($('#q').value.trim())?+$('#q').value.trim().replace('#',''):null;
+  const at=stock.spools.filter(s=>!place||same(s.location,place)||(st&&st.found.includes(s.id)));
+  // Eine eingetippte Nummer gilt überall, auch wenn die Spule laut Bestand woanders liegt
+  const hits=(num!=null?stock.spools:at).filter(s=>num!=null?String(s.number).startsWith(num):words.every(w=>`#${s.number} ${s.brand} ${kind(s)} ${s.colorName} ${s.location}`.toLowerCase().includes(w)))
+    .filter(s=>st&&num==null?s.status==='active'&&!s.loaded||st.found.includes(s.id):true)
+    .sort((a,b)=>num!=null?(b.number===num)-(a.number===num)||a.number-b.number:st?st.found.includes(a.id)-st.found.includes(b.id)||a.number-b.number:(a.status==='empty')-(b.status==='empty')||a.number-b.number);
+  const box=$('#stock');
+  if(st){
+    const want=at.filter(s=>s.status==='active'&&!s.loaded||st.found.includes(s.id)),have=want.filter(s=>st.found.includes(s.id)).length;
+    box.innerHTML=`<div class="card"><div class="top"><h2>${esc(st.location?S.stockAt.replace('{l}',st.location):S.stockAll)}</h2><span class="state">${S.stockCount.replace('{a}',have).replace('{b}',want.length)}</span></div><div class="bar" style="margin-top:10px"><i style="width:${want.length?have/want.length*100:0}%;background:var(--ok)"></i></div>${have===want.length&&have?`<p class="file" style="white-space:normal;margin:10px 0 0">${S.stockEnd}</p>`:''}</div>`;
+  }else box.innerHTML=stock.can&&!$('#q').value?`<div class="btns" style="margin:0 0 8px"><button id="sst">${place?S.stockAt.replace('{l}',esc(place)):S.stockAll}</button></div>`:'';
+  const sst=$('#sst');if(sst)sst.onclick=()=>{if(confirm(S.stockAsk.replace('{l}',place||S.all)))act({action:'stocktake',location:place})};
+  $('#rows').innerHTML=hits.map(s=>{const f=st&&st.found.includes(s.id);return `<li class="${f?'done':''}"><button class="row" data-n="${s.number}">${disc(s)}<span class="n"><b>#${s.number} ${esc(s.colorName||kind(s))}</b><small>${esc([s.brand,kind(s)].filter(Boolean).join(' '))}${place&&same(s.location,place)?'':', '+esc(s.location||S.noPlace)}</small></span><span class="g ${isLow(s)?'low':''}">${s.status==='empty'?S.empty:g(s.remaining)}</span></button>${st&&stock.can?`<button class="tick" aria-pressed="${!!f}" aria-label="${esc(S.found)} #${s.number}" data-id="${esc(s.id)}">✓</button>`:''}</li>`}).join('')||`<li class="file" style="padding:18px 0">${S.none}</li>`;
+  $('#rows').querySelectorAll('.row').forEach(b=>b.onclick=()=>go('/s/'+b.dataset.n));
+  $('#rows').querySelectorAll('.tick').forEach(b=>b.onclick=()=>act({action:b.getAttribute('aria-pressed')==='true'?'uncheck':'check',id:b.dataset.id},b));
+}
+$('#q').oninput=()=>stock&&renderList();
+async function act(body,b){
+  if(b)b.disabled=true;
+  try{stock=await api('/api/spool',body);renderSpools();if(body.action!=='check'&&body.action!=='uncheck')say(S.saved);return true}
+  catch(e){if(e.message!=='login')say(e.message,true);return false}
+  finally{if(b)b.disabled=false}
+}
+function renderOne(s){
+  const st=stock.stocktake,f=st&&st.found.includes(s.id),pct=Math.max(0,Math.min(100,s.remaining/s.netWeight*100));
+  $('#one').innerHTML=`<button class="ghost" id="bk" style="min-height:44px;padding-left:0">‹ ${S.back}</button>
+  <div class="card"><div class="sp">${disc(s)}<div style="min-width:0"><h2>${esc(s.colorName||kind(s))}</h2><p>#${s.number}, ${esc([s.brand,kind(s)].filter(Boolean).join(' '))}</p><p>${esc(s.loaded?S.loaded:s.location||S.noPlace)}</p></div></div>
+    <div class="big"><b class="${isLow(s)?'low':''}">${g(s.remaining)}</b><span>${S.of.replace('{g}',g(s.netWeight))}</span></div>
+    <div class="bar"><i style="width:${pct}%;background:${isLow(s)?'var(--warn)':'var(--amber)'}"></i></div>
+    ${st&&stock.can?`<div class="btns"><button id="fnd" class="${f?'':'primary'}">${f?'✓ '+S.found:S.here}</button></div>`:''}</div>
+  ${stock.can?`<form class="card" id="wf"><h3>${S.weigh}</h3><div class="two"><label>${S.gross}<input class="f" id="gr" type="text" inputmode="decimal" autocomplete="off"></label><label>${S.tare}<input class="f" id="ta" type="text" inputmode="decimal" autocomplete="off" value="${Math.round(s.spoolWeight*10)/10}"></label></div>
+    <div class="res" id="res"></div><button class="primary wide" id="sv" disabled>${S.saveRest}</button></form>
+  <div class="card"><h3>${S.place}</h3><div class="chips wrap" id="mv">${stock.locations.map(l=>`<button aria-pressed="${same(l,s.location)}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}<button id="ot">${S.otherPlace} …</button></div></div>
+  ${s.status==='active'?`<button class="danger wide" id="em">${S.isEmpty}</button>`:''}`:`<p class="foot">${S.readOnly}</p>`}`;
+  $('#bk').onclick=()=>go('/#spulen');
+  if($('#fnd'))$('#fnd').onclick=e=>act({action:f?'uncheck':'check',id:s.id},e.target);
+  if(!stock.can)return;
+  const val=i=>{const v=$(i).value.trim().replace(',','.');return v&&isFinite(v)?+v:null};
+  const calc=()=>{
+    const a=val('#gr'),t=val('#ta')??s.spoolWeight,ok=a!=null&&a>=0&&t>=0;$('#sv').disabled=!ok;
+    if(!ok){$('#res').innerHTML='';return}
+    const r=Math.max(0,a-t),d=Math.round(s.remaining)-Math.round(r);
+    $('#res').innerHTML=`<b>${S.rest.replace('{g}',g(r))}</b> ${Math.abs(d)>=1?`<span>${(d>0?S.less:S.more).replace('{g}',g(Math.abs(d)))}</span>`:''}`;
+  };
+  $('#gr').oninput=$('#ta').oninput=calc;
+  $('#wf').onsubmit=async e=>{e.preventDefault();if(val('#gr')==null)return;$('#sv').disabled=true;document.activeElement.blur();if(!await act({action:'weigh',id:s.id,gross:val('#gr'),tare:val('#ta')}))calc()};
+  $('#mv').querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>act({action:'move',id:s.id,location:b.dataset.l},b));
+  $('#ot').onclick=()=>{const l=prompt(S.askPlace,s.location);if(l!=null)act({action:'move',id:s.id,location:l})};
+  if($('#em'))$('#em').onclick=e=>{if(confirm(S.emptyAsk))act({action:'empty',id:s.id},e.target)};
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||$('#app').hidden)return;
+  // Gerade getippt: nichts unter den Fingern neu zeichnen
+  if(tab==='printers')load();else if(!['INPUT'].includes(document.activeElement?.tagName))loadSpools();
+});
 fetch('/api/status').then(r=>show(r.ok)).catch(()=>show(false));
 </script>
 </body>

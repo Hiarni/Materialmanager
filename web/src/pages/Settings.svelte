@@ -1029,7 +1029,7 @@
         <h2>{t('Handy im Heimnetz')}</h2>
         <div class="panel box">
           <label class="line check-line">
-            <div class="grow"><strong>{t('Seite fürs Handy')}</strong><span class="muted small">{t('Status, Kamerabild, Pause und Abbrechen im Browser des Handys, solange es im selben WLAN ist. Beim ersten Einschalten fragt die Windows-Firewall nach; dort nur „Private Netzwerke“ erlauben.')}</span></div>
+            <div class="grow"><strong>{t('Seite fürs Handy')}</strong><span class="muted small">{t('Drucker, Kamerabild und Spulen im Browser des Handys, solange es im selben WLAN ist. Etiketten scannen, wiegen und Inventur gehen direkt am Regal. Beim ersten Einschalten fragt die Windows-Firewall nach; dort nur „Private Netzwerke“ erlauben.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.webEnabled} onchange={(e) => toggleWeb(checked(e))} />
           </label>
           {#if s.webEnabled}
@@ -1055,7 +1055,7 @@
             <input class="input num w" type="number" min="1024" max="65535" disabled={!s.webEnabled} value={s.webPort} onchange={(e) => setNum(e, 'webPort', (v) => Math.max(1024, Math.min(65535, Math.round(v))))} />
           </div>
           <label class="line check-line sub" class:off={!s.webEnabled}>
-            <div class="grow"><strong>{t('Steuern erlauben')}</strong><span class="muted small">{t('Pause, Fortsetzen, Abbrechen und Licht. Aus: das Handy sieht nur zu.')}</span></div>
+            <div class="grow"><strong>{t('Steuern erlauben')}</strong><span class="muted small">{t('Pause, Fortsetzen, Abbrechen, Licht und Spulen ändern. Aus: das Handy sieht nur zu.')}</span></div>
             <input type="checkbox" class="toggle" disabled={!s.webEnabled} checked={s.webControl} onchange={(e) => save({ webControl: checked(e) })} />
           </label>
           <label class="line check-line sub" class:off={!s.webEnabled}>

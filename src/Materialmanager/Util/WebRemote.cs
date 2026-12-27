@@ -11,7 +11,7 @@ using Materialmanager.Printer;
 namespace Materialmanager.Util;
 
 /// <summary>
-/// Kleine Seite fürs Handy im Heimnetz: Status, Kamerabild, Pause/Fortsetzen/Abbrechen, Licht.
+/// Kleine Seite fürs Handy im Heimnetz: Status, Kamerabild, Pause/Fortsetzen/Abbrechen, Licht und die Spulen am Regal.
 /// Eigener HTTP-Server auf TcpListener (braucht keine Adminrechte und keine URL-Freigabe),
 /// Anmeldung mit PIN, nur private Adressen (einstellbar), gesperrt nach mehreren Fehlversuchen.
 /// </summary>
@@ -31,13 +31,16 @@ public sealed class WebRemote : IDisposable
     /// <summary>Letztes Kamerabild je Drucker: mehrere Handys und überlappende Abrufe teilen sich einen ffmpeg-Lauf.</summary>
     private readonly Dictionary<string, (DateTime At, Task<byte[]?> Task)> _snaps = [];
     private readonly string _sessionFile;
+    private readonly IPAddress _bind;
 
     public string? Error { get; private set; }
     public bool Running => _listener != null;
     public int Port => _port;
 
-    public WebRemote(Store store, PrinterManager printers, string? sessionFile = null)
+    /// <param name="bind">Nur für Tests: allein auf diesem Rechner lauschen, sonst fragt die Firewall nach.</param>
+    public WebRemote(Store store, PrinterManager printers, string? sessionFile = null, IPAddress? bind = null)
     {
+        _bind = bind ?? IPAddress.Any;
         _store = store;
         _printers = printers;
         _sessionFile = sessionFile ?? Path.Combine(AppPaths.Local, "handy-sitzungen.json");
@@ -66,7 +69,7 @@ public sealed class WebRemote : IDisposable
             StopLocked();
             try
             {
-                _listener = new TcpListener(IPAddress.Any, s.WebPort);
+                _listener = new TcpListener(_bind, s.WebPort);
                 _listener.Start();
                 _port = s.WebPort;
                 _cts = new CancellationTokenSource();
@@ -360,11 +363,13 @@ public sealed class WebRemote : IDisposable
         {
             case ("GET", "/"):
             case ("GET", "/index.html"):
+            // Aus dem QR-Code eines Etiketts: dieselbe Seite, sie öffnet die Spule selbst
+            case ("GET", var path) when SpoolPath(path):
                 await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(WebRemotePage.Html(settings.Language, settings.WebPin.Trim().All(char.IsAsciiDigit))));
                 return;
             case ("GET", "/manifest.json"):
                 await Send(s, 200, "application/manifest+json", Encoding.UTF8.GetBytes(
-                    """{"name":"Materialmanager","short_name":"Drucker","display":"standalone","background_color":"#161A21","theme_color":"#161A21","start_url":"/"}"""));
+                    """{"name":"Materialmanager","short_name":"Material","display":"standalone","background_color":"#161A21","theme_color":"#161A21","start_url":"/"}"""));
                 return;
             case ("POST", "/api/login"):
                 await Login(s, r, settings);
@@ -386,6 +391,12 @@ public sealed class WebRemote : IDisposable
                 return;
             case ("GET", "/api/snap"):
                 await Snap(s, r, settings);
+                return;
+            case ("GET", "/api/spools"):
+                await Json(s, _store.Read(d => Spools(d)));
+                return;
+            case ("POST", "/api/spool"):
+                await SpoolCommand(s, r, settings);
                 return;
             case ("POST", "/api/cmd"):
                 await Command(s, r, settings);
@@ -481,6 +492,70 @@ public sealed class WebRemote : IDisposable
                 }),
             }),
         };
+    }
+
+    public static bool SpoolPath(string path) => path.StartsWith("/s/", StringComparison.Ordinal) && path.Length is > 3 and < 12 && path[3..].All(char.IsAsciiDigit);
+
+    /// <summary>Bestand fürs Handy: nur, was am Regal gebraucht wird, ohne Preise und Archiv.</summary>
+    public static object Spools(AppData d)
+    {
+        var slots = d.SlotLinks.Select(l => l.SpoolId).ToHashSet();
+        return new
+        {
+            can = d.Settings.WebControl,
+            low = d.Settings.LowStockGrams,
+            locations = d.Settings.Locations.Concat(d.Spools.Select(x => x.Location)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            stocktake = d.Stocktake is { } st ? new { st.Location, found = st.Items.Select(i => i.SpoolId).ToList() } : null,
+            spools = d.Spools.Where(x => x.Status != "archived").OrderBy(x => x.Number).Select(x => new
+            {
+                x.Id, x.Number, x.Brand, x.Material, x.Variant, x.ColorName, colors = x.Colors.ToList(), x.Remaining, x.NetWeight, x.SpoolWeight, x.Location, x.Status, x.LowStock, x.Mount,
+                loaded = slots.Contains(x.Id),
+            }).ToList(),
+        };
+    }
+
+    /// <summary>Eine Änderung vom Handy. Wirft mit einer Meldung, wenn sie nicht geht.</summary>
+    public static void SpoolActionIn(AppData d, string action, string id, double? gross, double? tare, string location)
+    {
+        if (action != "stocktake" && d.Spools.All(x => x.Id != id)) throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        if (gross is < 0 or > 20_000 || tare is < 0 or > 5_000 || gross is { } g && !double.IsFinite(g)) throw new InvalidOperationException("Dieses Gewicht kann nicht stimmen.");
+        location = string.Concat(location.Where(c => !char.IsControl(c))).Trim();
+        if (location.Length > 60) location = location[..60];
+        switch (action)
+        {
+            case "weigh":
+                if (gross == null) throw new InvalidOperationException("Dieses Gewicht kann nicht stimmen.");
+                // Während der Inventur gewogen heißt auch gefunden
+                if (d.Stocktake != null) Stocktakes.CheckIn(d, id, gross, tare);
+                else Inventory.WeighIn(d, id, gross.Value, tare);
+                break;
+            case "move": Inventory.SetLocationIn(d, [id], location); break;
+            case "empty": Inventory.EmptyIn(d, id); break;
+            case "check": Stocktakes.CheckIn(d, id, null, null); break;
+            case "uncheck": Stocktakes.UncheckIn(d, id); break;
+            case "stocktake": Stocktakes.StartIn(d, location); break;
+            default: throw new InvalidOperationException("Unbekannte Funktion: " + action);
+        }
+    }
+
+    private async Task SpoolCommand(NetworkStream s, Req r, Settings settings)
+    {
+        if (!settings.WebControl) { await Json(s, new { error = Tr.T("Steuern ist ausgeschaltet.", "Control is turned off.") }, 403); return; }
+        try
+        {
+            using var doc = JsonDocument.Parse(r.Body);
+            var el = doc.RootElement;
+            string Text(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            double? Number(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+            await Json(s, _store.Write(d =>
+            {
+                SpoolActionIn(d, Text("action"), Text("id"), Number("gross"), Number("tare"), Text("location"));
+                return Spools(d);
+            }));
+            Log.Info("Handy-Seite", $"Spule {Text("action")} von {r.Ip}");
+        }
+        catch (JsonException) { await Json(s, new { error = "bad" }, 400); }
+        catch (InvalidOperationException ex) { await Json(s, new { error = Tr.Message(ex.Message) }, 400); }
     }
 
     private async Task Snap(NetworkStream s, Req r, Settings settings)

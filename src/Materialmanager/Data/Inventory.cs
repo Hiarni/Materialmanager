@@ -244,20 +244,19 @@ public sealed class Inventory
         if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
     }
 
-    public void SetLocation(IEnumerable<string> ids, string location)
+    public void SetLocation(IEnumerable<string> ids, string location) => _store.Write(d => SetLocationIn(d, ids, location));
+
+    public static void SetLocationIn(AppData d, IEnumerable<string> ids, string location)
     {
         var set = ids.ToHashSet();
-        _store.Write(d =>
+        foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
         {
-            foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
-            {
-                if (s.Location != location) AddLog(s, LocationText(location));
-                s.Location = location;
-                s.UpdatedAt = Now.Iso();
-            }
-            if (!string.IsNullOrWhiteSpace(location) && !d.Settings.Locations.Contains(location, StringComparer.OrdinalIgnoreCase))
-                d.Settings.Locations.Add(location);
-        });
+            if (s.Location != location) AddLog(s, LocationText(location));
+            s.Location = location;
+            s.UpdatedAt = Now.Iso();
+        }
+        if (!string.IsNullOrWhiteSpace(location) && !d.Settings.Locations.Contains(location, StringComparer.OrdinalIgnoreCase))
+            d.Settings.Locations.Add(location);
     }
 
     /// <summary>Trocknen festhalten: Datum, Temperatur, Dauer.</summary>
@@ -331,18 +330,27 @@ public sealed class Inventory
         s.Remaining = Math.Round(Math.Max(0, gross - (tare is >= 0 ? tare.Value : s.SpoolWeight)), 1);
     }
 
-    public Spool Weigh(string spoolId, double gross, double? tare)
+    public Spool Weigh(string spoolId, double gross, double? tare) => _store.Write(d => WeighIn(d, spoolId, gross, tare));
+
+    public static Spool WeighIn(AppData d, string spoolId, double gross, double? tare)
     {
-        return _store.Write(d =>
-        {
-            var s = d.Spools.First(x => x.Id == spoolId);
-            var before = s.Remaining;
-            ApplyWeigh(s, gross, tare);
-            s.UpdatedAt = Now.Iso();
-            AutoStatus(d, s);
-            d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = "weigh", Note = $"Gewogen: {gross:0} g brutto" });
-            return s;
-        });
+        var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        var before = s.Remaining;
+        ApplyWeigh(s, gross, tare);
+        s.UpdatedAt = Now.Iso();
+        AutoStatus(d, s);
+        d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = "weigh", Note = $"Gewogen: {gross:0} g brutto" });
+        return s;
+    }
+
+    /// <summary>Leer, obwohl noch etwas eingetragen ist: der Rest ist eine Korrektur, kein Verbrauch.</summary>
+    public static void EmptyIn(AppData d, string spoolId)
+    {
+        var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        if (s.Remaining > 0) d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(s.Remaining, 1), Kind = "weigh", Note = "Als leer markiert" });
+        s.Remaining = 0;
+        s.UpdatedAt = Now.Iso();
+        AutoStatus(d, s);
     }
 
     public void DeleteUsage(string usageId, bool revert) => _store.Write(d => DeleteUsageIn(d, usageId, revert));

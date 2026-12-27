@@ -36,6 +36,7 @@ export interface Spool {
   createdAt: string
   updatedAt: string
   lastUsedAt: string | null
+  checkedAt?: string | null
   lowStock?: number | null
   dryings?: DryEntry[]
   pa?: PaEntry[]
@@ -351,6 +352,7 @@ export interface Settings {
   webPin: string
   webControl: boolean
   webCamera: boolean
+  labelPhone: boolean
   webLanOnly: boolean
   language: 'de' | 'en'
 }
@@ -398,6 +400,22 @@ export interface ChangelogEntry {
   fixes: string[]
 }
 
+export interface StocktakeItem {
+  spoolId: string
+  at: string
+  weighed: boolean
+  before: number
+  after: number
+  /** Lag laut Bestand woanders. */
+  from: string | null
+}
+
+export interface Stocktake {
+  startedAt: string
+  location: string
+  items: StocktakeItem[]
+}
+
 export interface AppState {
   settings: Settings
   spools: Spool[]
@@ -410,6 +428,7 @@ export interface AppState {
   nozzles: Nozzle[]
   shopping?: ShoppingItem[]
   emptySpools?: EmptySpool[]
+  stocktake?: Stocktake | null
   scheduled?: ScheduledPrint[]
   /** Je Drucker, wann zuletzt ein Druckende bemerkt wurde (auch wenn der Eintrag im Verlauf gelöscht ist). */
   lastEndAt?: Record<string, string>

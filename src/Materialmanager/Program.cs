@@ -84,13 +84,22 @@ internal static class Native
 
 internal static class AppPaths
 {
-    public static readonly string Data = Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Materialmanager"));
-    public static readonly string Local = Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Materialmanager"));
+    public static readonly string Data = Ensure(Root(Environment.SpecialFolder.ApplicationData, "Data"));
+    public static readonly string Local = Ensure(Root(Environment.SpecialFolder.LocalApplicationData, "Local"));
     public static readonly string Thumbs = Ensure(Path.Combine(Local, "thumbs"));
     public static readonly string WebView = Ensure(Path.Combine(Local, "WebView2"));
     public static readonly string Backups = Ensure(Path.Combine(Data, "Sicherungen"));
     public static readonly string Photos = Ensure(Path.Combine(Local, "fotos"));
     public static readonly string LogFile = Path.Combine(Local, "log.txt");
+
+    private static string Root(Environment.SpecialFolder folder, string test)
+    {
+#if DEBUG
+        // Tests und Vorschau: eigener Ordner, nie die echten Daten
+        if (Environment.GetEnvironmentVariable("MM_DATA_DIR") is { Length: > 0 } dir) return Path.Combine(dir, test);
+#endif
+        return Path.Combine(Environment.GetFolderPath(folder), "Materialmanager");
+    }
 
     private static string Ensure(string p) { Directory.CreateDirectory(p); return p; }
 }

@@ -1,0 +1,147 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Materialmanager.Data;
+using Materialmanager.Printer;
+using Materialmanager.Util;
+using Xunit;
+
+namespace Materialmanager.Tests;
+
+/// <summary>Inventur und die Spulen am Handy.</summary>
+public class StocktakeTests
+{
+    private static AppData Shelf()
+    {
+        var d = new AppData();
+        d.Spools.Add(new Spool { Id = "a", Number = 1, Location = "Regal", Remaining = 500, SpoolWeight = 250 });
+        d.Spools.Add(new Spool { Id = "b", Number = 2, Location = "Regal", Remaining = 300, SpoolWeight = 250 });
+        d.Spools.Add(new Spool { Id = "c", Number = 3, Location = "Keller", Remaining = 800, SpoolWeight = 250 });
+        d.Settings.Locations = ["Regal", "Keller"];
+        d.Settings.CountEmptySpools = false;
+        return d;
+    }
+
+    [Fact]
+    public void WeighingComparesWithTheAmountBeforeTheStocktake()
+    {
+        var d = Shelf();
+        Stocktakes.StartIn(d, "Regal");
+        Stocktakes.CheckIn(d, "a", 700, null);
+        // Verwogen, noch einmal: der Vergleich bleibt bei 500 g
+        var item = Stocktakes.CheckIn(d, "a", 720, null);
+        Assert.Equal((500, 470, true), (item.Before, item.After, item.Weighed));
+        Assert.Single(d.Stocktake!.Items);
+        Assert.NotNull(d.Spools[0].CheckedAt);
+        // Nach dem Abhaken kam ein Druck dazwischen: verglichen wird mit dem Stand beim Wiegen
+        Stocktakes.CheckIn(d, "b", null, null);
+        Inventory.ConsumeIn(d, "b", 100, "print", "");
+        Assert.Equal(200, Stocktakes.CheckIn(d, "b", 440, null).Before);
+    }
+
+    [Fact]
+    public void ASpoolFoundElsewhereMovesHereAndBack()
+    {
+        var d = Shelf();
+        Stocktakes.StartIn(d, "Regal");
+        Assert.Equal("Keller", Stocktakes.CheckIn(d, "c", null, null).From);
+        Assert.Equal("Regal", d.Spools[2].Location);
+        Stocktakes.UncheckIn(d, "c");
+        Assert.Equal(("Keller", null), (d.Spools[2].Location, d.Spools[2].CheckedAt));
+        // Im Drucker eingelegt: bleibt, wo sie ist
+        d.SlotLinks.Add(new SlotLink { PrinterId = "p", Slot = "ams:0:0", SpoolId = "c" });
+        Assert.Null(Stocktakes.CheckIn(d, "c", null, null).From);
+        Assert.Equal("Keller", d.Spools[2].Location);
+    }
+
+    [Fact]
+    public void FinishingArchivesOnlyWhatWasNotFound()
+    {
+        var d = Shelf();
+        Assert.Throws<InvalidOperationException>(() => Stocktakes.CheckIn(d, "a", null, null));
+        Stocktakes.StartIn(d, "Regal");
+        Assert.Throws<InvalidOperationException>(() => Stocktakes.StartIn(d, ""));
+        Stocktakes.CheckIn(d, "a", null, null);
+        // „a“ wurde am Handy noch gefunden, während am PC die Auswertung offen war
+        Stocktakes.FinishIn(d, ["a", "b"]);
+        Assert.Equal(["active", "archived", "active"], d.Spools.Select(s => s.Status));
+        Assert.Contains(d.Spools[1].Log, e => e.Text == "Bei der Inventur nicht gefunden");
+        Assert.Null(d.Stocktake);
+    }
+
+    [Fact]
+    public void PhoneActionsAreChecked()
+    {
+        var d = Shelf();
+        void Act(string a, string id, double? g = null, double? t = null, string l = "") => WebRemote.SpoolActionIn(d, a, id, g, t, l);
+        Act("weigh", "a", 650, 200);
+        Assert.Equal((450, 200), (d.Spools[0].Remaining, d.Spools[0].SpoolWeight));
+        Act("move", "a", l: "  Werkstatt\n ");
+        Assert.Equal("Werkstatt", d.Spools[0].Location);
+        Assert.Contains("Werkstatt", d.Settings.Locations);
+        Act("empty", "a");
+        Assert.Equal((0, "empty"), (d.Spools[0].Remaining, d.Spools[0].Status));
+        // Der Rest einer leeren Spule ist eine Korrektur, kein Verbrauch
+        Assert.Equal(("weigh", 450), (d.Usage[^1].Kind, d.Usage[^1].Grams));
+        Assert.Throws<InvalidOperationException>(() => Act("weigh", "b", 99_999));
+        Assert.Throws<InvalidOperationException>(() => Act("weigh", "b", double.NaN));
+        Assert.Throws<InvalidOperationException>(() => Act("weigh", "b"));
+        Assert.Throws<InvalidOperationException>(() => Act("delete", "b"));
+        Assert.Throws<InvalidOperationException>(() => Act("move", "zz", l: "x"));
+        Assert.Equal(300, d.Spools[1].Remaining);
+    }
+
+    [Theory]
+    [InlineData("/s/12", true)]
+    [InlineData("/s/", false)]
+    [InlineData("/s/12/../x", false)]
+    [InlineData("/s/1234567890", false)]
+    [InlineData("/s/x", false)]
+    public void OnlySpoolNumbersOpenThePage(string path, bool ok) => Assert.Equal(ok, WebRemote.SpoolPath(path));
+
+    [Fact]
+    public async Task ThePhonePageNeedsThePinAndTheRightToChange()
+    {
+        var store = new Store();
+        store.Write(d =>
+        {
+            var s = Shelf();
+            (d.Spools, d.Settings.Locations) = (s.Spools, s.Settings.Locations);
+            (d.Settings.WebEnabled, d.Settings.WebPin, d.Settings.WebPort, d.Settings.WebControl) = (true, "482915", FreePort(), true);
+        });
+        await using var printers = new PrinterManager(store, null!);
+        using var web = new WebRemote(store, printers, Path.Combine(Path.GetTempPath(), "mm-sess-" + Guid.NewGuid().ToString("N")), IPAddress.Loopback);
+        web.Apply();
+        Assert.True(web.Running, web.Error);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{web.Port}") };
+        Assert.Contains("vSpools", await http.GetStringAsync("/s/2"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/spools")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Post(http, "/api/spool", new { action = "empty", id = "a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Post(http, "/api/login", new { pin = "482915" })).StatusCode);
+
+        var list = JsonNode.Parse(await http.GetStringAsync("/api/spools"))!;
+        Assert.Equal((3, true), (list["spools"]!.AsArray().Count, (bool)list["can"]!));
+        var r = await Post(http, "/api/spool", new { action = "weigh", id = "a", gross = 600.5 });
+        Assert.Equal(350.5, (double)JsonNode.Parse(await r.Content.ReadAsStringAsync())!["spools"]![0]!["remaining"]!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(http, "/api/spool", new { action = "weigh", id = "a" })).StatusCode);
+
+        // „Steuern erlauben“ aus: ansehen ja, ändern nein
+        store.Write(d => d.Settings.WebControl = false);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Post(http, "/api/spool", new { action = "empty", id = "a" })).StatusCode);
+        Assert.Equal(350.5, store.Read(d => d.Spools[0].Remaining));
+        store.Dispose();
+    }
+
+    // Wie der Browser: mit Content-Length, nicht in Stücken
+    private static Task<HttpResponseMessage> Post(HttpClient http, string path, object body) =>
+        http.PostAsync(path, new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
+        finally { l.Stop(); }
+    }
+}

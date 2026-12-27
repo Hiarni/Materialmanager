@@ -5,16 +5,21 @@
   import { spoolTitle } from '../lib/util'
   import type { Spool } from '../lib/types'
   import { t } from '../lib/i18n.svelte'
+  import { call } from '../lib/api'
 
   let { ids }: { ids: string[] } = $props()
   const spools = ids.map((i) => app.spoolsById.get(i)).filter(Boolean) as Spool[]
   let size = $state<'small' | 'large'>('small')
   let qrs = $state<Record<string, string>>({})
 
+  // Läuft die Handy-Seite, öffnet der Code dort die Spule; sonst Nummer und Eckdaten, lesbar mit jeder QR-App
+  let web = $state<string | null>(null)
+  call<{ running: boolean; urls: string[] }>('web.status').then((w) => (web = w.running ? (w.urls[0] ?? null) : null)).catch(() => {})
+  const phone = $derived(web != null && app.data.settings.labelPhone)
+
   $effect(() => {
     for (const s of spools) {
-      // Lokaler Inhalt: Nummer und Eckdaten, lesbar mit jeder QR-App
-      const text = `MM#${s.number} ${s.brand} ${spoolTitle(s)} ${s.colorName} ${s.colors[0]}`.trim()
+      const text = phone ? `${web}/s/${s.number}` : `MM#${s.number} ${s.brand} ${spoolTitle(s)} ${s.colorName} ${s.colors[0]}`.trim()
       QRCode.toDataURL(text, { margin: 0, width: 220, errorCorrectionLevel: 'M' }).then((u) => (qrs[s.id] = u))
     }
   })
@@ -74,6 +79,12 @@
     </div>
     <span class="muted small">{t('Passt auf gängige Etikettendrucker (z. B. Brother DK) und auf A4.')}</span>
   </div>
+  {#if web}
+    <label class="phone">
+      <input type="checkbox" class="toggle" checked={app.data.settings.labelPhone} onchange={(e) => app.saveSettings({ labelPhone: (e.currentTarget as HTMLInputElement).checked })} />
+      <span><strong>{t('Code öffnet die Spule am Handy')}</strong><span class="muted small">{t('Führt zu {url}. Bekommt der PC vom Router eine andere Adresse, passt der Code nicht mehr; dem PC dort am besten eine feste geben.', { url: web })}</span></span>
+    </label>
+  {/if}
   <div class="paper">
     <div id="labels" class="labels {size}">
       {#each spools as s (s.id)}
@@ -96,6 +107,18 @@
 </Modal>
 
 <style>
+  .phone {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 14px;
+    cursor: pointer;
+  }
+  .phone span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   .paper {
     background: #fff;
     color: #111;

@@ -127,6 +127,7 @@
       {#if s.lot}<dt>{t('Charge')}</dt><dd>{s.lot}</dd>{/if}
       {#if s.tags.length}<dt>{t('Schlagwörter')}</dt><dd>{s.tags.join(', ')}</dd>{/if}
       <dt>{t('Zuletzt benutzt')}</dt><dd>{relative(s.lastUsedAt)}</dd>
+      {#if s.checkedAt}<dt>{t('Inventur')}</dt><dd>{date(s.checkedAt)}</dd>{/if}
     </dl>
     {#if s.notes}<p class="notes">{s.notes}</p>{/if}
 

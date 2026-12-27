@@ -368,8 +368,8 @@ export default {
 
   // Handy im Heimnetz
   'Seite fürs Handy': 'Phone page',
-  'Status, Kamerabild, Pause und Abbrechen im Browser des Handys, solange es im selben WLAN ist. Beim ersten Einschalten fragt die Windows-Firewall nach; dort nur „Private Netzwerke“ erlauben.':
-    'Status, camera image, pause and cancel in the phone’s browser while it is on the same Wi-Fi. The first time you turn it on, Windows Firewall asks; allow “Private networks” only.',
+  'Drucker, Kamerabild und Spulen im Browser des Handys, solange es im selben WLAN ist. Etiketten scannen, wiegen und Inventur gehen direkt am Regal. Beim ersten Einschalten fragt die Windows-Firewall nach; dort nur „Private Netzwerke“ erlauben.':
+    'Printers, camera image and spools in the phone’s browser while it is on the same Wi-Fi. Scan labels, weigh and take stock right at the shelf. The first time you turn it on, Windows Firewall asks; allow “Private networks” only.',
   'Läuft nicht': 'Not running',
   'Erreichbar unter': 'Reachable at',
   'Adresse kopieren': 'Copy address',
@@ -383,7 +383,7 @@ export default {
   'Neue PIN': 'New PIN',
   'Nur ändern, wenn ein anderes Programm ihn schon nutzt.': 'Only change it if another program is already using it.',
   'Steuern erlauben': 'Allow control',
-  'Pause, Fortsetzen, Abbrechen und Licht. Aus: das Handy sieht nur zu.': 'Pause, resume, cancel and light. Off: the phone can only watch.',
+  'Pause, Fortsetzen, Abbrechen, Licht und Spulen ändern. Aus: das Handy sieht nur zu.': 'Pause, resume, cancel, light and editing spools. Off: the phone can only watch.',
   'Kamerabild zeigen': 'Show camera image',
   'Ein Standbild alle paar Sekunden, damit das WLAN nicht leidet.': 'A still image every few seconds so the Wi-Fi doesn’t suffer.',
   'Nur aus dem eigenen Netz': 'Own network only',

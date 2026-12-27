@@ -40,7 +40,7 @@ const emptyState: AppState = {
   settings: {
     kMode: 'select', kLearn: true, coolNotify: true, coolTemp: 30, coolLightOff: false, taskbarProgress: true,
     planGapMin: 10, planWarnQuiet: true, showFileCost: true, forecastDays: 90, forecastWarnDays: 21, forecastToCart: true,
-    webEnabled: false, webPort: 8787, webPin: '', webControl: true, webCamera: true, webLanOnly: true, language: 'de',
+    webEnabled: false, webPort: 8787, webPin: '', webControl: true, webCamera: true, labelPhone: true, webLanOnly: true, language: 'de',
     theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200,
     defaultNetWeight: 1000, defaultSpoolWeight: 250, brandSpoolWeights: {}, locations: [], libraries: [],
     queueFolder: '', downloadsFolder: '', notifyDownloads: true, archiveFolder: '', archiveByMonth: true, queueMode: 'move', queueOrder: [], backupFolderError: '', usageBooking: 'ask',
@@ -77,6 +77,7 @@ class AppStore {
   printDialog = $state<{ path: string; printerId?: string } | null>(null)
   bookDialog = $state<{ jobId?: string; path?: string } | null>(null)
   weighDialog = $state<string | null>(null)
+  stocktakeOpen = $state(false)
   dryDialog = $state<string | null>(null)
   labelSpools = $state<string[] | null>(null)
   fileDrawer = $state<string | null>(null)

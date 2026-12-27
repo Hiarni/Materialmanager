@@ -48,6 +48,8 @@ public sealed class Spool
     public string CreatedAt { get; set; } = Now.Iso();
     public string UpdatedAt { get; set; } = Now.Iso();
     public string? LastUsedAt { get; set; }
+    /// <summary>Zuletzt bei einer Inventur gefunden.</summary>
+    public string? CheckedAt { get; set; }
     /// <summary>Eigene Warngrenze in Gramm; null = die allgemeine aus den Einstellungen.</summary>
     public double? LowStock { get; set; }
     public List<DryEntry> Dryings { get; set; } = [];
@@ -465,6 +467,8 @@ public sealed class Settings
     public string WebPin { get; set; } = "";
     public bool WebControl { get; set; } = true;
     public bool WebCamera { get; set; } = true;
+    /// <summary>QR-Code auf Etiketten öffnet die Spule auf der Handy-Seite.</summary>
+    public bool LabelPhone { get; set; } = true;
     /// <summary>Nur Geräte aus dem eigenen Netz (private Adressen) zulassen.</summary>
     public bool WebLanOnly { get; set; } = true;
 
@@ -561,6 +565,8 @@ public sealed class AppData
     public List<string> UpdatePushed { get; set; } = [];
     public List<ShoppingItem> Shopping { get; set; } = [];
     public List<EmptySpool> EmptySpools { get; set; } = [];
+    /// <summary>Gerade laufende Inventur; null = keine.</summary>
+    public Stocktake? Stocktake { get; set; }
 }
 
 /// <summary>Ein Eintrag der Einkaufsliste: ein Filament, das gekauft werden soll.</summary>

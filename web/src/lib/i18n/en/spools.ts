@@ -355,5 +355,28 @@ export default {
   'Favorit': 'Favorite', 'Favoriten stehen in jeder Markenliste oben': 'Favorites come first in every brand list',
   'Als Favorit nach oben': 'Move to the top as a favorite', 'Aus den Favoriten nehmen': 'Remove from favorites',
   'Favoriten, dann A bis Z': 'Favorites, then A to Z',
+  // Inventur
+  'Inventur': 'Stocktake', 'Inventur läuft': 'Stocktake running', 'Regal für Regal prüfen, was wirklich da ist': 'Check shelf by shelf what is really there',
+  'Ganzer Bestand': 'All spools', 'Welchen Ort nimmst du dir vor?': 'Which location do you want to check?',
+  'Spulen abhaken oder gleich wiegen, hier oder am Handy. Am Ende siehst du, was fehlt und wo die Restmenge nicht gestimmt hat. Du kannst jederzeit unterbrechen.':
+    'Tick off spools or weigh them right away, here or on your phone. At the end you see what is missing and where the remaining amount was wrong. You can pause at any time.',
+  'Inventur starten': 'Start stocktake', 'Inventur beenden': 'Finish stocktake', 'Später weiter': 'Continue later', 'Auswerten': 'Review',
+  '{a} von {b} gefunden': '{a} of {b} found', 'Nummer eintippen oder Etikett scannen, dann Enter': 'Type a number or scan a label, then press Enter',
+  'Bitte eine Nummer eingeben, z. B. 12': 'Please enter a number, e.g. 12', '#{n} abgehakt': '#{n} ticked off',
+  'Ist da': 'It’s here', 'Waage': 'Scale', 'Gewicht mit Spule; Enter speichert und hakt ab': 'Weight including the spool; Enter saves and ticks it off',
+  'Alles gefunden.': 'Everything found.', 'Gefunden': 'Found', 'gewogen': 'weighed', 'lag bei {p}': 'was at {p}', 'ohne Ort': 'no location',
+  'Haken zurücknehmen': 'Remove tick', 'Nicht gefunden': 'Not found',
+  'Angehakte Spulen kommen ins Archiv, die anderen bleiben im Bestand.': 'Ticked spools go to the archive, the others stay in stock.', 'Alle anhaken': 'Tick all', 'Keine anhaken': 'Tick none',
+  'Restmenge stimmte nicht': 'Remaining amount was wrong', 'Bei den gewogenen Spulen passt alles.': 'The weighed spools are all fine.',
+  'Es wurde keine Spule gewogen.': 'No spool was weighed.',
+  '{n} Spule lag woanders und ist jetzt hier eingetragen.': '{n} spool was somewhere else and is now recorded here.',
+  '{n} Spulen lagen woanders und sind jetzt hier eingetragen.': '{n} spools were somewhere else and are now recorded here.',
+  'Inventur beendet': 'Stocktake finished', 'Inventur beendet, {n} Spule ins Archiv': 'Stocktake finished, {n} spool archived', 'Inventur beendet, {n} Spulen ins Archiv': 'Stocktake finished, {n} spools archived',
+  'Verwerfen': 'Discard', 'Inventur verwerfen?': 'Discard stocktake?', 'Die Haken gehen verloren. Gewogene Restmengen und geänderte Orte bleiben.': 'The ticks are lost. Weighed amounts and changed locations stay.',
+  'Bei der Inventur nicht gefunden': 'Not found during the stocktake',
+  'Code öffnet die Spule am Handy': 'Code opens the spool on your phone',
+  'Führt zu {url}. Bekommt der PC vom Router eine andere Adresse, passt der Code nicht mehr; dem PC dort am besten eine feste geben.':
+    'Leads to {url}. If the router gives the PC another address, the code no longer works; best assign it a fixed one there.',
+
   'Eine weitere Farbe': 'One more color', '{n} weitere Farben': '{n} more colors',
 } satisfies Record<string, string>

@@ -625,6 +625,7 @@ public sealed class AppHost : IAsyncDisposable
             nozzles = d.Nozzles,
             shopping = d.Shopping,
             emptySpools = d.EmptySpools,
+            stocktake = d.Stocktake,
             maintenance = Data.Maintenance.View(d),
             scheduled = d.Scheduled,
             videos = d.Videos,
@@ -764,6 +765,13 @@ public sealed class AppHost : IAsyncDisposable
         On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });
         On("spools.consume", p => Inventory.Consume(S(p, "id"), D(p, "grams"), "manual", S(p, "note")));
         On("spools.weigh", p => Inventory.Weigh(S(p, "id"), D(p, "gross"), p.TryGetProperty("tare", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null));
+        // ---- Inventur
+        On("stocktake.start", p => Store.Write(d => Stocktakes.StartIn(d, S(p, "location"))));
+        On("stocktake.check", p => Store.Write(d => Stocktakes.CheckIn(d, S(p, "id"),
+            p.TryGetProperty("gross", out var g) && g.ValueKind == JsonValueKind.Number ? g.GetDouble() : null,
+            p.TryGetProperty("tare", out var ta) && ta.ValueKind == JsonValueKind.Number ? ta.GetDouble() : null)));
+        On("stocktake.uncheck", p => { Store.Write(d => Stocktakes.UncheckIn(d, S(p, "id"))); return null; });
+        On("stocktake.finish", p => { Store.Write(d => Stocktakes.FinishIn(d, L(p, "archive"))); return null; });
         On("spools.dry", p => Inventory.Dry(S(p, "id"), p.TryGetProperty("temp", out var te) && te.ValueKind == JsonValueKind.Number ? (int)te.GetDouble() : null,
             p.TryGetProperty("hours", out var ho) && ho.ValueKind == JsonValueKind.Number ? ho.GetDouble() : null, S(p, "note")));
         On("spools.dryDelete", p => { Inventory.DeleteDrying(S(p, "id"), S(p, "at")); return null; });

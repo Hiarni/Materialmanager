@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, callWithFiles } from './lib/api'
+  import { scannedNumber } from './lib/scan'
   import { app, PRINT_PAGES, SPOOL_PAGES, type Page } from './lib/state.svelte'
   import Icon from './lib/components/Icon.svelte'
   import Overlays from './lib/components/Overlays.svelte'
@@ -26,6 +27,7 @@
   import PrintDialog from './dialogs/PrintDialog.svelte'
   import BookDialog from './dialogs/BookDialog.svelte'
   import EndDialog from './dialogs/EndDialog.svelte'
+  import StocktakeDialog from './dialogs/StocktakeDialog.svelte'
   import WeighDialog from './dialogs/WeighDialog.svelte'
   import DryDialog from './dialogs/DryDialog.svelte'
   import LabelPrint from './dialogs/LabelPrint.svelte'
@@ -77,8 +79,7 @@
   const collapsed = $derived(app.data.settings.sidebarCollapsed)
   const toggleSidebar = () => app.saveSettings({ sidebarCollapsed: !collapsed })
 
-  // Barcodescanner: tippt den QR-Inhalt eines Etiketts („MM#12 …“) sehr schnell und schließt mit Enter ab.
-  // Ein Scanner mit US-Tastenbelegung liefert auf deutschem Windows statt „#“ oft „§“ oder „'“.
+  // Barcodescanner: tippt den QR-Inhalt eines Etiketts sehr schnell und schließt mit Enter ab.
   let scanBuf = ''
   let scanStart = 0
   let scanLast = 0
@@ -93,13 +94,13 @@
     }
     scanLast = now
     if (e.key === 'Enter') {
-      const m = /^\s*MM\W?(\d{1,6})\b/i.exec(scanBuf)
+      const n = scannedNumber(scanBuf)
       const fast = scanBuf.length >= 4 && (now - scanStart) / scanBuf.length < 40
       scanBuf = ''
-      if (!m || !fast) return false
-      const s = app.data.spools.find((x) => x.number === Number(m[1]))
+      if (n == null || !fast) return false
+      const s = app.data.spools.find((x) => x.number === n)
       if (s) app.openSpool(s.id)
-      else app.toast(t('Spule #{n} gibt es nicht (mehr)', { n: m[1] }), 'warn')
+      else app.toast(t('Spule #{n} gibt es nicht (mehr)', { n }), 'warn')
       e.preventDefault()
       return true
     }
@@ -294,6 +295,7 @@
   {/if}
   {#if app.printDialog}<PrintDialog />{/if}
   {#if app.bookDialog}{#key app.bookDialog}{#if app.data.jobs.find((j) => j.id === app.bookDialog?.jobId)?.endOpen}<EndDialog />{:else}<BookDialog />{/if}{/key}{/if}
+  {#if app.stocktakeOpen}<StocktakeDialog />{/if}
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}
   {#if app.dryDialog}<DryDialog id={app.dryDialog} />{/if}
   {#if app.labelSpools}<LabelPrint ids={app.labelSpools} />{/if}
