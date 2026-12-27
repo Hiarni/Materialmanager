@@ -110,11 +110,37 @@ public class PrinterResumeTests
             var first = Task.Run(() => Materialmanager.Files.Library.CopyWhole(src, dst));
             var part = dst + Materialmanager.Files.Library.PartExt;
             while (!first.IsCompleted && !(Directory.Exists(part) && Directory.EnumerateFiles(part).Skip(20).Any())) await Task.Yield();
-            // Das Ziel gibt es dann schon: der zweite Lauf scheitert, der erste bleibt ganz
-            await Assert.ThrowsAnyAsync<IOException>(() => Task.Run(() => Materialmanager.Files.Library.CopyWhole(src, dst)));
-            await first;
+            // Wer zuerst fertig ist, gewinnt; der andere scheitert am vorhandenen Ziel. Die Kopie ist in jedem Fall ganz
+            var runs = new[] { first, Task.Run(() => Materialmanager.Files.Library.CopyWhole(src, dst)) };
+            await Task.WhenAny(Task.WhenAll(runs));
+            Assert.IsAssignableFrom<IOException>(Assert.Single(runs, r => r.IsFaulted).Exception!.InnerException);
             Assert.Equal(400, Directory.GetFiles(dst).Length);
             Assert.Equal(2, Directory.GetDirectories(dir).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void TheOriginalOnlyGoesWhenEverythingWasCopied()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-ganz").FullName;
+        try
+        {
+            var src = Directory.CreateDirectory(Path.Combine(dir, "a", "Teile")).Parent!.FullName;
+            var one = Path.Combine(src, "Teile", "1.stl");
+            File.WriteAllText(one, "xx");
+            var dst = Path.Combine(dir, "b");
+            Materialmanager.Files.Library.CopyWhole(src, dst);
+            Assert.True(Materialmanager.Files.Library.CopiedAll(src, dst));
+            // Währenddessen dazugekommen, geändert oder in der Kopie verschwunden
+            var late = Path.Combine(src, "2.stl");
+            File.WriteAllText(late, "x");
+            Assert.False(Materialmanager.Files.Library.CopiedAll(src, dst));
+            File.Delete(late);
+            File.WriteAllText(one, "xxx");
+            Assert.False(Materialmanager.Files.Library.CopiedAll(src, dst));
+            Directory.Delete(Path.Combine(dst, "Teile"), true);
+            Assert.False(Materialmanager.Files.Library.CopiedAll(src, dst));
         }
         finally { Directory.Delete(dir, true); }
     }

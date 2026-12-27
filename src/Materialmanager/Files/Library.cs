@@ -705,6 +705,9 @@ public sealed class Library : IDisposable
                     else
                     {
                         CopyWhole(p, target);
+                        // Während des Kopierens kam eine Datei dazu oder etwas griff in die Kopie ein: dann bleibt das Original
+                        if (!CopiedAll(p, target))
+                            throw new IOException("Kopiert, aber nicht vollständig: Der Ordner wurde währenddessen geändert. Das Original bleibt, bitte vergleichen.");
                         // Die Kopie ist vollständig: Notizen gehören ab jetzt zu ihr, auch wenn das Original nicht ganz weggeht
                         MoveNotes(p, target);
                         try { DeleteTree(p); }
@@ -821,7 +824,7 @@ public sealed class Library : IDisposable
             // Virenscanner oder Suche haben eine frisch kopierte Datei noch offen: Windows benennt den Ordner dann kurz nicht um
             for (var i = 1; ; i++)
                 try { Directory.Move(part, dst); break; }
-                catch (Exception ex) when (i < 10 && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
+                catch (Exception ex) when (i < 10 && !Directory.Exists(dst) && ex is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
         }
         catch
         {
@@ -893,6 +896,11 @@ public sealed class Library : IDisposable
             if (e.Attributes.HasFlag(FileAttributes.ReadOnly)) e.Attributes &= ~FileAttributes.ReadOnly;
         Directory.Delete(dir, true);
     }
+
+    /// <summary>Liegt jede Datei des Originals in gleicher Größe in der Kopie? Letzte Prüfung vor dem Löschen des Originals.</summary>
+    public static bool CopiedAll(string src, string dst) =>
+        Directory.GetFiles(src).All(f => new FileInfo(System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f))) is { Exists: true } c && c.Length == new FileInfo(f).Length)
+        && Directory.GetDirectories(src).All(d => System.IO.Path.Combine(dst, System.IO.Path.GetFileName(d)) is var t && Directory.Exists(t) && CopiedAll(d, t));
 
     private static void CopyDir(string src, string dst)
     {
