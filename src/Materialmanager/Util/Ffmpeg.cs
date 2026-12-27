@@ -13,7 +13,7 @@ public sealed record FfmpegFound(string Path, string Version, string Source)
     public Version? Parsed => Ffmpeg.ParseVersion(Version);
 }
 
-/// <summary>Ein ffmpeg-Paket des GitHub-Spiegels von gyan.dev, Prüfsumme aus der GitHub-API.</summary>
+/// <summary>Ein ffmpeg-Paket des GitHub-Spiegels von gyan.dev, Prüfsumme aus ffmpeg-version.json im eigenen Repo.</summary>
 public sealed record FfmpegRelease(string Version, Uri ZipUrl, string Sha256)
 {
     public string Build => Version + "-" + Ffmpeg.Variant;
@@ -30,12 +30,17 @@ public static partial class Ffmpeg
     public const string MirrorRepo = "GyanD/codexffmpeg";
     /// <summary>Statischer „Essentials“-Build: nur ffmpeg.exe, reicht für RTSPS und MJPEG.</summary>
     public const string Variant = "essentials_build";
-    public static readonly Uri LatestUrl = new($"https://api.github.com/repos/{MirrorRepo}/releases/latest");
+    /// <summary>Freigegebene Fassung mit Prüfsumme, im eigenen Repo gepflegt: was auf dem Spiegel neu oder verändert ist,
+    /// kommt erst nach dieser Freigabe an. Der Release-Bau nimmt dieselbe Datei.</summary>
+    public static readonly Uri PinnedUrl = new("https://raw.githubusercontent.com/Hiarni/Materialmanager/main/ffmpeg-version.json");
 
     public static string Root => System.IO.Path.Combine(AppPaths.Local, "ffmpeg");
 
     [GeneratedRegex(@"^n?(?<a>\d+)\.(?<b>\d+)(?:\.(?<c>\d+))?")]
     private static partial Regex VersionRx();
+
+    [GeneratedRegex(@"\A\d{1,3}(\.\d{1,3}){1,2}\z")]
+    private static partial Regex PinnedVersionRx();
 
     [GeneratedRegex(@"ffmpeg version (\S+)")]
     private static partial Regex BannerRx();
@@ -246,41 +251,24 @@ public static partial class Ffmpeg
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(30));
-        using var req = new HttpRequestMessage(HttpMethod.Get, LatestUrl);
-        req.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var resp = await http.SendAsync(req, cts.Token);
+        using var resp = await http.GetAsync(PinnedUrl, cts.Token);
         resp.EnsureSuccessStatusCode();
-        return ParseMirror(await resp.Content.ReadAsStringAsync(cts.Token));
+        return ParsePinned(await resp.Content.ReadAsStringAsync(cts.Token));
     }
 
-    /// <summary>Genau „ffmpeg-&lt;tag&gt;-essentials_build.zip“, nur über https und mit sha256-Digest.</summary>
-    public static FfmpegRelease? ParseMirror(string json)
+    /// <summary>{"version": "9.1", "sha256": "…"}: nur eine reine Versionsnummer und eine vollständige Prüfsumme gelten.</summary>
+    public static FfmpegRelease? ParsePinned(string json)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-            if (root.TryGetProperty("draft", out var dr) && dr.ValueKind == JsonValueKind.True) return null;
-            if (root.TryGetProperty("prerelease", out var pr) && pr.ValueKind == JsonValueKind.True) return null;
-            var tag = root.TryGetProperty("tag_name", out var t) && t.ValueKind == JsonValueKind.String ? (t.GetString() ?? "").Trim() : "";
-            if (tag.Length is 0 or >= 40 || ParseVersion(tag) is null || tag.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))) return null;
-            if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
-            var wanted = $"ffmpeg-{tag}-{Variant}.zip";
-            foreach (var a in assets.EnumerateArray())
-            {
-                var name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                if (!name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) continue;
-                var url = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                var digest = a.TryGetProperty("digest", out var d) ? d.GetString() : null;
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) continue;
-                if (digest is null || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) || digest.Length != 71
-                    || !digest[7..].All(char.IsAsciiHexDigit)) continue;
-                return new FfmpegRelease(tag, uri, digest[7..].ToLowerInvariant());
-            }
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            string Text(string key) => doc.RootElement.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            var (version, sha) = (Text("version"), Text("sha256"));
+            if (!PinnedVersionRx().IsMatch(version) || sha.Length != 64 || !sha.All(char.IsAsciiHexDigit)) return null;
+            return new FfmpegRelease(version, new Uri($"https://github.com/{MirrorRepo}/releases/download/{version}/ffmpeg-{version}-{Variant}.zip"), sha.ToLowerInvariant());
         }
-        catch (JsonException) { }
-        return null;
+        catch (JsonException) { return null; }
     }
 
     /// <summary>Ist das Angebot neuer als die eigene Fassung?</summary>

@@ -12,7 +12,7 @@ die folgende Software anderer Hersteller, jeweils unter deren eigener Lizenz.
 
 - **Included / Enthalten:** `ffmpeg.exe` from the unmodified **essentials build by Gyan Doshi**
   ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/), `ffmpeg-<version>-essentials_build`, taken from the GitHub mirror
-  [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg) with SHA-256 check), embedded in `Materialmanager.exe` and unpacked
+  [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg) with a fixed version and SHA-256 from `ffmpeg-version.json`), embedded in `Materialmanager.exe` and unpacked
   to `%LOCALAPPDATA%\Materialmanager\ffmpeg` on first use of the camera. `ffplay.exe` and `ffprobe.exe` are not included.
   The exact version is shown in the app under *Einstellungen → Programme* and *Programm-Update*.
 - **License / Lizenz:** GNU General Public License, version 3 (the build is configured with `--enable-gpl --enable-version3`).

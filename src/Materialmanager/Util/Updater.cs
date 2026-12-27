@@ -74,7 +74,7 @@ public sealed class Updater : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Fragt beim Spiegel von gyan.dev nach einem neueren ffmpeg; bei „Automatisch“ wird es gleich geladen.</summary>
+    /// <summary>Fragt nach einem neueren freigegebenen ffmpeg; bei „Automatisch“ wird es gleich geladen.</summary>
     public async Task CheckFfmpegAsync(bool manual)
     {
         // Gleiche Sperre wie beim Laden: eine Prüfung während eines Downloads zeigte sonst kurz einen falschen Stand

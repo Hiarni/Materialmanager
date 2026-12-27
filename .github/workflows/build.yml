@@ -50,18 +50,17 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: ffmpeg fuer die Kamera holen (gyan.dev, Spiegel auf GitHub, mit Pruefsumme)
+      # Version und Pruefsumme stehen fest in ffmpeg-version.json (auch die App nimmt nur diese Fassung).
+      # Fuer eine neue: Pruefsumme bei gyan.dev und auf dem Spiegel vergleichen, dann dort eintragen.
+      - name: ffmpeg fuer die Kamera holen (gyan.dev, Spiegel auf GitHub, feste Pruefsumme)
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/GyanD/codexffmpeg/releases/latest' -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'Materialmanager-CI' }
-          $tag = $rel.tag_name
-          $asset = $rel.assets | Where-Object { $_.name -eq "ffmpeg-$tag-essentials_build.zip" } | Select-Object -First 1
-          if (-not $asset -or -not ($asset.digest -match '^sha256:([0-9a-f]{64})$')) { throw "Kein ffmpeg-$tag-essentials_build.zip mit Pruefsumme" }
-          $want = $Matches[1]
+          $pin = Get-Content ffmpeg-version.json -Raw | ConvertFrom-Json
+          $tag = $pin.version
+          $want = $pin.sha256
+          if ($tag -notmatch '^\d+(\.\d+){1,2}$' -or $want -notmatch '^[0-9a-f]{64}$') { throw 'ffmpeg-version.json ist ungueltig' }
           New-Item -ItemType Directory -Force ffdl, ffmpeg | Out-Null
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile ffdl\ff.zip
+          Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/$tag/ffmpeg-$tag-essentials_build.zip" -OutFile ffdl\ff.zip
           $got = (Get-FileHash ffdl\ff.zip -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $want) { throw "Pruefsumme stimmt nicht: $got statt $want" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem

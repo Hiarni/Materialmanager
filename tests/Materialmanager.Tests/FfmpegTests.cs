@@ -7,11 +7,6 @@ public sealed class FfmpegTests
 {
     private const string Hash = "b9bbbb3a0000000000000000000000000000000000000000000000000000beef";
 
-    private static string Mirror(string tag, string asset, string url, string? digest, bool prerelease = false) => $$"""
-        { "tag_name": "{{tag}}", "draft": false, "prerelease": {{(prerelease ? "true" : "false")}},
-          "assets": [ { "name": "{{asset}}", "browser_download_url": "{{url}}"{{(digest is null ? "" : $", \"digest\": \"{digest}\"")}} } ] }
-        """;
-
     [Theory]
     [InlineData("9.1", 9, 1, 0)]
     [InlineData("8.0.1-full_build-www.gyan.dev", 8, 0, 1)]
@@ -27,29 +22,37 @@ public sealed class FfmpegTests
     public void RejectsVersionsWithoutNumbers(string? text) => Assert.Null(Ffmpeg.ParseVersion(text));
 
     [Fact]
-    public void ReadsTheEssentialsAssetWithDigest()
+    public void ReadsTheApprovedVersion()
     {
-        var r = Ffmpeg.ParseMirror(Mirror("9.1", "ffmpeg-9.1-essentials_build.zip", "https://github.com/x/ff.zip", "sha256:" + Hash));
-        Assert.NotNull(r);
-        Assert.Equal("9.1", r!.Version);
-        Assert.Equal(Hash, r.Sha256);
-        Assert.Equal("9.1-essentials_build", r.Build);
+        var r = Ffmpeg.ParsePinned($$"""{ "version": "9.1", "sha256": "{{Hash.ToUpperInvariant()}}" }""");
+        Assert.Equal(("9.1", Hash, "9.1-essentials_build"), (r!.Version, r.Sha256, r.Build));
+        Assert.Equal("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", r.ZipUrl.AbsoluteUri);
     }
 
     [Theory]
-    [InlineData("ffmpeg-9.1-full_build.zip", "https://github.com/x/ff.zip", "sha256:" + Hash)]   // falsche Variante
-    [InlineData("ffmpeg-9.1-essentials_build.zip", "http://github.com/x/ff.zip", "sha256:" + Hash)] // kein https
-    [InlineData("ffmpeg-9.1-essentials_build.zip", "https://github.com/x/ff.zip", null)]            // ohne Prüfsumme
-    [InlineData("ffmpeg-9.1-essentials_build.zip", "https://github.com/x/ff.zip", "sha1:abcd")]     // falsche Prüfsumme
-    public void RejectsUnsafeOrWrongAssets(string asset, string url, string? digest) =>
-        Assert.Null(Ffmpeg.ParseMirror(Mirror("9.1", asset, url, digest)));
+    [InlineData("9.1", null)]                 // ohne Prüfsumme
+    [InlineData("9.1", "abcd")]               // zu kurz
+    [InlineData("9.1", "z9bbbb3a0000000000000000000000000000000000000000000000000000beef")]
+    [InlineData("../9.1", Hash)]              // zeigt auf einen anderen Ordner
+    [InlineData("9.1/../../x", Hash)]
+    [InlineData("9.1\n", Hash)]
+    [InlineData("", Hash)]
+    public void RejectsBrokenApprovals(string version, string? sha) =>
+        Assert.Null(Ffmpeg.ParsePinned(System.Text.Json.JsonSerializer.Serialize(new { version, sha256 = sha })));
 
     [Fact]
-    public void IgnoresPrereleasesAndBrokenJson()
+    public void RejectsBrokenJson()
     {
-        Assert.Null(Ffmpeg.ParseMirror(Mirror("9.1", "ffmpeg-9.1-essentials_build.zip", "https://github.com/x/ff.zip", "sha256:" + Hash, prerelease: true)));
-        Assert.Null(Ffmpeg.ParseMirror("{ kaputt"));
-        Assert.Null(Ffmpeg.ParseMirror(Mirror("../9.1", "ffmpeg-../9.1-essentials_build.zip", "https://github.com/x/ff.zip", "sha256:" + Hash)));
+        Assert.Null(Ffmpeg.ParsePinned("{ kaputt"));
+        Assert.Null(Ffmpeg.ParsePinned("[]"));
+    }
+
+    [Fact]
+    public void TheFileInTheRepoIsValid()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "ffmpeg-version.json"))) dir = dir.Parent;
+        Assert.NotNull(Ffmpeg.ParsePinned(File.ReadAllText(Path.Combine(dir!.FullName, "ffmpeg-version.json"))));
     }
 
     [Fact]
