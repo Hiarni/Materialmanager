@@ -66,6 +66,11 @@ export default {
   'Statusmeldungen': 'Status messages',
   'Angaben zum Druck': 'Print details',
   'Befehle': 'Commands',
+  // Restspule beim Druckstart
+  'Rest aufbrauchen': 'Use up the leftover', 'Diese Spule reicht noch': 'This spool is still enough',
+  'Noch {left}, gebraucht {need}.': '{left} left, {need} needed.', 'Steckt in {slot}.': 'It is in {slot}.', 'Steckt gerade in {slot}.': 'It is currently in {slot}.',
+  'Liegt in {place}, statt {slot} einlegen.': 'Stored in {place}; load it instead of {slot}.', 'Statt {slot} einlegen.': 'Load it instead of {slot}.',
+  'Dieses Fach nehmen': 'Use this slot',
   'Speicher': 'Storage',
   'wird geprüft …': 'checking …',
   'nicht geprüft, der Drucker antwortet nicht': 'not checked, the printer does not respond',

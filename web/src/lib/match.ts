@@ -87,3 +87,23 @@ export function matchStock(needs: FilamentUse[], spools: Spool[], tight = false)
     return { need, spool: best.s, enough: close && free >= need.grams, close }
   })
 }
+
+/**
+ * Angebrochene Spule, die für diesen Druck gerade noch reicht: so werden Reste aufgebraucht statt gesammelt.
+ * Gleiche Sorte und praktisch gleiche Farbe; etwas Reserve, weil Restmengen selten aufs Gramm stimmen.
+ * `current` ist die vorgesehene Spule: reicht sie, muss der Rest spürbar kleiner sein als ihrer.
+ */
+export function leftoverFor(need: { type: string; color: string; grams: number }, spools: Spool[], current: Spool | null, exclude: ReadonlySet<string> = new Set()): Spool | null {
+  if (need.grams <= 0) return null
+  const enough = (s: Spool) => s.remaining >= need.grams * 1.05 + 5
+  const short = !!current && current.remaining < need.grams
+  const color = current?.colors[0] ?? need.color
+  return spools
+    .filter((s) => s.status === 'active' && s.id !== current?.id && !exclude.has(s.id) && enough(s))
+    .filter((s) => sameType(s.material, need.type) && isSupport(s.material, s.variant) === isSupport(need.type))
+    .filter((s) => !current || (sameType(s.material, current.material) && s.variant.trim().toLowerCase() === current.variant.trim().toLowerCase()))
+    .filter((s) => s.colors.length === (current?.colors.length ?? 1) && colorDistance(s.colors[0], color) < 12)
+    // Volle Spulen nur, wenn die vorgesehene nicht reicht
+    .filter((s) => short || (s.remaining < s.netWeight * 0.95 && (!current || s.remaining <= current.remaining - 50)))
+    .sort((a, b) => a.remaining - b.remaining)[0] ?? null
+}

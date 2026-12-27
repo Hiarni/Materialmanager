@@ -107,6 +107,8 @@ export default {
   ', da: {g}': ', available: {g}',
   ', da: {g}, aber keine Spule reicht für den ganzen Druck': ', available: {g}, but no single spool is enough for the whole print',
   'Zeitplan der Warteschlange': 'Print queue schedule',
+  '{n}-mal Filament einlegen': 'Load filament {n}×', 'Alles Nötige ist schon eingelegt': 'Everything needed is already loaded',
+  'Umsortieren, dann nur {n}-mal': 'Reorder, then only {n}×', 'Vorherige Reihenfolge': 'Previous order', 'Vorher einlegen:': 'Load before:',
   'Ruhezeit {from}–{to}': 'Quiet hours {from}–{to}',
   'läuft noch {d}': '{d} remaining',
   '{start} bis {end}': '{start} to {end}',

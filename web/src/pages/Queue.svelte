@@ -12,6 +12,7 @@
   import { duration, shortDuration, grams, money } from '../lib/util'
   import { mm } from '../lib/nozzles'
   import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf, fileSec, fileGrams } from '../lib/insights'
+  import { fewerSwaps, planSwaps, type SwapItem } from '../lib/swaps'
   import { slotName } from '../lib/state.svelte'
   import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
@@ -154,6 +155,31 @@
   })
   const slotChecks = (e: FileEntry) => slotCheckMap.get(e.path) ?? []
 
+  // ---- Filamentwechsel von Hand: was ist vor welchem Druck einzulegen, und ginge es mit weniger?
+  const swapItems = $derived<SwapItem[]>(items.map((e) => ({ path: e.path, needs: needsOf(e), fixed: !!planFor(e.path) || e.path.toLowerCase() === runningPath || !fileSec(e) })))
+  // Nur an den Fächern hängen, nicht an jeder Statusmeldung des Druckers
+  const traySig = $derived(JSON.stringify([...(mainPrinter?.ams.flatMap((a) => a.trays) ?? []), ...(mainPrinter?.external ?? [])].map((x) => [x.slot, x.empty, x.type, x.color])))
+  const swaps = $derived.by(() => { void traySig; return untrackPrinter((p) => planSwaps(swapItems, p)) })
+  const better = $derived.by(() => { void traySig; return untrackPrinter((p) => fewerSwaps(swapItems, p)) })
+  function untrackPrinter<T>(f: (p: typeof mainPrinter) => T): T {
+    void swapItems
+    return untrack(() => f(mainPrinter))
+  }
+  let orderBefore = $state<string[] | null>(null)
+  async function applyOrder(paths: string[]) {
+    const byPath = new Map(items.map((e) => [e.path, e]))
+    const list = [...paths.map((p) => byPath.get(p)).filter((e): e is FileEntry => !!e), ...items.filter((e) => !paths.includes(e.path))]
+    loadSeq++
+    items = list
+    await sendOrder(list)
+  }
+  async function sortBySwaps() {
+    if (!better) return
+    const before = items.map((e) => e.path)
+    await applyOrder(better.paths)
+    orderBefore = before
+  }
+
   // Zeitleiste: von jetzt bis zum Ende des letzten Drucks, mit Ruhezeit
   const bar = $derived.by(() => {
     const now = clock
@@ -206,6 +232,7 @@
     const list = [...items]
     const [moved] = list.splice(dragIdx, 1)
     list.splice(i, 0, moved)
+    orderBefore = null
     loadSeq++
     items = list
     dragIdx = overIdx = null
@@ -227,6 +254,7 @@
     if (j < 0 || j >= items.length) return
     const list = [...items]
     ;[list[i], list[j]] = [list[j], list[i]]
+    orderBefore = null
     loadSeq++
     items = list
     await sendOrder(list)
@@ -346,6 +374,16 @@
           </div>
           <div class="tl-ticks">{#each bar.ticks as tk}<span style:left="{tk.l}%">{tk.label}</span>{/each}</div>
         </div>
+        {#if swaps.count || orderBefore}
+          <div class="swap">
+            <Icon name="spool" size={16} />
+            <span>{swaps.count ? tn(swaps.count, '{n}-mal Filament einlegen', '{n}-mal Filament einlegen') : t('Alles Nötige ist schon eingelegt')}</span>
+            {#if better}
+              <button class="btn sm" onclick={sortBySwaps}><Icon name="sort" size={14} /> {t('Umsortieren, dann nur {n}-mal', { n: better.count })}</button>
+            {/if}
+            {#if orderBefore}<button class="btn sm ghost" onclick={() => { const p = orderBefore!; orderBefore = null; applyOrder(p) }}><Icon name="refresh" size={14} /> {t('Vorherige Reihenfolge')}</button>{/if}
+          </div>
+        {/if}
       {/if}
 
       <ol class="list">
@@ -384,6 +422,9 @@
                 {:else if tp && tp.sec > 0}<span class:quietc={tp.quiet} title={tp.quiet ? t('Läuft in die Ruhezeit ({from}–{to})', { from: cfg.quietFrom, to: cfg.quietTo }) : t('Start etwa {at}', { at: dayHm(tp.start) })}><Icon name={tp.quiet ? 'moon' : 'flag'} size={13} /> {t('fertig {at}', { at: dayHm(tp.end) })}</span>{/if}
                 {#if cost && cost.total > 0}<span title={t('Material {x}', { x: money(cost.material, cfg.currency) }) + (cost.energy ? t(', Strom {x}', { x: money(cost.energy, cfg.currency) }) : '') + (cost.estimated ? ` (${t('teils mit Durchschnittspreis')})` : '') + (cost.unknown ? t(', ohne Preis für ein Filament') : '')}><Icon name="coins" size={13} /> {cost.estimated || cost.unknown ? '≈ ' : ''}{money(cost.total, cfg.currency)}</span>{/if}
               </div>
+              {#if swaps.loads.get(e.path)?.length}
+                <div class="load">{t('Vorher einlegen:')} {#each swaps.loads.get(e.path)! as f}<span><span class="swatch" style:background={f.color}></span>{f.type}</span>{/each}</div>
+              {/if}
               {#each slots as sc}
                 <div class="nz" title={sc.backup ? t('Wenn die Spule leer ist, wechselt das AMS auf das Fach mit gleichem Material und gleicher Farbe (AMS-Nachfüllung in Bambu Studio einschalten).') : ''}>
                   <Icon name="alert" size={13} /> {t('{slot}: noch {left}, braucht {need}', { slot: slotName(sc.tray!.slot), left: grams(sc.remaining), need: grams(sc.need.grams) })}
@@ -487,6 +528,28 @@
   .okc {
     color: var(--ok);
     margin-left: 4px;
+  }
+  .swap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: -4px 0 14px;
+    color: var(--muted);
+  }
+  .load {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    margin-top: 3px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .load > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
   }
   .tl {
     margin: 0 0 16px;

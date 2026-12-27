@@ -4,9 +4,9 @@
   import { call, on } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
-  import type { FileEntry, ModelInfo, TrayState } from '../lib/types'
-  import { duration, grams, fileStem, colorDistance } from '../lib/util'
-  import { sameType, supportGap } from '../lib/match'
+  import type { FileEntry, ModelInfo, Spool, TrayState } from '../lib/types'
+  import { duration, grams, fileStem, colorDistance, spoolTitle } from '../lib/util'
+  import { leftoverFor, sameType, supportGap } from '../lib/match'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money, stageLabel } from '../lib/util'
@@ -92,13 +92,43 @@
       const best = trays
         .filter((t) => !used.has(t.slot))
         .map((t) => ({ t, d: (sameType(t.type, f.type) ? 0 : 1000) + supportGap(t.type, f.type) + colorDistance(t.color, f.color) }))
-        .sort((a, b) => a.d - b.d)[0]
+        // Zwei gleich passende Fächer: das knappere, das noch reicht
+        .sort((a, b) => a.d - b.d || (leftIn(a.t) < f.grams ? 1 : 0) - (leftIn(b.t) < f.grams ? 1 : 0) || leftIn(a.t) - leftIn(b.t))[0]
       if (best && best.d < 1100) {
         next[f.id - 1] = best.t.slot
         used.add(best.t.slot)
       }
     }
     slots = next
+  }
+
+  /** Was im Fach noch da ist: laut Bestand, sonst laut AMS; unbekannt gilt als voll. */
+  function leftIn(tray: TrayState): number {
+    const sp = tray.spoolId ? app.spoolsById.get(tray.spoolId) : null
+    if (sp) return sp.remaining
+    return tray.remain >= 0 && tray.weight ? (tray.weight * tray.remain) / 100 : 1e6
+  }
+
+  /** Je Fach der Vorschlag, statt der eingelegten eine fast leere Spule aufzubrauchen. */
+  const leftovers = $derived.by(() => {
+    const out: { slot: string; spool: Spool; tray: TrayState | null; need: number; short: boolean }[] = []
+    const inUse = new Set(slots.map((x) => trays.find((tr) => tr.slot === x)?.spoolId).filter(Boolean) as string[])
+    for (const slot of new Set(needs.filter((f) => f.grams > 0).map((f) => slots[f.id - 1]))) {
+      const cur = app.spoolsById.get(trays.find((x) => x.slot === slot)?.spoolId ?? '')
+      if (!slot || !cur) continue
+      const mine = needs.filter((f) => f.grams > 0 && slots[f.id - 1] === slot)
+      const need = mine.reduce((a, f) => a + f.grams, 0)
+      const spool = leftoverFor({ type: mine[0].type, color: mine[0].color, grams: need }, app.data.spools, cur, new Set([...inUse, ...out.map((o) => o.spool.id)]))
+      if (spool) out.push({ slot, spool, tray: trays.find((x) => x.spoolId === spool.id) ?? null, need, short: cur.remaining < need })
+    }
+    return out
+  })
+  function useLeftover(o: { slot: string; tray: TrayState | null }) {
+    slots.forEach((x, i) => {
+      if (x !== o.slot || !o.tray) return
+      slots[i] = o.tray.slot
+      pick(i)
+    })
   }
 
   function trayLabel(tray: TrayState) {
@@ -248,6 +278,18 @@
       <p class="muted small">{t('Der Drucker meldet keine belegten Fächer.')}</p>
     {/if}
 
+    {#each leftovers as o (o.slot)}
+      <div class="left">
+        <Icon name="spool" size={18} />
+        <span class="grow">
+          <strong>{o.short ? t('Diese Spule reicht noch') : t('Rest aufbrauchen')}: #{o.spool.number} {o.spool.colorName ? t(o.spool.colorName) : spoolTitle(o.spool)}</strong><br />
+          <span class="muted small">{t('Noch {left}, gebraucht {need}.', { left: grams(o.spool.remaining), need: grams(o.need) })}
+            {o.tray ? t('Steckt in {slot}.', { slot: slotName(o.tray.slot) }) : app.slotOf(o.spool.id) ? t('Steckt gerade in {slot}.', { slot: `${app.slotOf(o.spool.id)!.printer}, ${app.slotOf(o.spool.id)!.slot}` }) : o.spool.location ? t('Liegt in {place}, statt {slot} einlegen.', { place: o.spool.location, slot: slotName(o.slot) }) : t('Statt {slot} einlegen.', { slot: slotName(o.slot) })}</span>
+        </span>
+        {#if o.tray}<button class="btn sm" onclick={() => useLeftover(o)}>{t('Dieses Fach nehmen')}</button>{/if}
+      </div>
+    {/each}
+
     <h3 class="sub">{t('Vor dem Druck')}</h3>
     <div class="grid2">
       <label class="check"><input type="checkbox" bind:checked={bedLeveling} /><span>{t('Druckbett vermessen')}</span></label>
@@ -353,6 +395,19 @@
   .sw.none {
     border: 1.5px dashed var(--line-2);
     box-shadow: none;
+  }
+  .left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid color-mix(in oklab, var(--ok) 35%, var(--line));
+    background: color-mix(in oklab, var(--ok) 7%, transparent);
+  }
+  .left .btn {
+    flex: none;
   }
   .need {
     width: 110px;
