@@ -9,13 +9,15 @@
   interface Props {
     /** Bestehende Marke oder null für eine neue. */
     brand: BrandInfo | null
+    /** Vorbelegter Name, wenn er im Markenfeld schon getippt war. */
+    name?: string
     onclose: () => void
     onsaved?: (name: string) => void
   }
-  let { brand, onclose, onsaved }: Props = $props()
+  let { brand, name = '', onclose, onsaved }: Props = $props()
 
   const orig = brand?.name ?? null
-  let b = $state<BrandInfo>(brand ? $state.snapshot(brand) as BrandInfo : { name: '', url: '', notes: '', sorts: [] })
+  let b = $state<BrandInfo>(brand ? $state.snapshot(brand) as BrandInfo : { name, url: '', notes: '', favorite: false, sorts: [] })
   let mat = $state('PLA')
   let variant = $state('')
 
@@ -59,10 +61,13 @@
 
 <Modal title={orig ? t('Marke „{name}“', { name: orig }) : t('Neue Marke')} subtitle={orig ? tn(spoolCount, '{n} Spule im Bestand', '{n} Spulen im Bestand') : t('Neue Marken entstehen auch von selbst, sobald du eine Spule mit ihr anlegst.')} width={560} {onclose}>
   <form id="brand" class="grid2" onsubmit={(e) => { e.preventDefault(); save() }}>
-    <label class="field span2">
-      <span>{t('Name')}</span>
-      <input class="input" list="mm-brand-names" bind:value={b.name} required placeholder={t('z. B. Bambu Lab')} />
-    </label>
+    <div class="field span2">
+      <label for="mm-brand-name">{t('Name')}</label>
+      <div class="row gap">
+        <input id="mm-brand-name" class="input grow" list="mm-brand-names" bind:value={b.name} required placeholder={t('z. B. Bambu Lab')} />
+        <button type="button" class="btn fav" class:on={b.favorite} aria-pressed={!!b.favorite} onclick={() => (b.favorite = !b.favorite)} title={t('Favoriten stehen in jeder Markenliste oben')}><Icon name="star" size={16} fill={!!b.favorite} /> {t('Favorit')}</button>
+      </div>
+    </div>
     <label class="field span2">
       <span>{t('Eigener Shop-Link')}</span>
       <input class="input" bind:value={b.url} placeholder={t('leer: Hersteller-Shop oder Preisvergleich')} />
@@ -119,6 +124,10 @@
 </Modal>
 
 <style>
+  .fav.on {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
   .sorts,
   .sugg {
     display: flex;

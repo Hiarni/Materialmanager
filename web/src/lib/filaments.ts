@@ -16,7 +16,7 @@ export interface CatalogEntry {
 
 interface Brand {
   name: string
-  spool: number
+  spool?: number
   home: string
   /** Suche im Hersteller-Shop; {q} wird ersetzt. Fehlt sie, öffnet der Link die Startseite. */
   search?: string
@@ -24,10 +24,10 @@ interface Brand {
 
 export const BRANDS: Record<string, Brand> = {
   'Bambu Lab': { name: 'Bambu Lab', spool: 250, home: 'https://eu.store.bambulab.com/', search: 'https://eu.store.bambulab.com/search?q={q}' },
-  Sunlu: { name: 'Sunlu', spool: 165, home: 'https://www.sunlu.com/' },
-  eSun: { name: 'eSun', spool: 224, home: 'https://www.esun3d.com/' },
+  SUNLU: { name: 'SUNLU', spool: 165, home: 'https://www.sunlu.com/' },
+  eSUN: { name: 'eSUN', spool: 224, home: 'https://www.esun3d.com/' },
   Polymaker: { name: 'Polymaker', spool: 140, home: 'https://shop.polymaker.com/', search: 'https://shop.polymaker.com/search?q={q}' },
-  Elegoo: { name: 'Elegoo', spool: 150, home: 'https://eu.elegoo.com/', search: 'https://eu.elegoo.com/search?q={q}' },
+  ELEGOO: { name: 'ELEGOO', spool: 150, home: 'https://eu.elegoo.com/', search: 'https://eu.elegoo.com/search?q={q}' },
   Prusament: { name: 'Prusament', spool: 200, home: 'https://www.prusa3d.com/category/prusament/' },
   Jayo: { name: 'Jayo', spool: 140, home: 'https://www.jayo3d.com/', search: 'https://www.jayo3d.com/search?q={q}' },
   Overture: { name: 'Overture', spool: 160, home: 'https://overture3d.com/', search: 'https://overture3d.com/search?q={q}' },
@@ -37,14 +37,18 @@ export const BRANDS: Record<string, Brand> = {
   'Das Filament': { name: 'Das Filament', spool: 250, home: 'https://www.dasfilament.de/' },
   Fiberlogy: { name: 'Fiberlogy', spool: 250, home: 'https://fiberlogy.com/en/' },
   ColorFabb: { name: 'ColorFabb', spool: 250, home: 'https://colorfabb.com/' },
+  // Leergewicht unbekannt: gilt der Standard, bis die erste Spule gewogen ist
+  Anycubic: { name: 'Anycubic', home: 'https://store.anycubic.com/' },
+  Creality: { name: 'Creality', home: 'https://store.creality.com/' },
+  Tinmorry: { name: 'Tinmorry', home: 'https://tinmorry.com/' },
 }
 
 /** Alle Marken für die Vorschlagsliste: die mit Shop-Angaben oben plus weitere bekannte Namen. */
 export const BRAND_NAMES: string[] = [
   ...Object.keys(BRANDS),
-  'Fillamentum', '3DJake', 'Eryone', 'Creality', 'Anycubic', 'Formfutura', 'Spectrum', 'Devil Design',
+  'Fillamentum', '3DJake', 'Eryone', 'Formfutura', 'Spectrum', 'Devil Design',
   'Azurefilm', 'add:north', 'Recreus', 'Inland', 'Hatchbox', 'Atomic',
-].sort((a, b) => a.localeCompare(b))
+].sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }))
 
 type C = [string, string]
 
@@ -81,17 +85,17 @@ const LINES: [string, string, string, C[], number?][] = [
   ['Bambu Lab', 'PAHT-CF', '', BLACK],
   ['Bambu Lab', 'PVA', 'Support', [['Natur', '#EFE9D6']], 500],
   // Sunlu
-  ['Sunlu', 'PLA', '', BASIC],
-  ['Sunlu', 'PLA', 'Meta', [['Weiß', '#F4F4F2'], ['Schwarz', '#161616'], ['Grau', '#8E9089'], ['Mintgrün', '#91E3B5'], ['Himmelblau', '#8BC6EC'], ['Rosa', '#F5B6CD']]],
-  ['Sunlu', 'PLA', 'Matte', SHORT],
-  ['Sunlu', 'PLA', 'Silk', SILK],
-  ['Sunlu', 'PETG', '', [...SHORT, ['Transparent', '#E8EEF2']]],
-  ['Sunlu', 'TPU', '', [['Schwarz', '#161616'], ['Weiß', '#F4F4F2'], ['Transparent', '#E8EEF2']]],
+  ['SUNLU', 'PLA', '', BASIC],
+  ['SUNLU', 'PLA', 'Meta', [['Weiß', '#F4F4F2'], ['Schwarz', '#161616'], ['Grau', '#8E9089'], ['Mintgrün', '#91E3B5'], ['Himmelblau', '#8BC6EC'], ['Rosa', '#F5B6CD']]],
+  ['SUNLU', 'PLA', 'Matte', SHORT],
+  ['SUNLU', 'PLA', 'Silk', SILK],
+  ['SUNLU', 'PETG', '', [...SHORT, ['Transparent', '#E8EEF2']]],
+  ['SUNLU', 'TPU', '', [['Schwarz', '#161616'], ['Weiß', '#F4F4F2'], ['Transparent', '#E8EEF2']]],
   // eSun
-  ['eSun', 'PLA+', '', [...BASIC, ['Hellgrau', '#C8C8C8'], ['Feuerrot', '#D3261C']]],
-  ['eSun', 'PETG', '', [...SHORT, ['Transparent', '#E8EEF2']]],
-  ['eSun', 'ABS+', '', SHORT],
-  ['eSun', 'PLA', 'Matte', SHORT],
+  ['eSUN', 'PLA+', '', [...BASIC, ['Hellgrau', '#C8C8C8'], ['Feuerrot', '#D3261C']]],
+  ['eSUN', 'PETG', '', [...SHORT, ['Transparent', '#E8EEF2']]],
+  ['eSUN', 'ABS+', '', SHORT],
+  ['eSUN', 'PLA', 'Matte', SHORT],
   // Polymaker
   ['Polymaker', 'PLA', 'PolyTerra', [['Kohle', '#2E2F31'], ['Elfenbein', '#EDE8DA'], ['Sand', '#D4B98C'], ['Waldgrün', '#3E5B3A'], ['Saphir', '#2C4E9C'], ['Lava', '#C2402A'], ['Fossilgrau', '#8B8C86'], ['Rosé', '#E3A6A1']]],
   ['Polymaker', 'PLA', 'PolyLite', BASIC],
@@ -99,10 +103,10 @@ const LINES: [string, string, string, C[], number?][] = [
   ['Polymaker', 'ASA', 'PolyLite', [['Weiß', '#F4F4F2'], ['Schwarz', '#161616'], ['Grau', '#8E9089']]],
   ['Polymaker', 'PLA', 'Panchroma Matte', MATTE.slice(0, 8)],
   // Elegoo
-  ['Elegoo', 'PLA', '', BASIC],
-  ['Elegoo', 'PLA+', '', SHORT],
-  ['Elegoo', 'PLA', 'Rapid', SHORT],
-  ['Elegoo', 'PETG', '', SHORT],
+  ['ELEGOO', 'PLA', '', BASIC],
+  ['ELEGOO', 'PLA+', '', SHORT],
+  ['ELEGOO', 'PLA', 'Rapid', SHORT],
+  ['ELEGOO', 'PETG', '', SHORT],
   // Prusament
   ['Prusament', 'PLA', '', [['Jet Black', '#121212'], ['Signal White', '#F2F2F0'], ['Galaxy Black', '#1C1C24'], ['Prusa Orange', '#FA6831'], ['Lipstick Red', '#C21E3A'], ['Azure Blue', '#2F6BD1'], ['Pearl Mouse', '#8C8C8C']]],
   ['Prusament', 'PETG', '', [['Jet Black', '#121212'], ['Signal White', '#F2F2F0'], ['Prusa Orange', '#FA6831'], ['Urban Grey', '#6D6E71'], ['Clear', '#E8EEF2']]],

@@ -87,7 +87,7 @@
           {#if slot}<span class="badge accent"><Icon name="link" size={11} /> {slot.printer}: {slot.slot}</span>{/if}
           {#if s.location && !slot}<span class="badge"><Icon name="pin" size={11} /> {s.location}</span>{/if}
           <MountBadge mount={s.mount} always={s.mount === 'refill'} />
-          {#if s.status === 'empty'}<span class="badge bad">{t('leer')}</span>{/if}
+          {#if s.status === 'empty'}<span class="badge bad">{t('leer')}</span>{#if s.keptIn}<span class="badge refill" title={t('Zählt unter „Leere Refill-Spulen“ mit')}><Icon name="refill" size={11} /> {t('gezählt')}</span>{/if}{/if}
           {#if s.status === 'archived'}<span class="badge">{t('archiviert')}</span>{/if}
           {#if s.status === 'active' && s.remaining < lowLimit(s, app.data.settings)}<span class="badge warn">{t('wird knapp')}</span>{/if}
           {#if dry?.due}<span class="badge warn" title={t('Seit {n} Tagen offen oder nicht getrocknet', { n: dry.days })}><Icon name="drop" size={11} /> {t('trocknen')}</span>{/if}
@@ -160,7 +160,7 @@
 
     {#snippet footer()}
       <button class="btn sm" disabled={duplicating} onclick={async () => { duplicating = true; try { await app.run('spools.duplicate', { id: s.id, count: 1 }, t('Spule dupliziert')) } finally { duplicating = false } }}><Icon name="copy" size={15} /> {t('Duplizieren')}</button>
-      {#if s.status === 'empty'}
+      {#if s.status === 'empty' && !s.keptIn}
         <button class="btn sm" title={t('Zählt bei den leeren Spulen mit und archiviert die Spule')} onclick={() => s && app.keepEmpty(s.id)}><Icon name="refill" size={15} /> {t('Leere Spule aufheben')}</button>
       {/if}
       {#if s.status === 'archived'}

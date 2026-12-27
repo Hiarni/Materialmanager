@@ -1,7 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
-  import PageTabs from '../lib/components/PageTabs.svelte'
   import NozzleGraphic from '../lib/components/NozzleGraphic.svelte'
   import Modal from '../lib/components/Modal.svelte'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
@@ -153,8 +152,7 @@
 
 <section class="page">
   <header class="page-head">
-    <PageTabs group="printer" />
-    <span class="grow"></span>
+    <h1>{t('Düsen')}</h1>
     <div class="seg" role="group" aria-label={t('Ansicht')}>
       <button class:on={view === 'cards'} onclick={() => app.saveSettings({ nozzleView: 'cards' })} title={t('Karten')}><Icon name="grid" size={16} /></button>
       <button class:on={view === 'table'} onclick={() => app.saveSettings({ nozzleView: 'table' })} title={t('Tabelle')}><Icon name="list" size={16} /></button>

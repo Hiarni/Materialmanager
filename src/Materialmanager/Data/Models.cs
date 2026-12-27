@@ -321,6 +321,8 @@ public sealed class Settings
     public bool MountBadgeSpool { get; set; }
     /// <summary>Beim Kauf eines Refills eine passende leere Mehrwegspule abziehen.</summary>
     public bool RefillUsesEmpty { get; set; } = true;
+    /// <summary>Wird eine Spule leer, zählt sie von selbst bei den leeren Spulen ihrer Marke mit.</summary>
+    public bool CountEmptySpools { get; set; } = true;
     public string EmptySpoolView { get; set; } = "cards";
     /// <summary>Größe der ganzen Oberfläche, 0.8 bis 1.5.</summary>
     public double UiZoom { get; set; } = 1.0;
@@ -475,6 +477,8 @@ public sealed class BrandInfo
     /// <summary>Eigener Shop-Link der Marke; leer = Hersteller-Shop aus der eingebauten Liste.</summary>
     public string Url { get; set; } = "";
     public string Notes { get; set; } = "";
+    /// <summary>Mit Stern markiert: steht in jeder Markenliste oben.</summary>
+    public bool Favorite { get; set; }
     /// <summary>Selbst angelegte Sorten (Material + Variante), auch ohne Spule im Bestand.</summary>
     public List<BrandSort> Sorts { get; set; } = [];
 }

@@ -2,14 +2,13 @@ import { call, on, inApp } from './api'
 import { dryState, lowLimit, today } from './util'
 import { forecasts, sortKey } from './insights'
 import { setLang, t } from './i18n.svelte'
-import type { PrintJob, AppInfo, AppState, EmptySpool, Nozzle, ShoppingItem, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
+import type { BrandInfo, PrintJob, AppInfo, AppState, EmptySpool, Nozzle, ShoppingItem, PrinterStatus, RootInfo, Settings, Spool, UpdateInfo } from './types'
 
 export type Page = 'home' | 'spools' | 'shopping' | 'emptyspools' | 'files' | 'queue' | 'downloads' | 'printers' | 'nozzles' | 'history' | 'settings'
 
 /** Seiten, die unter einem Eintrag der Seitenleiste als Reiter liegen. */
 export const PRINT_PAGES: Page[] = ['files', 'queue', 'downloads']
-export const PRINTER_PAGES: Page[] = ['printers', 'nozzles']
-export const SPOOL_PAGES: Page[] = ['spools', 'shopping', 'emptyspools']
+export const SPOOL_PAGES: Page[] = ['spools', 'shopping']
 
 export interface Toast {
   id: number
@@ -89,9 +88,12 @@ class AppStore {
   printerTab = $state<string | null>(null)
   /** Zuletzt offener Reiter unter „Druckdateien“ und „Drucker“. */
   lastPrints = $state<Page>('files')
-  lastPrinter = $state<Page>('printers')
   lastSpools = $state<Page>('spools')
   shoppingEditor = $state<{ item: ShoppingItem; isNew: boolean } | null>(null)
+  filesColl: { kind: 'project' | 'tag'; name: string } | null = null
+  /** Reiter „Leere Refill-Spulen“ im Bestand öffnen (Einkaufsliste, Suche). */
+  showEmpties = $state(false)
+  brandDialog = $state<{ brand: BrandInfo | null; name?: string; onsaved?: (name: string) => void } | null>(null)
   emptyEditor = $state<{ item: EmptySpool; isNew: boolean } | null>(null)
   /** Spulen: geöffnete Marke und Sorte (Schlüssel „Material|Variante“). */
   spoolBrand = $state<string | null>(null)
@@ -136,7 +138,7 @@ class AppStore {
     if (!inApp) {
       const q = new URLSearchParams(location.search)
       const p = q.get('page') as Page | null
-      if (p) this.page = p
+      if (p) this.go(p)
       if (q.get('brand')) this.spoolBrand = q.get('brand')
       if (q.get('sort')) this.spoolSort = q.get('sort')
     }
@@ -289,8 +291,12 @@ class AppStore {
   }
 
   go(page: Page) {
+    // Die leeren Spulen sind ein Reiter im Bestand, kein eigener Platz mehr
+    if (page === 'emptyspools') {
+      this.showEmpties = true
+      page = 'spools'
+    }
     if (PRINT_PAGES.includes(page)) this.lastPrints = page
-    if (PRINTER_PAGES.includes(page)) this.lastPrinter = page
     if (SPOOL_PAGES.includes(page)) this.lastSpools = page
     if (page === 'downloads') this.newDownloads = 0
     this.page = page
@@ -336,6 +342,15 @@ class AppStore {
 
   keepEmpty(spoolId: string) {
     return this.once('keep:' + spoolId, () => this.run('emptySpools.keepFrom', { id: spoolId }, t('Leere Spule aufgehoben')))
+  }
+
+  /** Erste leere Spule einer Marke von Hand zählen (Doppelklick zählt einmal). */
+  countEmpty(brand: string, weight: number) {
+    return this.once('empty:' + brand, () => this.run('emptySpools.addBrand', { brand, weight }))
+  }
+
+  setFavorite(name: string, favorite: boolean) {
+    return this.run('brands.favorite', { name, favorite })
   }
 
   newEmptySpool(base?: Partial<EmptySpool>) {

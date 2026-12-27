@@ -7,6 +7,7 @@
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import type { ShoppingItem, Spool } from '../lib/types'
+  import { lackingSpools } from '../lib/brands'
   import { catalogSpoolWeight, shopUrlFor } from '../lib/filaments'
   import { date, grams, lowLimit, money } from '../lib/util'
   import { t, tn } from '../lib/i18n.svelte'
@@ -77,7 +78,7 @@
   // Refills brauchen Mehrwegspulen: offene Refills gegen leere Mehrwegspulen
   const openRefills = $derived(openItems.filter((x) => x.mount === 'refill').reduce((a, x) => a + x.quantity, 0))
   const freeReusable = $derived((app.data.emptySpools ?? []).filter((e) => e.reusable).reduce((a, e) => a + e.count, 0))
-  const lacking = $derived(s.refillSpoolCheck !== false ? Math.max(0, openRefills - freeReusable) : 0)
+  const lacking = $derived(s.refillSpoolCheck !== false ? lackingSpools(openItems, app.data.emptySpools ?? []) : 0)
 
   // Vorschläge: Spulen, die knapp werden oder bald leer sind und noch nicht offen auf der Liste stehen
   const onList = (sp: Spool) =>
@@ -237,7 +238,7 @@
           <strong>{tn(lacking, 'Für {n} Refill fehlt eine Mehrwegspule', 'Für {n} Refills fehlen Mehrwegspulen')}</strong>
           <p class="small">{t('Refills kommen ohne Spule. Bestell Mehrwegspulen mit oder trag leere Spulen ein, die du schon hast.')}</p>
         </div>
-        <button class="btn sm" onclick={() => app.go('emptyspools')}>{t('Leere Spulen')}</button>
+        <button class="btn sm" onclick={() => app.go('emptyspools')}>{t('Leere Refill-Spulen')}</button>
       </div>
     {/if}
 

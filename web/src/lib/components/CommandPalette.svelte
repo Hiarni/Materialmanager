@@ -31,14 +31,14 @@
     ['home', 'Übersicht', 'home', 'Strg+1'],
     ['spools', 'Spulen', 'spool', 'Strg+2'],
     ['shopping', 'Einkaufsliste', 'cart'],
-    ['emptyspools', 'Leere Spulen', 'refill'],
+    ['emptyspools', 'Leere Refill-Spulen', 'refill'],
     ['files', 'Archiv', 'archive', 'Strg+3'],
     ['queue', 'Warteschlange', 'queue'],
     ['downloads', 'Downloads', 'download'],
     ['printers', 'Drucker', 'printer', 'Strg+4'],
-    ['nozzles', 'Düsen', 'nozzle'],
     ['history', 'Verlauf und Statistik', 'history', 'Strg+5'],
-    ['settings', 'Einstellungen', 'settings', 'Strg+6'],
+    ['nozzles', 'Düsen', 'nozzle', 'Strg+6'],
+    ['settings', 'Einstellungen', 'settings', 'Strg+7'],
   ]
   const sections: [string, string, string][] = [
     ['look', 'Darstellung', 'Farbschema, Akzent, Größe, Sprache'],

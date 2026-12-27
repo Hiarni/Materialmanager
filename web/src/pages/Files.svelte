@@ -7,6 +7,7 @@
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import FileDrawer from '../dialogs/FileDrawer.svelte'
   import MovePicker from '../dialogs/MovePicker.svelte'
+  import Places from '../lib/components/Places.svelte'
   import PageTabs from '../lib/components/PageTabs.svelte'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import type { FileEntry, Listing } from '../lib/types'
@@ -31,21 +32,18 @@
   let dropTarget = $state<string | null>(null)
   let rendering = $state<Set<string>>(new Set())
   let history: string[] = []
+  let searchSeq = 0   // vor openColl: das läuft schon beim Öffnen der Seite
 
   // ---- Projekte und Schlagwörter
-  type Coll = { name: string; count: number }
-  let colls = $state<{ projects: Coll[]; tags: Coll[] }>({ projects: [], tags: [] })
+  let places = $state<ReturnType<typeof Places>>()
   let coll = $state<{ kind: 'project' | 'tag'; name: string } | null>(null)
-  async function loadColls() {
-    try { colls = await call('files.collections') } catch { /* ohne Projekte weiter */ }
+  // Aus der Ordnerliste der Downloads heraus angeklickt
+  if (app.filesColl) {
+    const c = app.filesColl
+    app.filesColl = null
+    untrack(() => openColl(c.kind, c.name))
   }
-  $effect(() => {
-    app.filesVersion
-    app.data.fileProjects
-    untrack(loadColls)
-  })
   // Nur die Antwort der letzten Anfrage zählt (Suche oder Projekt), eine langsamere ältere wird verworfen
-  let searchSeq = 0
   async function openColl(kind: 'project' | 'tag', name: string) {
     coll = { kind, name }
     query = ''
@@ -58,7 +56,7 @@
     const n = await app.prompt(coll.kind === 'project' ? t('Projekt umbenennen') : t('Schlagwort umbenennen'), t('Leer lassen entfernt es von allen Dateien'), coll.name, t('Speichern'), undefined, true)
     if (n == null) return
     await app.run('files.renameCollection', { kind: coll.kind, from: coll.name, to: n.trim() }, n.trim() ? t('Umbenannt') : t('Entfernt'))
-    await loadColls()
+    await places?.reload()
     if (n.trim()) openColl(coll.kind, n.trim())
     else { coll = null; results = null }
   }
@@ -317,17 +315,6 @@
     } else if (ev.key === 'Escape') selected = new Set()
   }
 
-  async function addLibrary() {
-    const p = await app.run<string | null>('dialog.folder', { title: t('Ordner zur Bibliothek hinzufügen') })
-    if (!p) return
-    const name = p.split('\\').filter(Boolean).pop() ?? p
-    const libs = [...app.data.settings.libraries, { id: Math.random().toString(16).slice(2, 14), name, path: p }]
-    await app.saveSettings({ libraries: libs })
-    await app.loadRoots()
-    go(p)
-  }
-
-  const rootIcon: Record<string, string> = { queue: 'queue', archive: 'archive', library: 'folder' }
   // Spalten der Listenansicht (wählbar, Breite ziehbar, Sortierung per Klick auf den Kopf)
   const dirsFirst = (f: (a: FileEntry, b: FileEntry) => number) => (a: FileEntry, b: FileEntry) => Number(b.isDir) - Number(a.isDir) || f(a, b)
   const fileCols: Column<FileEntry>[] = [
@@ -387,42 +374,17 @@
   </div>
 
   <div class="split">
-    <aside class="places">
-      {#each app.roots as r (r.id)}
-        <button
-          class="place"
-          class:gap={r.kind === 'queue'}
-          class:on={currentRoot?.id === r.id && !results}
-          class:drop={dropTarget === r.path || (r.kind === 'queue' && dropTarget === 'queue')}
-          onclick={() => go(r.path)}
-          ondragover={(e) => dragOverTarget(e, r.kind === 'queue' ? 'queue' : r.path)}
-          ondragleave={() => (dropTarget = null)}
-          ondrop={(e) => dropOn(e, r.kind === 'queue' ? 'queue' : r.path)}
-          title={r.path}
-        >
-          <Icon name={rootIcon[r.kind]} size={17} />
-          <span class="grow ellipsis">{t(r.name)}</span>
-          {#if !r.exists}<Icon name="alert" size={14} class="warn" />{:else}<span class="faint small num">{r.count}</span>{/if}
-        </button>
-      {/each}
-      <button class="place add" onclick={addLibrary}><Icon name="plus" size={16} /><span>{t('Ordner hinzufügen')}</span></button>
-      {#if colls.projects.length}
-        <h4 class="phead">{t('Projekte')}</h4>
-        {#each colls.projects as p (p.name)}
-          <button class="place" class:on={coll?.kind === 'project' && coll.name === p.name} onclick={() => openColl('project', p.name)}>
-            <Icon name="folder2" size={16} /><span class="grow ellipsis">{p.name}</span><span class="faint small num">{p.count}</span>
-          </button>
-        {/each}
-      {/if}
-      {#if colls.tags.length}
-        <h4 class="phead">{t('Schlagwörter')}</h4>
-        <div class="tagcloud">
-          {#each colls.tags as tg (tg.name)}
-            <button class="tagc" class:on={coll?.kind === 'tag' && coll.name === tg.name} onclick={() => openColl('tag', tg.name)}>#{tg.name}<span class="faint">{tg.count}</span></button>
-          {/each}
-        </div>
-      {/if}
-    </aside>
+    <Places
+      bind:this={places}
+      current={results ? '' : (currentRoot?.id ?? '')}
+      {coll}
+      {dropTarget}
+      ongo={go}
+      oncoll={openColl}
+      ondragover={dragOverTarget}
+      ondragleave={() => (dropTarget = null)}
+      ondrop={dropOn}
+    />
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -604,79 +566,6 @@
     gap: 0;
     padding: 0 calc(var(--page-pad) - 28px) 0 var(--page-pad);
   }
-  .places {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px 14px 20px 0;
-    overflow: auto;
-  }
-  .place {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 36px;
-    padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: var(--r-sm);
-    background: none;
-    color: var(--text-2);
-    cursor: pointer;
-    text-align: left;
-    font-weight: 540;
-  }
-  .place:hover {
-    background: var(--hover);
-  }
-  .place.on {
-    background: var(--raised);
-    color: var(--text);
-  }
-  .place.on :global(.icon) {
-    color: var(--accent);
-  }
-  .place.drop {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .place.gap {
-    margin-top: 10px;
-  }
-  .place.add {
-    color: var(--muted);
-    margin-top: 6px;
-  }
-  .phead {
-    margin: 16px 10px 4px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--faint);
-  }
-  .tagcloud {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 2px 6px;
-  }
-  .tagc {
-    display: inline-flex;
-    gap: 5px;
-    align-items: center;
-    border: 1px solid var(--line);
-    background: none;
-    color: var(--text-2);
-    border-radius: 14px;
-    padding: 2px 9px;
-    font-size: 12.5px;
-    cursor: pointer;
-  }
-  .tagc:hover {
-    background: var(--hover);
-  }
-  .tagc.on {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
   .lnk.proj {
     border: 0;
     background: none;
@@ -684,9 +573,6 @@
     color: var(--accent);
     cursor: pointer;
     font: inherit;
-  }
-  .places :global(.warn) {
-    color: var(--warn);
   }
   .content {
     display: flex;

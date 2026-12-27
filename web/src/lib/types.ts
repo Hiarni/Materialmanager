@@ -13,6 +13,7 @@ export interface Spool {
   mount?: 'spool' | 'refill'
   /** Id der leeren Mehrwegspule, auf der das Refill sitzt */
   emptyFrom?: string | null
+  keptIn?: string | null
   remaining: number
   price: number | null
   purchaseDate: string | null
@@ -185,6 +186,7 @@ export interface BrandInfo {
   name: string
   url: string
   notes: string
+  favorite?: boolean
   sorts: BrandSort[]
 }
 
@@ -262,6 +264,7 @@ export interface Settings {
   refillHighlight?: boolean
   mountBadgeSpool?: boolean
   refillUsesEmpty?: boolean
+  countEmptySpools?: boolean
   emptySpoolView?: 'cards' | 'table'
   uiZoom: number
   rowHeight: 'compact' | 'normal' | 'roomy'

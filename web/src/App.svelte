@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { call, callWithFiles } from './lib/api'
-  import { app, PRINT_PAGES, PRINTER_PAGES, SPOOL_PAGES, type Page } from './lib/state.svelte'
+  import { app, PRINT_PAGES, SPOOL_PAGES, type Page } from './lib/state.svelte'
   import Icon from './lib/components/Icon.svelte'
   import Overlays from './lib/components/Overlays.svelte'
   import { reportDuplicates } from './lib/fileActions.svelte'
@@ -15,12 +15,12 @@
   import Downloads from './pages/Downloads.svelte'
   import NozzlesPage from './pages/Nozzles.svelte'
   import ShoppingPage from './pages/Shopping.svelte'
-  import EmptySpoolsPage from './pages/EmptySpools.svelte'
   import ShoppingEditor from './dialogs/ShoppingEditor.svelte'
   import EmptySpoolEditor from './dialogs/EmptySpoolEditor.svelte'
   import NozzleEditor from './dialogs/NozzleEditor.svelte'
   import History from './pages/History.svelte'
   import SettingsPage from './pages/Settings.svelte'
+  import BrandEditor from './dialogs/BrandEditor.svelte'
   import SpoolEditor from './dialogs/SpoolEditor.svelte'
   import SpoolDrawer from './dialogs/SpoolDrawer.svelte'
   import PrintDialog from './dialogs/PrintDialog.svelte'
@@ -57,10 +57,11 @@
     { id: 'home', label: 'Übersicht', icon: 'home' },
     { id: 'spools', label: 'Spulen', icon: 'spool', pages: SPOOL_PAGES },
     { id: 'files', label: 'Druckdateien', icon: 'folder', pages: PRINT_PAGES },
-    { id: 'printers', label: 'Drucker', icon: 'printer', pages: PRINTER_PAGES },
+    { id: 'printers', label: 'Drucker', icon: 'printer' },
     { id: 'history', label: 'Verlauf', icon: 'history' },
+    { id: 'nozzles', label: 'Düsen', icon: 'nozzle' },
   ]
-  const target = (n: (typeof nav)[number]) => (n.id === 'files' ? app.lastPrints : n.id === 'printers' ? app.lastPrinter : n.id === 'spools' ? app.lastSpools : n.id)
+  const target = (n: (typeof nav)[number]) => (n.id === 'files' ? app.lastPrints : n.id === 'spools' ? app.lastSpools : n.id)
   const isOn = (n: (typeof nav)[number]) => (n.pages ? n.pages.includes(app.page) : app.page === n.id)
 
   const queueCount = $derived(app.roots.find((r) => r.kind === 'queue')?.count ?? 0)
@@ -121,7 +122,7 @@
       e.preventDefault()
       return
     }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
       const i = Number(e.key) - 1
       if (!dialog) {
         app.palette = false
@@ -243,7 +244,7 @@
         {/each}
       </div>
 
-      <button class="link" class:on={app.page === 'settings'} onclick={() => app.go('settings')} title={collapsed ? t('Einstellungen (Strg+6)') : undefined}>
+      <button class="link" class:on={app.page === 'settings'} onclick={() => app.go('settings')} title={collapsed ? t('Einstellungen (Strg+7)') : undefined}>
         <Icon name="settings" size={19} />
         {#if !collapsed}<span class="grow">{t('Einstellungen')}</span>{/if}
         {#if app.update && (app.update.state === 'available' || app.update.state === 'ready')}<span class="upd-dot" title={t('Update {v}', { v: app.update.latest })}></span>{/if}
@@ -267,7 +268,6 @@
       {:else if app.page === 'printers'}<Printers />
       {:else if app.page === 'nozzles'}<NozzlesPage />
       {:else if app.page === 'shopping'}<ShoppingPage />
-      {:else if app.page === 'emptyspools'}<EmptySpoolsPage />
       {:else if app.page === 'history'}<History />
       {:else if app.page === 'settings'}<SettingsPage />
       {/if}
@@ -287,6 +287,10 @@
   {#if app.nozzleEditor}<NozzleEditor />{/if}
   {#if app.shoppingEditor}<ShoppingEditor />{/if}
   {#if app.emptyEditor}<EmptySpoolEditor />{/if}
+  {#if app.brandDialog}
+    {@const bd = app.brandDialog}
+    <BrandEditor brand={bd.brand} name={bd.name} onclose={() => (app.brandDialog = null)} onsaved={bd.onsaved} />
+  {/if}
   {#if app.printDialog}<PrintDialog />{/if}
   {#if app.bookDialog}{#key app.bookDialog}<BookDialog />{/key}{/if}
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}

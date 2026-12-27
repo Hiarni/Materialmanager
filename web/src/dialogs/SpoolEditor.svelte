@@ -4,8 +4,10 @@
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
+  import BrandPicker from '../lib/components/BrandPicker.svelte'
+  import { emptyFor, ownSpelling } from '../lib/brands'
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
-  import { shopUrlFor, BRAND_NAMES, VARIANTS, type CatalogEntry } from '../lib/filaments'
+  import { shopUrlFor, VARIANTS, type CatalogEntry } from '../lib/filaments'
   import type { Spool } from '../lib/types'
   import { NAMED_COLORS, colorName, grams, meters, date, localIso } from '../lib/util'
   import { nozzleOf, normNozzle } from '../lib/insights'
@@ -29,7 +31,7 @@
   let picking = $state(ed.isNew && !ed.spool.brand && !ed.spool.colorName)
 
   function pick(e: CatalogEntry) {
-    s.brand = e.brand
+    s.brand = ownSpelling(e.brand)
     s.material = e.material
     s.variant = e.variant
     s.colorName = e.colorName
@@ -62,7 +64,6 @@
   const mat = $derived(catalog?.materials.find((m) => m.name.toLowerCase() === s.material.trim().toLowerCase())
     // Der längste passende Name: „PETG-CF Pro“ ist PETG-CF, nicht PETG
     ?? catalog?.materials.filter((m) => s.material.toUpperCase().replace(/[\s-]/g, '').startsWith(m.name.toUpperCase().replace(/[\s-]/g, ''))).sort((a, b) => b.name.length - a.name.length)[0])
-  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name), ...app.data.spools.map((x) => x.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
   const variants = $derived([...new Set([...VARIANTS, ...app.data.spools.map((x) => x.variant).filter(Boolean)])])
   const locations = $derived([...new Set([...app.data.settings.locations, ...app.data.spools.map((x) => x.location).filter(Boolean)])])
 
@@ -129,9 +130,8 @@
     if (s.mount !== 'refill') ownWeight = s.spoolWeight
     s.mount = 'refill'
     // Wie Shopping.TakeEmpty: vorhandene zuerst, darunter die eigene Marke
-    const all = (app.data.emptySpools ?? []).filter((e) => e.reusable)
-    const own = (e: { brand: string }) => e.brand.trim().toLowerCase() === s.brand.trim().toLowerCase()
-    const reuse = all.find((e) => e.count > 0 && own(e)) ?? all.find((e) => e.count > 0) ?? all.find(own) ?? all[0]
+    const all = app.data.emptySpools ?? []
+    const reuse = emptyFor(all, s.brand) ?? emptyFor(all, s.brand, false)
     if (reuse && ed.isNew) s.spoolWeight = reuse.weight
   }
 
@@ -144,7 +144,7 @@
 
   // Wie Inventory.TakeEmptyFor: nur ein volles Refill, das neu ist oder eben erst eines wird, nimmt eine leere Mehrwegspule
   const takesEmpty = $derived((ed.isNew || ((ed.spool.mount ?? 'spool') !== 'refill' && s.status !== 'archived')) && app.data.settings.refillUsesEmpty !== false && s.mount === 'refill' && s.remaining >= s.netWeight
-    && (app.data.emptySpools ?? []).some((e) => e.reusable && e.count > 0))
+    && !!emptyFor(app.data.emptySpools ?? [], s.brand))
 
   const valid = $derived(s.material.trim().length > 0 && s.netWeight > 0 && s.spoolWeight != null && s.remaining != null)
 
@@ -263,10 +263,10 @@
             <span>{t('Variante')}</span>
             <input class="input" list="mm-variants" bind:value={s.variant} placeholder={t('z. B. Matte, Silk, HF')} />
           </label>
-          <label class="field">
+          <div class="field">
             <span>{t('Marke')}</span>
-            <input class="input" list="mm-brands" bind:value={s.brand} onchange={brandChanged} placeholder={t('z. B. Bambu Lab')} />
-          </label>
+            <BrandPicker bind:value={s.brand} onchange={brandChanged} placeholder={t('z. B. Bambu Lab')} />
+          </div>
           <label class="field">
             <span>{t('Farbname')}</span>
             <input class="input" bind:value={s.colorName} oninput={() => (nameTouched = true)} />
@@ -423,7 +423,6 @@
   {/if}
 
   <datalist id="mm-materials">{#each catalog?.materials ?? [] as m}<option value={m.name}></option>{/each}</datalist>
-  <datalist id="mm-brands">{#each brands as b}<option value={b}></option>{/each}</datalist>
   <datalist id="mm-variants">{#each variants as v}<option value={v}></option>{/each}</datalist>
   <datalist id="mm-locations">{#each locations as l}<option value={l}></option>{/each}</datalist>
 

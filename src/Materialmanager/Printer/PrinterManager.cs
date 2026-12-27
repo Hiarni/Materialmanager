@@ -282,7 +282,7 @@ public sealed class PrinterManager : IAsyncDisposable
                                 d.Usage.Add(new UsageEntry { SpoolId = sid, Grams = Math.Round(sp.Remaining - grams, 1), Kind = "rfid", Note = $"AMS meldet {t.Remain} %" });
                                 sp.Remaining = grams;
                                 sp.UpdatedAt = Now.Iso();
-                                if (sp.Status != "archived") sp.Status = grams <= 0.5 ? "empty" : "active";
+                                Inventory.AutoStatus(d, sp);
                             });
                         }
                     }

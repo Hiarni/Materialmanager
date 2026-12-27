@@ -742,6 +742,7 @@ public sealed class AppHost : IAsyncDisposable
         On("spools.duplicate", p => Inventory.Duplicate(S(p, "id"), (int)D(p, "count"), B(p, "asEntered")));
         On("spools.delete", p => { Inventory.Delete(L(p, "ids")); return null; });
         On("brands.save", p => Inventory.SaveBrand(SN(p, "oldName"), R(p.GetProperty("brand").Deserialize<BrandInfo>(Store.Json)!)));
+        On("brands.favorite", p => Inventory.SetFavorite(S(p, "name"), p.GetProperty("favorite").GetBoolean()));
         On("brands.delete", p => { Inventory.DeleteBrand(S(p, "name")); return null; });
         On("nozzles.save", p => Nozzles.Save(R(p.GetProperty("nozzle").Deserialize<Nozzle>(Store.Json)!), Math.Max(1, (int)D(p, "count"))));
         On("nozzles.install", p => Nozzles.Install(S(p, "id"), S(p, "printerId"), S(p, "position")));
@@ -753,9 +754,10 @@ public sealed class AppHost : IAsyncDisposable
         On("shopping.fromSpool", p => Shopping.AddFromSpool(S(p, "id"), p.TryGetProperty("quantity", out var q) && q.ValueKind == JsonValueKind.Number ? (int)q.GetDouble() : 1));
         On("shopping.buy", p => Shopping.Buy(S(p, "id"), S(p, "location"), !p.TryGetProperty("useEmpty", out var u) || u.ValueKind != JsonValueKind.False,
             p.TryGetProperty("spoolWeight", out var sw) && sw.ValueKind == JsonValueKind.Number ? sw.GetDouble() : null));
-        On("emptySpools.save", p => Shopping.SaveEmpty(R(p.GetProperty("item").Deserialize<EmptySpool>(Store.Json)!)));
+        On("emptySpools.save", p => Shopping.SaveEmpty(R(p.GetProperty("item").Deserialize<EmptySpool>(Store.Json)!), SN(p, "openedCount") == null ? null : (int)D(p, "openedCount")));
         On("emptySpools.delete", p => { Shopping.DeleteEmpty(L(p, "ids")); return null; });
         On("emptySpools.adjust", p => Shopping.AdjustEmpty(S(p, "id"), (int)D(p, "delta")));
+        On("emptySpools.addBrand", p => Shopping.AddEmptyBrand(S(p, "brand"), D(p, "weight")));
         On("emptySpools.keepFrom", p => Shopping.KeepEmptyFrom(S(p, "id")));
         On("spools.status", p => { Inventory.SetStatus(L(p, "ids"), S(p, "status")); return null; });
         On("spools.location", p => { Inventory.SetLocation(L(p, "ids"), S(p, "location")); return null; });

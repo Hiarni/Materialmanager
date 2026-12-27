@@ -23,7 +23,6 @@ export default {
   'Marken sortieren': 'Sort brands',
   'Meiste Spulen zuerst': 'Most spools first',
   'Meiste Menge zuerst': 'Most filament first',
-  'Nach Name': 'By name',
   'Alle Orte': 'All locations',
   'Sortierung': 'Sort order',
   'Nach Material': 'By material',
@@ -340,4 +339,12 @@ export default {
   'Restmenge geändert': 'Remaining amount changed', 'Gewogen: {g} g brutto': 'Weighed: {g} g gross', 'AMS meldet {p} %': 'AMS reports {p} %',
   'Von Hand erfasst': 'Recorded by hand',
   'Druck erfasst': 'Print recorded', 'Druck erfassen': 'Record print',
+
+  // Marken: Auswahl und Favoriten
+  'Hersteller anlegen': 'Add manufacturer', '„{name}“ als Hersteller anlegen': 'Add “{name}” as manufacturer',
+  'Diese Marke steht noch nicht in der Liste.': 'This brand is not in the list yet.',
+  'Favorit': 'Favorite', 'Favoriten stehen in jeder Markenliste oben': 'Favorites come first in every brand list',
+  'Als Favorit nach oben': 'Move to the top as a favorite', 'Aus den Favoriten nehmen': 'Remove from favorites',
+  'Favoriten, dann A bis Z': 'Favorites, then A to Z',
+  'Eine weitere Farbe': 'One more color', '{n} weitere Farben': '{n} more colors',
 } satisfies Record<string, string>

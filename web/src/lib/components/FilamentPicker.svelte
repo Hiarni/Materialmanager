@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { CATALOG, shopUrlFor, type CatalogEntry } from '../filaments'
+  import { byBrand, isFavorite } from '../brands'
   import { call } from '../api'
   import { isLight } from '../util'
   import { t, tn } from '../i18n.svelte'
@@ -15,7 +16,7 @@
   let brand = $state<string | null>(null)
   let material = $state<string | null>(null)
 
-  const brands = [...new Set(CATALOG.map((e) => e.brand))]
+  const brands = $derived([...new Set(CATALOG.map((e) => e.brand))].sort(byBrand))
   const materials = $derived([...new Set(CATALOG.filter((e) => !brand || e.brand === brand).map((e) => e.material))])
 
   const list = $derived.by(() => {
@@ -57,7 +58,7 @@
   <div class="chips">
     <button type="button" class="chip" class:on={!brand} onclick={() => { brand = null; material = null }}>{t('Alle Marken')}</button>
     {#each brands as b}
-      <button type="button" class="chip" class:on={brand === b} onclick={() => { brand = brand === b ? null : b; material = null }}>{b}</button>
+      <button type="button" class="chip" class:on={brand === b} onclick={() => { brand = brand === b ? null : b; material = null }}>{#if isFavorite(b)}<Icon name="star" size={12} fill />{/if}{b}</button>
     {/each}
   </div>
   {#if brand}

@@ -42,31 +42,33 @@ const SPOOLS: [string, string, string, string, string[], number, number, string]
   ['Bambu Lab', 'PLA', 'Basic Gradient', 'Arktis', ['#7FD3E6', '#3A6FD8', '#9B6AD9'], 1000, 720, 'AMS'],
   ['Bambu Lab', 'PETG-CF', '', 'Schwarz', ['#202224'], 1000, 980, 'AMS'],
   ['Bambu Lab', 'TPU', '95A HF', 'Grau', ['#8E9089'], 1000, 610, 'AMS'],
-  ['Sunlu', 'PLA', 'Meta', 'Mintgrün', ['#91E3B5'], 1000, 1000, 'Trockenbox 1'],
-  ['Sunlu', 'PETG', '', 'Transparent', ['#E8EEF2'], 1000, 85, 'Trockenbox 1'],
+  ['SUNLU', 'PLA', 'Meta', 'Mintgrün', ['#91E3B5'], 1000, 1000, 'Trockenbox 1'],
+  ['SUNLU', 'PETG', '', 'Transparent', ['#E8EEF2'], 1000, 85, 'Trockenbox 1'],
   ['Polymaker', 'PLA', 'PolyTerra', 'Sand', ['#D4B98C'], 1000, 540, 'Regal oben'],
   ['Polymaker', 'ASA', '', 'Weiß', ['#F4F4F2'], 1000, 760, 'Trockenbox 2'],
-  ['eSun', 'PLA+', '', 'Hellgrau', ['#C8C8C8'], 1000, 120, 'Regal oben'],
-  ['eSun', 'PLA+', '', 'Feuerrot', ['#D3261C'], 1000, 930, 'Regal oben'],
-  ['Elegoo', 'PLA', '', 'Violett', ['#5E43B7'], 1000, 430, 'Regal unten'],
+  ['eSUN', 'PLA+', '', 'Hellgrau', ['#C8C8C8'], 1000, 120, 'Regal oben'],
+  ['eSUN', 'PLA+', '', 'Feuerrot', ['#D3261C'], 1000, 930, 'Regal oben'],
+  ['ELEGOO', 'PLA', '', 'Violett', ['#5E43B7'], 1000, 430, 'Regal unten'],
   ['Prusament', 'PETG', '', 'Jet Black', ['#121212'], 1000, 255, 'Regal unten'],
   ['Prusament', 'PLA', 'Blend', 'Lipstick Red', ['#C21E3A'], 1000, 690, 'Regal unten'],
   ['Geeetech', 'PLA', 'Silk', 'Kupfer-Bronze', ['#B87333', '#847D48'], 1000, 40, 'Regal unten'],
   ['Extrudr', 'PETG', '', 'Petrol', ['#1F6F78'], 1100, 880, 'Trockenbox 2'],
   ['Bambu Lab', 'PLA', 'Basic', 'Pink', ['#F55A74'], 1000, 1000, 'Regal oben'],
   ['Bambu Lab', 'PA6-CF', '', 'Schwarz', ['#1A1A1A'], 500, 0, 'Archiv'],
+  ['Bambu Lab', 'PLA', 'Matte', 'Terrakotta', ['#B5583A'], 1000, 0, 'Regal unten'],
+  ['Polymaker', 'PLA', 'PolyLite', 'Blau', ['#2C5BD6'], 1000, 0, 'Regal unten'],
 ]
 
 function makeSpools(): Spool[] {
   return SPOOLS.map(([brand, material, variant, colorName, colors, net, rem, loc], i) => ({
     id: 'sp' + i, number: i + 1, brand, material, variant, colorName, colors, diameter: 1.75, netWeight: net,
-    spoolWeight: brand === 'Bambu Lab' ? 250 : brand === 'Sunlu' ? 165 : 220, remaining: rem,
+    spoolWeight: brand === 'Bambu Lab' ? 250 : brand === 'SUNLU' ? 165 : 220, remaining: rem,
     // Ein paar Bambu-Spulen als Refill auf Mehrwegspule
     mount: (brand === 'Bambu Lab' && (i === 1 || i === 4) ? 'refill' : 'spool') as 'spool' | 'refill',
     price: brand === 'Prusament' ? 29.99 : brand === 'Bambu Lab' ? (material.includes('CF') ? 34.99 : 19.99) : 17.49,
     purchaseDate: iso((40 + i * 9) * DAY).slice(0, 10), shop: brand === 'Bambu Lab' ? 'Bambu Lab Store' : 'Amazon', shopUrl: '',
     location: loc, lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null,
-    notes: i === 2 ? 'Für die Ziegelhäuser. Leicht spröde, trocknen!' : '', status: rem <= 0 ? 'archived' : 'active',
+    notes: i === 2 ? 'Für die Ziegelhäuser. Leicht spröde, trocknen!' : '', status: rem > 0 ? 'active' : loc === 'Archiv' ? 'archived' : 'empty', keptIn: rem <= 0 && loc !== 'Archiv' && brand === 'Bambu Lab' ? 'es1' : null,
     favorite: i === 0 || i === 6, rfidUuid: brand === 'Bambu Lab' ? 'RF' + i : null, trayInfoIdx: null,
     openedAt: iso((30 + i) * DAY), driedAt: null, tags: [], createdAt: iso((40 + i * 9) * DAY), updatedAt: iso(i * DAY),
     lastUsedAt: i < 9 ? iso(i * 0.7 * DAY) : null,
@@ -235,7 +237,7 @@ export function createMock(dispatch: Dispatch) {
   const state: AppState = {
     settings: {
       theme: 'dark', accent: '#F2A33A', density: 'comfortable', currency: 'EUR', lowStockGrams: 200, defaultNetWeight: 1000, defaultSpoolWeight: 250,
-      brandSpoolWeights: { 'Bambu Lab': 250, Sunlu: 165, Polymaker: 220, eSun: 224 }, locations: ['AMS', 'Trockenbox 1', 'Trockenbox 2', 'Regal oben', 'Regal unten', 'Archiv'],
+      brandSpoolWeights: { 'Bambu Lab': 250, SUNLU: 165, Polymaker: 220, eSUN: 224 }, locations: ['AMS', 'Trockenbox 1', 'Trockenbox 2', 'Regal oben', 'Regal unten', 'Archiv'],
       libraries: [{ id: 'lib1', name: '3D-Druck', path: LIB }], queueFolder: QDIR, downloadsFolder: '', notifyDownloads: true, archiveFolder: ADIR, archiveByMonth: true, queueMode: 'move',
       queueOrder: QUEUE.map((n) => QDIR + '\\' + n), usageBooking: 'ask', useRfidRemain: false, autoCreateRfidSpools: false, archiveAfterPrint: true,
       confirmDelete: true, slicerPath: '', ffmpegPath: '', ffmpegMode: 'auto', fileView: 'grid', spoolView: 'shelf', thumbSize: 180,
@@ -251,8 +253,8 @@ export function createMock(dispatch: Dispatch) {
     },
     spools, usage, jobs,
     brands: [
-      { name: 'Bambu Lab', url: '', notes: '', sorts: [{ material: 'PLA', variant: 'Silk+' }] },
-      ...['Sunlu', 'Polymaker', 'eSun', 'Elegoo', 'Prusament', 'Geeetech', 'Extrudr'].map((name) => ({ name, url: '', notes: '', sorts: [] })),
+      { name: 'Bambu Lab', url: '', notes: '', favorite: true, sorts: [{ material: 'PLA', variant: 'Silk+' }] },
+      ...['SUNLU', 'Polymaker', 'eSUN', 'ELEGOO', 'Prusament', 'Geeetech', 'Extrudr'].map((name) => ({ name, url: '', notes: '', sorts: [] })),
       { name: 'Fiberlogy', url: 'https://fiberlogy.com/en/', notes: 'Noch nichts im Regal, nur gemerkt', sorts: [{ material: 'PETG', variant: 'Easy PET-G' }] },
     ],
     nozzles: makeNozzles(),
@@ -261,11 +263,13 @@ export function createMock(dispatch: Dispatch) {
       { id: 'sh2', brand: 'Bambu Lab', material: 'PETG', variant: 'HF', colorName: 'Blue', colors: ['#1F4E8C'], mount: 'refill', netWeight: 1000, diameter: 1.75, quantity: 1, price: 17.99, shop: 'Bambu Lab Store', shopUrl: 'https://eu.store.bambulab.com/', article: '', priority: 'normal', status: 'open', notes: 'Für die Gartenhaus-Teile', fromSpoolId: null, createdAt: iso(DAY * 2), orderedAt: null, boughtAt: null },
       { id: 'sh3', brand: 'Bambu Lab', material: 'PLA', variant: 'Silk+', colorName: 'Gold', colors: ['#D8A94A'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 1, price: 24.99, shop: 'Bambu Lab Store', shopUrl: '', article: '', priority: 'low', status: 'ordered', notes: '', fromSpoolId: null, createdAt: iso(DAY * 5), orderedAt: iso(DAY), boughtAt: null },
       { id: 'sh4', brand: 'Polymaker', material: 'PLA', variant: 'PolyTerra', colorName: 'Forest Green', colors: ['#3E6B48'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 3, price: 19.49, shop: 'Amazon', shopUrl: '', article: '', priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY * 3), orderedAt: null, boughtAt: null },
-      { id: 'sh5', brand: 'Sunlu', material: 'PETG', variant: '', colorName: 'Transparent', colors: ['#DDE6EA'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 1, price: null, shop: 'Amazon', shopUrl: '', article: '', priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY * 4), orderedAt: null, boughtAt: null },
+      { id: 'sh5', brand: 'SUNLU', material: 'PETG', variant: '', colorName: 'Transparent', colors: ['#DDE6EA'], mount: 'spool', netWeight: 1000, diameter: 1.75, quantity: 1, price: null, shop: 'Amazon', shopUrl: '', article: '', priority: 'normal', status: 'open', notes: '', fromSpoolId: null, createdAt: iso(DAY * 4), orderedAt: null, boughtAt: null },
     ],
     emptySpools: [
       { id: 'es1', name: 'Bambu Lab Mehrwegspule', brand: 'Bambu Lab', kind: 'plastic', weight: 250, reusable: true, count: 2, location: 'Regal unten', notes: '', updatedAt: iso(DAY) },
-      { id: 'es2', name: 'Pappspule', brand: 'Sunlu', kind: 'cardboard', weight: 140, reusable: false, count: 4, location: 'Keller', notes: 'Zum Basteln', updatedAt: iso(DAY * 6) },
+      { id: 'es4', name: 'SUNLU Spule', brand: 'SUNLU', kind: 'plastic', weight: 165, reusable: true, count: 1, location: 'Regal unten', notes: '', updatedAt: iso(DAY * 2) },
+      { id: 'es5', name: 'Bambu Lab Hochtemperatur-Spule', brand: 'Bambu Lab', kind: 'plastic', weight: 216, reusable: true, count: 1, location: '', notes: '', updatedAt: iso(DAY * 4) },
+      { id: 'es2', name: 'Pappspule', brand: 'SUNLU', kind: 'cardboard', weight: 140, reusable: false, count: 4, location: 'Keller', notes: 'Zum Basteln', updatedAt: iso(DAY * 6) },
       { id: 'es3', name: 'Kunststoffspule', brand: 'Polymaker', kind: 'plastic', weight: 220, reusable: false, count: 1, location: '', notes: '', updatedAt: iso(DAY * 9) },
     ],
     fileProjects: MODELS.map((m, i) => ({ path: ADIR + '\\' + m[0], project: i === 3 ? 'Weihnachten' : i % 4 === 1 ? 'Werkstatt-Ordnung' : i % 5 === 2 ? 'Gartenhaus' : '' })).filter((x) => x.project),
@@ -371,6 +375,12 @@ export function createMock(dispatch: Dispatch) {
       setTimeout(() => dispatch('store.changed', null), 10)
       return p.brand
     },
+    'brands.favorite': (p) => {
+      const b = state.brands.find((x) => x.name.toLowerCase() === String(p.name).toLowerCase())!
+      b.favorite = p.favorite
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return b
+    },
     'brands.delete': (p) => {
       state.brands = state.brands.filter((b) => b.name !== p.name)
       setTimeout(() => dispatch('store.changed', null), 10)
@@ -445,6 +455,12 @@ export function createMock(dispatch: Dispatch) {
     'emptySpools.adjust': (p) => {
       const e = (state.emptySpools ?? []).find((x) => x.id === p.id)!
       e.count = Math.max(0, e.count + p.delta)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return e
+    },
+    'emptySpools.addBrand': (p) => {
+      const e = { id: Math.random().toString(16).slice(2, 14), name: p.brand + ' Spule', brand: p.brand, kind: 'plastic' as const, weight: p.weight, reusable: true, count: 1, location: '', notes: '', updatedAt: new Date().toISOString() }
+      ;(state.emptySpools ??= []).push(e)
       setTimeout(() => dispatch('store.changed', null), 10)
       return e
     },

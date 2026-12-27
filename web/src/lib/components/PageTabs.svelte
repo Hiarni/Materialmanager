@@ -1,45 +1,39 @@
 <script lang="ts">
-  // Reiter unter einem Eintrag der Seitenleiste: „Druckdateien“ (Archiv, Warteschlange, Downloads) und „Drucker“ (Drucker, Düsen)
+  // Reiter unter einem Eintrag der Seitenleiste: „Druckdateien“ (Archiv, Warteschlange) und „Spulen“ (Bestand, Einkaufsliste)
   import { app, type Page } from '../state.svelte'
   import { t } from '../i18n.svelte'
 
   interface Props {
-    group: 'prints' | 'printer' | 'spools'
+    group: 'prints' | 'spools'
   }
   let { group }: Props = $props()
 
   const queueCount = $derived(app.roots.find((r) => r.kind === 'queue')?.count ?? 0)
-  const spares = $derived(app.data.nozzles.filter((n) => n.state === 'new' || n.state === 'used').length)
   const openItems = $derived((app.data.shopping ?? []).filter((x) => x.status !== 'bought').reduce((a, x) => a + x.quantity, 0))
-  const empties = $derived((app.data.emptySpools ?? []).reduce((a, x) => a + x.count, 0))
-  const title = $derived(group === 'prints' ? t('Druckdateien') : group === 'spools' ? t('Spulen') : t('Drucker'))
+  const title = $derived(group === 'prints' ? t('Druckdateien') : t('Spulen'))
 
-  const tabs = $derived<{ id: Page; label: string; count?: number | null; fresh?: boolean }[]>(
+  const tabs = $derived<{ id: Page; label: string; count?: number | null }[]>(
     group === 'spools'
       ? [
           { id: 'spools', label: t('Bestand') },
           { id: 'shopping', label: t('Einkaufsliste'), count: openItems || null },
-          { id: 'emptyspools', label: t('Leere Spulen'), count: empties || null },
-        ]
-      : group === 'prints'
-      ? [
-          { id: 'files', label: t('Archiv') },
-          { id: 'queue', label: t('Warteschlange'), count: queueCount || null },
-          { id: 'downloads', label: t('Downloads'), count: app.newDownloads || null, fresh: app.newDownloads > 0 },
         ]
       : [
-          { id: 'printers', label: app.data.printers.length > 1 ? t('Drucker') : t('Status') },
-          { id: 'nozzles', label: t('Düsen'), count: spares || null },
+          { id: 'files', label: t('Archiv') },
+          { id: 'queue', label: t('Warteschlange'), count: queueCount || null },
         ],
   )
+
+  // Die Downloads stehen in der Ordnerliste des Archivs
+  const isOn = (id: Page) => app.page === id || (id === 'files' && app.page === 'downloads')
 </script>
 
 <h1 class="tt">{title}</h1>
 <nav class="tabs" aria-label={title}>
   {#each tabs as tab (tab.id)}
-    <button class:on={app.page === tab.id} onclick={() => app.go(tab.id)} aria-current={app.page === tab.id ? 'page' : undefined}>
+    <button class:on={isOn(tab.id)} onclick={() => app.go(tab.id)} aria-current={isOn(tab.id) ? 'page' : undefined}>
       {tab.label}
-      {#if tab.count}<span class="n num" class:fresh={tab.fresh}>{tab.count}</span>{/if}
+      {#if tab.count}<span class="n num">{tab.count}</span>{/if}
     </button>
   {/each}
 </nav>
@@ -92,9 +86,5 @@
   .on .n {
     background: var(--accent-soft);
     color: var(--accent);
-  }
-  .n.fresh {
-    background: var(--accent);
-    color: var(--accent-ink);
   }
 </style>

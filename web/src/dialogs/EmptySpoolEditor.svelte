@@ -4,7 +4,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import type { EmptySpool } from '../lib/types'
-  import { BRAND_NAMES } from '../lib/filaments'
+  import BrandPicker from '../lib/components/BrandPicker.svelte'
   import { t } from '../lib/i18n.svelte'
 
   const ed = app.emptyEditor!
@@ -19,7 +19,6 @@
     { label: 'Kunststoffspule', v: { name: 'Kunststoffspule', brand: '', kind: 'plastic', weight: 220, reusable: false } },
   ]
 
-  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name)])].sort((a, b) => a.localeCompare(b)))
   const places = $derived([...new Set([...(app.data.settings.locations ?? []), ...(app.data.emptySpools ?? []).map((e) => e.location)].filter(Boolean))])
   // Geleertes Zahlenfeld ist null (und null >= 0 wäre in JavaScript wahr)
   const valid = $derived(x.name.trim().length > 0 && Number.isInteger(x.count) && x.count >= 0 && typeof x.weight === 'number' && Number.isFinite(x.weight) && x.weight >= 0)
@@ -32,7 +31,7 @@
     if (!valid || busy) return
     busy = true
     try {
-      const r = await app.run('emptySpools.save', { item: x }, t('Gespeichert'))
+      const r = await app.run('emptySpools.save', { item: x, openedCount: isNew ? null : ed.item.count }, t('Gespeichert'))
       if (r) close()
     } finally {
       busy = false
@@ -66,10 +65,10 @@
         <span>{t('Bezeichnung')}</span>
         <input class="input" bind:value={x.name} required placeholder={t('z. B. Bambu Lab Mehrwegspule')} />
       </label>
-      <label class="field">
+      <div class="field">
         <span>{t('Marke')}</span>
-        <input class="input" list="mm-empty-brands" bind:value={x.brand} />
-      </label>
+        <BrandPicker bind:value={x.brand} />
+      </div>
       <div class="field">
         <span>{t('Art')}</span>
         <div class="seg" role="group" aria-label={t('Art')}>
@@ -109,7 +108,6 @@
   {/snippet}
 </Modal>
 
-<datalist id="mm-empty-brands">{#each brands as b}<option value={b}></option>{/each}</datalist>
 <datalist id="mm-empty-places">{#each places as p}<option value={p}></option>{/each}</datalist>
 
 <style>

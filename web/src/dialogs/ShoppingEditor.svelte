@@ -5,7 +5,9 @@
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
   import type { ShoppingItem } from '../lib/types'
-  import { BRAND_NAMES, VARIANTS, shopUrlFor, type CatalogEntry } from '../lib/filaments'
+  import BrandPicker from '../lib/components/BrandPicker.svelte'
+  import { ownSpelling } from '../lib/brands'
+  import { VARIANTS, shopUrlFor, type CatalogEntry } from '../lib/filaments'
   import { grams, money } from '../lib/util'
   import { t } from '../lib/i18n.svelte'
 
@@ -17,13 +19,12 @@
 
   const s = $derived(app.data.settings)
   const catalog = $derived(app.info?.catalog)
-  const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name), ...app.data.spools.map((y) => y.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
   const shops = $derived([...new Set([...app.data.spools.map((y) => y.shop), ...(app.data.shopping ?? []).map((y) => y.shop)].filter(Boolean))].sort((a, b) => a.localeCompare(b)))
   const total = $derived(x.price != null ? x.price * x.quantity : null)
   const valid = $derived(x.material.trim().length > 0 && x.netWeight > 0 && Number.isInteger(x.quantity) && x.quantity >= 1 && (x.price == null || (Number.isFinite(x.price) && x.price >= 0)))
 
   function pick(e: CatalogEntry) {
-    x.brand = e.brand
+    x.brand = ownSpelling(e.brand)
     x.material = e.material
     x.variant = e.variant
     x.colorName = e.colorName
@@ -82,10 +83,10 @@
           </div>
           {#if x.mount === 'refill'}<small>{t('Refills kommen ohne Spule. Du brauchst eine leere Mehrwegspule dafür.')}</small>{/if}
         </div>
-        <label class="field">
+        <div class="field">
           <span>{t('Marke')}</span>
-          <input class="input" list="mm-shop-brands" bind:value={x.brand} placeholder={t('z. B. Bambu Lab')} />
-        </label>
+          <BrandPicker bind:value={x.brand} placeholder={t('z. B. Bambu Lab')} />
+        </div>
         <label class="field">
           <span>{t('Material')}</span>
           <input class="input" list="mm-shop-materials" bind:value={x.material} required />
@@ -169,7 +170,6 @@
   {/snippet}
 </Modal>
 
-<datalist id="mm-shop-brands">{#each brands as b}<option value={b}></option>{/each}</datalist>
 <datalist id="mm-shop-materials">{#each catalog?.materials ?? [] as m}<option value={m.name}></option>{/each}</datalist>
 <datalist id="mm-shop-variants">{#each VARIANTS as v}<option value={v}></option>{/each}</datalist>
 <datalist id="mm-shop-shops">{#each shops as v}<option value={v}></option>{/each}</datalist>

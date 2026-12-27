@@ -4,6 +4,7 @@
   import { call } from '../lib/api'
   import Icon from '../lib/components/Icon.svelte'
   import FileThumb from '../lib/components/FileThumb.svelte'
+  import Places from '../lib/components/Places.svelte'
   import PageTabs from '../lib/components/PageTabs.svelte'
   import FolderBar from '../lib/components/FolderBar.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
@@ -129,22 +130,11 @@
   }
 </script>
 
-<section class="page">
+<section class="page" style:--page-w="1760px">
   <header class="page-head">
     <PageTabs group="prints" />
-    <span class="grow"></span>
-    {#if files.length > 1}
-      <button class="btn" onclick={() => toQueue(files.map((f) => f.path))}><Icon name="queue" size={16} /> {t('Alle in die Warteschlange')}</button>
-    {/if}
   </header>
   <div class="page-tools">
-    <FolderBar
-      label={t('Download-Ordner')}
-      path={app.data.settings.downloadsFolder}
-      fallback={data?.system ?? ''}
-      onchange={async (p) => { await app.saveSettings({ downloadsFolder: p }); load() }}
-      onreset={async () => { await app.saveSettings({ downloadsFolder: '' }); load() }}
-    />
     <div class="search">
       <Icon name="search" size={16} />
       <input class="input" placeholder={t('Downloads durchsuchen')} bind:value={query} />
@@ -155,7 +145,23 @@
     </label>
   </div>
 
-  <div class="page-body">
+  <div class="split">
+    <Places current="downloads" ongo={(p) => { app.filesPath = p; app.go('files') }} oncoll={(kind, name) => { app.filesColl = { kind, name }; app.go('files') }} />
+    <div class="content">
+      <div class="dtop">
+    <FolderBar
+      label={t('Download-Ordner')}
+      path={app.data.settings.downloadsFolder}
+      fallback={data?.system ?? ''}
+      onchange={async (p) => { await app.saveSettings({ downloadsFolder: p }); load() }}
+      onreset={async () => { await app.saveSettings({ downloadsFolder: '' }); load() }}
+    />
+    <span class="grow"></span>
+    {#if files.length > 1}
+      <button class="btn sm ghost" onclick={() => toQueue(files.map((f) => f.path))}><Icon name="queue" size={15} /> {t('Alle in die Warteschlange')}</button>
+    {/if}
+      </div>
+      <div class="scroll">
     {#if data && data.files.length === 0}
       <div class="empty big">
         <Icon name="download" size={34} />
@@ -191,6 +197,8 @@
         {/each}
       </ul>
     {/if}
+      </div>
+    </div>
   </div>
 
   {#if picked.length > 0}
@@ -222,6 +230,38 @@
     margin-left: auto;
     color: var(--muted);
     cursor: pointer;
+  }
+  .split {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    padding: 0 calc(var(--page-pad) - 28px) 0 var(--page-pad);
+  }
+  .content {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-top-left-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    border-right: 0;
+    border-bottom: 0;
+    background: var(--bg-2);
+  }
+  .dtop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px;
   }
   .list {
     list-style: none;

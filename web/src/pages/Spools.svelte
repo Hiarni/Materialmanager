@@ -6,8 +6,9 @@
   import MountBadge from '../lib/components/MountBadge.svelte'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
-  import BrandEditor from '../dialogs/BrandEditor.svelte'
-  import type { BrandInfo, Spool } from '../lib/types'
+  import EmptySpools from './EmptySpools.svelte'
+  import { byBrand, isFavorite, sameBrand } from '../lib/brands'
+  import type { Spool } from '../lib/types'
   import { grams, pct, spoolTitle, colorFamily, FAMILY_SWATCH, relative, money, pricePerKg, toCsv, today, lowLimit, date, kg } from '../lib/util'
   import { brandShop, catalogSorts } from '../lib/filaments'
   import { exportStudioProfile } from '../lib/fileActions.svelte'
@@ -16,18 +17,23 @@
   let query = $state('')
   let material = $state<string | null>(app.spoolFilter?.material ?? null)
   let family = $state<string | null>(null)
-  let status = $state<'active' | 'empty' | 'archived' | 'all'>('active')
+  let status = $state<'active' | 'empties' | 'archived' | 'all'>('active')
   let location = $state<string>(app.spoolFilter?.location ?? '')
   let lowOnly = $state(app.spoolFilter?.low ?? false)
   let sort = $state<'used' | 'remaining' | 'brand' | 'material' | 'color' | 'number' | 'added'>('material')
-  let brandSort = $state<'count' | 'name' | 'weight'>('count')
+  let brandSort = $state<'name' | 'count' | 'weight'>('name')
   let selected = $state<Set<string>>(new Set())
   let lastClicked: string | null = null
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
-  let brandEdit = $state<{ brand: BrandInfo | null } | null>(null)
   // Ein Filter von der Übersicht (z. B. „knapp“) zeigt alle Spulen, nicht die Marken
   let forceAll = $state(!!app.spoolFilter)
   app.spoolFilter = null
+  // Von der Einkaufsliste oder der Suche aus: gleich zum Reiter mit den leeren Spulen
+  $effect(() => {
+    if (!app.showEmpties) return
+    app.showEmpties = false
+    status = 'empties'
+  })
 
   const s = $derived(app.data.settings)
   const view = $derived(s.spoolView)
@@ -38,7 +44,6 @@
   const NO_BRAND = '\u0000'
   const sortKey = (m: string, v: string) => `${m}|${v}`
   const sortName = (m: string, v: string) => [m, v].filter(Boolean).join(' ')
-  const sameBrand = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
   const byStatus = $derived(app.data.spools.filter((x) => (status === 'all' || x.status === status) && (!lowOnly || isLowSpool(x))))
 
@@ -57,18 +62,38 @@
       const sorts = new Set([...all.map((x) => sortKey(x.material, x.variant)), ...(info?.sorts ?? []).map((y) => sortKey(y.material, y.variant))])
       const colors: string[] = []
       for (const x of [...list].sort((a, b) => b.remaining - a.remaining)) if (!colors.includes(x.colors[0])) colors.push(x.colors[0])
-      return { name, info, list, total: list.reduce((a, x) => a + x.remaining, 0), low: list.filter(isLowSpool).length, sorts: sorts.size, colors: colors.slice(0, 7) }
+      return { name, info, list, total: list.reduce((a, x) => a + x.remaining, 0), low: list.filter(isLowSpool).length, sorts: sorts.size, colors }
     })
     type T = (typeof tiles)[number]
     // Bei Filtern (leer, knapp …) nur Marken mit Treffern zeigen
     const shown = status === 'active' && !lowOnly ? tiles : tiles.filter((t) => t.list.length)
     const cmp = {
-      count: (a: T, b: T) => b.list.length - a.list.length || a.name.localeCompare(b.name),
-      name: (a: T, b: T) => a.name.localeCompare(b.name),
-      weight: (a: T, b: T) => b.total - a.total || a.name.localeCompare(b.name),
+      name: () => 0,
+      count: (a: T, b: T) => b.list.length - a.list.length,
+      weight: (a: T, b: T) => b.total - a.total,
     }[brandSort]
-    return shown.sort((a, b) => (a.name === NO_BRAND ? 1 : b.name === NO_BRAND ? -1 : cmp(a, b)))
+    // Favoriten immer oben, bei Gleichstand alphabetisch
+    const fav = (x: T) => Number(!!x.info?.favorite)
+    return shown.sort((a, b) => (a.name === NO_BRAND ? 1 : b.name === NO_BRAND ? -1 : fav(b) - fav(a) || cmp(a, b) || byBrand(a.name, b.name)))
   })
+
+  // ---- Spulenreihe in der Kachel: erst enger zusammenrücken, was dann noch nicht passt, wird „+N“
+  const MINI = 44, GAP = 14, PLUS = 36
+  let tilesW = $state(0)
+  const rowW = $derived.by(() => {
+    const min = cardSize + 40
+    const cols = Math.max(1, Math.floor((tilesW + GAP) / (min + GAP)))
+    // Innenabstand, Rahmen und der Platz für den Stern rechts oben
+    return (tilesW - GAP * (cols - 1)) / cols - 34 - 22
+  })
+  function stackOf(n: number) {
+    const fits = (step: number, w: number) => Math.max(1, Math.floor((w - MINI) / step) + 1)
+    const shown = n <= fits(20, rowW) ? n : fits(20, rowW - PLUS)
+    const room = (n > shown ? rowW - PLUS : rowW) - MINI
+    const step = shown > 1 ? Math.min(30, room / (shown - 1)) : 30
+    // Beim Darüberfahren fächert die Reihe nur so weit auf, wie Platz ist
+    return { shown, more: n - shown, step, spread: shown > 1 ? Math.max(0, Math.min(3, room / (shown - 1) - step)) : 0 }
+  }
 
   const brand = $derived(app.spoolBrand)
   const brandInfo = $derived(brand && brand !== NO_BRAND ? app.data.brands.find((b) => sameBrand(b.name, brand)) : undefined)
@@ -288,7 +313,7 @@
     const t = e.target as HTMLElement | null
     if (t?.closest('input, textarea, select, .modal')) return
     // Spulen-Fenster, Menü oder Dialog offen: Esc und Rücktaste gehören denen, nicht der Ansicht dahinter
-    if (app.spoolDrawer || menu || document.querySelector('.backdrop')) return
+    if (status === 'empties' || app.spoolDrawer || menu || document.querySelector('.backdrop')) return
     if (e.key === 'Escape') {
       if (picked.length) selected = new Set()
       else if (browse === 'brands' && sortSel) openSort(null)
@@ -311,7 +336,7 @@
 
   const statusCounts = $derived({
     active: app.data.spools.filter((x) => x.status === 'active').length,
-    empty: app.data.spools.filter((x) => x.status === 'empty').length,
+    empties: (app.data.emptySpools ?? []).reduce((a, e) => a + (e.reusable ? e.count : 0), 0),
     archived: app.data.spools.filter((x) => x.status === 'archived').length,
   })
 
@@ -350,6 +375,10 @@
 <section class="page" style:--card="{cardSize}px">
   <header class="page-head">
     <PageTabs group="spools" />
+    {#if status === 'empties'}
+    <span class="grow"></span>
+    <button class="btn primary" onclick={() => app.newEmptySpool()}><Icon name="plus" size={17} /> {t('Leere Spulen eintragen')}</button>
+    {:else}
     <div class="seg" role="group" aria-label={t('Gliederung')}>
       <button class:on={browse === 'brands'} onclick={() => { forceAll = false; query = ''; app.saveSettings({ spoolBrowse: 'brands' }) }}>{t('Nach Marke')}</button>
       <button class:on={browse === 'all'} onclick={() => app.saveSettings({ spoolBrowse: 'all' })}>{t('Alle Spulen')}</button>
@@ -368,15 +397,17 @@
     {/if}
     <button class="btn icon" title={t('Als CSV exportieren')} onclick={exportCsv}><Icon name="download" size={17} /></button>
     <button class="btn primary" onclick={() => newInContext()}><Icon name="plus" size={17} /> {t('Spule anlegen')}</button>
+    {/if}
   </header>
 
   <div class="page-tools">
     <div class="seg">
       <button class:on={status === 'active'} onclick={() => (status = 'active')}>{t('Im Bestand')} <span class="faint">{statusCounts.active}</span></button>
-      <button class:on={status === 'empty'} onclick={() => (status = 'empty')}>{t('Leer')} <span class="faint">{statusCounts.empty}</span></button>
+      <button class:on={status === 'empties'} onclick={() => { status = 'empties'; selected = new Set() }}>{t('Leere Refill-Spulen')} <span class="faint">{statusCounts.empties}</span></button>
       <button class:on={status === 'archived'} onclick={() => (status = 'archived')}>{t('Archiv')} <span class="faint">{statusCounts.archived}</span></button>
       <button class:on={status === 'all'} onclick={() => (status = 'all')}>{t('Alle')}</button>
     </div>
+    {#if status !== 'empties'}
     <span class="divider"></span>
     <button class="chip" class:on={lowOnly} onclick={() => (lowOnly = !lowOnly)}><Icon name="alert" size={14} /> {t('Wird knapp')}</button>
     {#if browse === 'all'}
@@ -398,14 +429,15 @@
       <span class="grow"></span>
       {#if brand == null}
         <select class="input narrow" bind:value={brandSort} aria-label={t('Marken sortieren')}>
+          <option value="name">{t('Favoriten, dann A bis Z')}</option>
           <option value="count">{t('Meiste Spulen zuerst')}</option>
           <option value="weight">{t('Meiste Menge zuerst')}</option>
-          <option value="name">{t('Nach Name')}</option>
         </select>
       {/if}
     {/if}
+    {/if}
   </div>
-  {#if browse === 'all'}
+  {#if browse === 'all' && status !== 'empties'}
     <div class="page-tools second">
       {#each families as [f, n]}
         <button class="chip fam" class:on={family === f} onclick={() => (family = family === f ? null : f)} title="{t(f)} ({n})">
@@ -432,7 +464,9 @@
   {/if}
 
   <div class="page-body">
-    {#if app.data.spools.length === 0 && app.data.brands.length === 0}
+    {#if status === 'empties'}
+      <EmptySpools />
+    {:else if app.data.spools.length === 0 && app.data.brands.length === 0}
       <div class="empty first">
         <SpoolGraphic colors={['#2E3643']} pct={0} size={110} empty />
         <h3>{t('Noch keine Spulen im Regal')}</h3>
@@ -446,15 +480,22 @@
       </div>
     {:else if browse === 'brands' && brand == null}
       <!-- Ebene 1: Marken -->
-      <div class="tiles">
+      <div class="tiles" bind:clientWidth={tilesW}>
         {#each brandTiles as bt (bt.name)}
+          {@const st = stackOf(bt.colors.length)}
+          <div class="tilebox">
+          {#if bt.name !== NO_BRAND}
+            <button class="star" class:on={bt.info?.favorite} aria-pressed={!!bt.info?.favorite} onclick={() => app.setFavorite(bt.name, !bt.info?.favorite)}
+              title={bt.info?.favorite ? t('Aus den Favoriten nehmen') : t('Als Favorit nach oben')} aria-label={bt.info?.favorite ? t('Aus den Favoriten nehmen') : t('Als Favorit nach oben')}><Icon name="star" size={17} fill={!!bt.info?.favorite} /></button>
+          {/if}
           <button class="tile" onclick={() => openBrand(bt.name)} class:dim={bt.list.length === 0}>
-            <div class="stack" aria-hidden="true">
-              {#each bt.colors as c, i}
-                <span class="mini" style:z-index={10 - i}><SpoolGraphic colors={[c]} pct={1} size={44} /></span>
+            <div class="stack" aria-hidden="true" style:--step="{st.step}px" style:--spread="{st.spread}px">
+              {#each bt.colors.slice(0, st.shown) as c, i}
+                <span class="mini" style:z-index={50 - i} style:--i={i}><SpoolGraphic colors={[c]} pct={1} size={MINI} /></span>
               {:else}
-                <span class="mini"><SpoolGraphic colors={['#3A4250']} pct={0} size={44} empty /></span>
+                <span class="mini"><SpoolGraphic colors={['#3A4250']} pct={0} size={MINI} empty /></span>
               {/each}
+              {#if st.more}<span class="plus num" title={tn(st.more, 'Eine weitere Farbe', '{n} weitere Farben')}>+{st.more}</span>{/if}
             </div>
             <strong class="bname ellipsis">{brandLabel(bt.name)}</strong>
             <span class="muted small num">
@@ -465,8 +506,9 @@
               {#if bt.low}<span class="badge warn">{t('{n} knapp', { n: bt.low })}</span>{/if}
             </span>
           </button>
+          </div>
         {/each}
-        <button class="tile add" onclick={() => (brandEdit = { brand: null })}>
+        <button class="tile add" onclick={() => (app.brandDialog = { brand: null })}>
           <Icon name="plus" size={22} />
           <strong>{t('Marke anlegen')}</strong>
           <span class="faint small">{t('Entsteht auch von selbst mit der ersten Spule')}</span>
@@ -477,7 +519,7 @@
       {@const shop = brand !== NO_BRAND ? brandShop(brandInfo?.name ?? brand!, brandInfo?.url) : null}
       <div class="bhead">
         <div class="grow">
-          <h2>{brandLabel(brand!)}</h2>
+          <h2>{brandLabel(brand!)}{#if brand !== NO_BRAND}<button class="hstar" class:on={isFavorite(brand!)} aria-pressed={isFavorite(brand!)} onclick={() => app.setFavorite(brand!, !isFavorite(brand!))} title={isFavorite(brand!) ? t('Aus den Favoriten nehmen') : t('Als Favorit nach oben')} aria-label={isFavorite(brand!) ? t('Aus den Favoriten nehmen') : t('Als Favorit nach oben')}><Icon name="star" size={20} fill={isFavorite(brand!)} /></button>{/if}</h2>
           <p class="muted small num">
             {tn(inBrand.length, '{n} Spule', '{n} Spulen')}, {grams(inBrand.reduce((a, x) => a + x.remaining, 0))}{#if brandWeight(brand)}, {t('leere Spule {g} g', { g: brandWeight(brand) })}{/if}
           </p>
@@ -485,7 +527,7 @@
         </div>
         {#if shop}<a class="btn" href={shop.url} target="_blank" rel="noreferrer"><Icon name="cart" size={16} /> {shop.label}</a>{/if}
         {#if brand !== NO_BRAND}
-          <button class="btn" onclick={() => (brandEdit = { brand: brandInfo ?? { name: brand!, url: '', notes: '', sorts: [] } })}><Icon name="edit" size={16} /> {t('Marke bearbeiten')}</button>
+          <button class="btn" onclick={() => (app.brandDialog = { brand: brandInfo ?? { name: brand!, url: '', notes: '', sorts: [] }, onsaved: (n) => { if (brand && brand !== NO_BRAND) openBrand(n || null) } })}><Icon name="edit" size={16} /> {t('Marke bearbeiten')}</button>
         {/if}
       </div>
       <div class="tiles">
@@ -624,9 +666,6 @@
 </section>
 
 {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
-{#if brandEdit}
-  <BrandEditor brand={brandEdit.brand} onclose={() => (brandEdit = null)} onsaved={(n) => { if (brand && brand !== NO_BRAND) openBrand(n || null) }} />
-{/if}
 
 <style>
   .page {
@@ -712,20 +751,75 @@
   }
   .stack {
     display: flex;
+    align-items: center;
+    height: 44px;
     margin-bottom: 8px;
-    padding-left: 14px;
+  }
+  .mini + .mini {
+    margin-left: calc(var(--step) - 44px);
   }
   .mini {
-    margin-left: -14px;
+    flex: none;
     filter: drop-shadow(2px 0 3px rgb(0 0 0 / 0.35));
     transition: transform 0.25s var(--ease);
   }
-  .tile:hover .mini:nth-child(2) { transform: translateX(3px); }
-  .tile:hover .mini:nth-child(3) { transform: translateX(6px); }
-  .tile:hover .mini:nth-child(4) { transform: translateX(9px); }
-  .tile:hover .mini:nth-child(5) { transform: translateX(12px); }
-  .tile:hover .mini:nth-child(6) { transform: translateX(15px); }
-  .tile:hover .mini:nth-child(7) { transform: translateX(18px); }
+  .tile:hover .mini {
+    transform: translateX(calc(var(--i, 0) * var(--spread)));
+  }
+  .plus {
+    flex: none;
+    min-width: 30px;
+    margin-left: 6px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--muted);
+  }
+  .tilebox {
+    position: relative;
+    display: grid;
+    min-width: 0;
+  }
+  .star,
+  .hstar {
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+  }
+  .star {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    opacity: 0.55;
+  }
+  .hstar {
+    display: inline-grid;
+    width: 34px;
+    height: 34px;
+    margin-left: 6px;
+    vertical-align: middle;
+    border-radius: 8px;
+  }
+  .tilebox:hover .star,
+  .star:focus-visible {
+    opacity: 1;
+  }
+  .star:hover,
+  .hstar:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .star.on,
+  .hstar.on {
+    color: var(--accent);
+    opacity: 1;
+  }
   .bname {
     font-family: var(--font-display);
     font-size: 19px;

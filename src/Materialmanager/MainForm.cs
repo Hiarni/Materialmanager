@@ -288,7 +288,9 @@ public sealed class MainForm : Form
         var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBoundsRect();
         // Aus dem Infobereich beendet ist das Fenster minimiert: dann gilt der Zustand vor dem Minimieren
         var max = (WindowState == FormWindowState.Minimized ? _lastShownState : WindowState) == FormWindowState.Maximized;
-        _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
+        // Beim Aufnehmen der README-Bilder hat das Fenster deren Größe, nicht die des Nutzers
+        if (Environment.GetEnvironmentVariable("MM_SHOTS") is not { Length: > 0 })
+            _host.Store.Write(d => { d.Settings.WindowBounds = [r.X, r.Y, r.Width, r.Height]; d.Settings.WindowMaximized = max; });
         // Windows fährt herunter oder meldet ab: nicht aufhalten (sonst „verhindert das Herunterfahren“),
         // nur sofort speichern; ein fertiges Update setzt FormClosed ein
         // Das Herunterfahren lässt sich noch abbrechen („Word verhindert das Herunterfahren“ → Abbrechen): dann läuft das

@@ -94,26 +94,17 @@ export default {
   // Leere Spulen
   'Leere Spulen eintragen': 'Add empty spools',
   'Leere Spulen bearbeiten': 'Edit empty spools',
-  'Noch keine leeren Spulen eingetragen': 'No empty spools yet',
-  'Refills kommen ohne Spule und brauchen eine Mehrwegspule. Trag ein, welche leeren Spulen du hast: Dann zeigt die Einkaufsliste, ob für jedes Refill eine da ist.':
-    'Refills come without a spool and need a reusable one. Add the empty spools you have: the shopping list then shows whether there is one for every refill.',
   'Die leeren Spulen dieser Art werden nicht mehr gezählt.': 'Empty spools of this kind are no longer counted.',
   'leere Spulen': 'empty spools',
-  'davon für Refills': 'of them for refills',
   'Refills auf der Einkaufsliste': 'refills on the shopping list',
   'Refills im Bestand': 'refills in inventory',
   'Für {n} Refill auf der Einkaufsliste fehlt eine Mehrwegspule': '{n} refill on the shopping list has no reusable spool',
   'Für {n} Refills auf der Einkaufsliste fehlen Mehrwegspulen': '{n} refills on the shopping list have no reusable spools',
-  '{n} Spule im Bestand ist leer gedruckt. Aufheben zählt die leere Spule hier mit und archiviert sie.':
-    '{n} spool in the inventory is printed empty. Keeping it counts the empty spool here and archives it.',
-  '{n} Spulen im Bestand sind leer gedruckt. Aufheben zählt die leeren Spulen hier mit und archiviert sie.':
-    '{n} spools in the inventory are printed empty. Keeping them counts the empty spools here and archives them.',
   'aufheben': 'keep',
   'Leere Spule aufheben': 'Keep empty spool',
   'Leere Spule aufgehoben': 'Empty spool kept',
   'Zählt bei den leeren Spulen mit und archiviert die Spule': 'Counts it with the empty spools and archives the spool',
   'Für Refills': 'For refills',
-  'Nicht für Refills': 'Not for refills',
   'Mehrwegspulen im Shop suchen': 'Search reusable spools in the shop',
   'Eine weniger': 'One less',
   'Eine mehr': 'One more',
@@ -150,4 +141,15 @@ export default {
     'After “Bought” the entry stays under “Bought”; off, it disappears as soon as the spools are in the inventory.',
   'Wie die Einkaufsliste gegliedert ist.': 'How the shopping list is grouped.',
   'Bei „Wird knapp“ zeigen': 'Show under “Running low”',
+
+  // Reiter „Leere Refill-Spulen“
+  'Leere Refill-Spulen': 'Empty refill spools', 'leere Refill-Spulen': 'empty refill spools',
+  'Noch keine leeren Spulen': 'No empty spools yet',
+  'Wird eine Spule leer, zählt sie hier bei ihrer Marke mit. Ein neues Refill nimmt eine davon wieder weg.': 'When a spool runs empty it is counted here under its brand. A new refill takes one away again.',
+  'Weitere Marken aus deinem Bestand:': 'More brands from your stock:', 'Eine leere Spule von {brand} zählen': 'Count one empty {brand} spool',
+  'Andere leere Spulen': 'Other empty spools', 'passen nicht für Refills und zählen oben nicht mit': 'do not fit refills and are not counted above',
+  'Leer gedruckte Spulen': 'Spools printed empty', 'Gezählte archivieren': 'Archive counted ones',
+  'gezählt': 'counted', 'Mitzählen': 'Count', 'Zählt unter „Leere Refill-Spulen“ mit': 'Counted under “Empty refill spools”',
+  'Leere Spulen selbst zählen': 'Count empty spools automatically',
+  'Wird eine Spule leer, zählt sie unter „Leere Refill-Spulen“ bei ihrer Marke mit. Eine zurückgenommene Buchung nimmt das zurück.': 'When a spool runs empty it is counted under “Empty refill spools” for its brand. Undoing the booking undoes that too.',
 }

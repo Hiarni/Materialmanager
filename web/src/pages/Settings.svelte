@@ -4,7 +4,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import type { ChangelogEntry, FfmpegStatus, Settings, Spool } from '../lib/types'
   import { isoDate, parseCsv, uid } from '../lib/util'
-  import { BRAND_NAMES } from '../lib/filaments'
+  import BrandPicker from '../lib/components/BrandPicker.svelte'
   import { setLang, t, tn, locale, numLocale } from '../lib/i18n.svelte'
   import { onMount } from 'svelte'
 
@@ -675,13 +675,12 @@
                 <tr><td>{b}</td><td class="num" style="text-align:right">{w} g</td><td style="width:40px"><button class="btn ghost icon sm" aria-label={t('Entfernen')} onclick={() => removeBrandWeight(b)}><Icon name="close" size={14} /></button></td></tr>
               {/each}
               <tr>
-                <td><input class="input sm" placeholder={t('Marke')} list="brands" bind:value={newBrand} /></td>
+                <td><BrandPicker small bind:value={newBrand} placeholder={t('Marke')} /></td>
                 <td><input class="input sm num" type="number" placeholder={t('Gramm')} bind:value={newBrandW} /></td>
                 <td><button class="btn sm icon" aria-label={t('Hinzufügen')} disabled={!newBrand.trim() || !newBrandW} onclick={addBrandWeight}><Icon name="plus" size={14} /></button></td>
               </tr>
             </tbody>
           </table>
-          <datalist id="brands">{#each BRAND_NAMES as b}<option value={b}></option>{/each}</datalist>
         </div>
       </section>
 
@@ -700,6 +699,10 @@
           <label class="line check-line">
             <div class="grow"><strong>{t('Mehrwegspulen prüfen')}</strong><span class="muted small">{t('Stehen mehr Refills auf der Einkaufsliste, als leere Mehrwegspulen da sind, kommt ein Hinweis.')}</span></div>
             <input type="checkbox" class="toggle" checked={s.refillSpoolCheck !== false} onchange={(e) => save({ refillSpoolCheck: checked(e) })} />
+          </label>
+          <label class="line check-line">
+            <div class="grow"><strong>{t('Leere Spulen selbst zählen')}</strong><span class="muted small">{t('Wird eine Spule leer, zählt sie unter „Leere Refill-Spulen“ bei ihrer Marke mit. Eine zurückgenommene Buchung nimmt das zurück.')}</span></div>
+            <input type="checkbox" class="toggle" checked={s.countEmptySpools !== false} onchange={(e) => save({ countEmptySpools: checked(e) })} />
           </label>
           <label class="line check-line">
             <div class="grow"><strong>{t('Refill nimmt eine leere Mehrwegspule')}</strong><span class="muted small">{t('Beim Übernehmen oder Anlegen eines vollen Refills zählt eine leere Mehrwegspule weniger; ihr Gewicht gilt als Leergewicht.')}</span></div>

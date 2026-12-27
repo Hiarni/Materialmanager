@@ -139,16 +139,20 @@ public sealed class Shopping
         return made;
     }
 
-    /// <summary>Eine leere Mehrwegspule für ein Refill nehmen: gleiche Marke zuerst, sonst irgendeine Mehrwegspule.</summary>
+    /// <summary>Eine leere Mehrwegspule für ein Refill nehmen: gleiche Marke zuerst, sonst eine von Bambu Lab oder eine ohne Marke.
+    /// Leere Spulen anderer Marken zählen für deren eigene Refills.</summary>
     public static EmptySpool? TakeEmpty(AppData d, string brand)
     {
         var pick = d.EmptySpools.FirstOrDefault(e => e.Reusable && e.Count > 0 && Eq(e.Brand, brand))
-                   ?? d.EmptySpools.FirstOrDefault(e => e.Reusable && e.Count > 0);
+                   ?? d.EmptySpools.FirstOrDefault(e => e.Reusable && e.Count > 0 && FitsAll(e));
         if (pick == null) return null;
         pick.Count--;
         pick.UpdatedAt = Now.Iso();
         return pick;
     }
+
+    private static bool FitsAll(EmptySpool e) => string.IsNullOrWhiteSpace(e.Brand) || IsBambu(e.Brand);
+    private static bool IsBambu(string brand) => brand.Contains("bambu", StringComparison.OrdinalIgnoreCase);
 
     private static void Normalize(ShoppingItem x)
     {
@@ -177,7 +181,10 @@ public sealed class Shopping
 
     // ---------------------------------------------------------------- Leere Spulen
 
-    public EmptySpool SaveEmpty(EmptySpool input) => _store.Write(d =>
+    public EmptySpool SaveEmpty(EmptySpool input, int? openedCount = null) => _store.Write(d => SaveEmptyIn(d, input, openedCount));
+
+    /// <param name="openedCount">Anzahl beim Öffnen des Fensters. Unverändert: behalten, was das Programm inzwischen gezählt hat.</param>
+    public static EmptySpool SaveEmptyIn(AppData d, EmptySpool input, int? openedCount = null)
     {
         input.Name = input.Name.Trim(); input.Brand = input.Brand.Trim(); input.Location = input.Location.Trim(); input.Notes = input.Notes.Trim();
         if (!Kinds.Contains(input.Kind)) input.Kind = "plastic";
@@ -185,10 +192,11 @@ public sealed class Shopping
         if (input.Weight is < 0 or > 5000) input.Weight = 250;
         input.UpdatedAt = Now.Iso();
         var existing = d.EmptySpools.FirstOrDefault(x => x.Id == input.Id);
+        if (existing != null && input.Count == openedCount) input.Count = existing.Count;
         if (existing != null) d.EmptySpools[d.EmptySpools.IndexOf(existing)] = input;
         else d.EmptySpools.Add(input);
         return input;
-    });
+    }
 
     public void DeleteEmpty(List<string> ids) => _store.Write(d => d.EmptySpools.RemoveAll(x => ids.Contains(x.Id)));
 
@@ -208,35 +216,64 @@ public sealed class Shopping
         var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
         // Schon aufgehoben oder archiviert (Doppelklick): nicht noch einmal zählen
         if (s.Status == "archived") throw new InvalidOperationException("Diese Spule ist schon archiviert.");
-        var weight = Math.Round(s.SpoolWeight);
-        // Zuerst die Mehrwegspule, von der das Refill kam, sonst eine leere Spule derselben Marke und desselben Gewichts
-        var e = (s.EmptyFrom != null ? d.EmptySpools.FirstOrDefault(x => x.Id == s.EmptyFrom) : null)
-                ?? d.EmptySpools.FirstOrDefault(x => Eq(x.Brand, s.Brand) && Math.Abs(x.Weight - weight) < 1);
-        if (e == null)
-        {
-            var bambu = s.Brand.Contains("bambu", StringComparison.OrdinalIgnoreCase);
-            e = new EmptySpool
-            {
-                Brand = s.Brand, Weight = weight, Count = 0,
-                // Feste Namen übersetzt die Oberfläche, der Markenname kommt gleich in der eingestellten Sprache
-                Name = bambu ? "Bambu Lab Mehrwegspule" : (s.Brand.Length > 0 ? Util.Tr.T($"{s.Brand} Spule", $"{s.Brand} spool") : "Leere Spule"),
-                Reusable = bambu || s.Mount == "refill",
-            };
-            d.EmptySpools.Add(e);
-        }
-        e.Count = Math.Min(e.Count + 1, 9999);
-        e.UpdatedAt = Now.Iso();
+        // Beim Leerwerden schon mitgezählt: nur noch archivieren
+        var e = d.EmptySpools.FirstOrDefault(x => x.Id == s.KeptIn) ?? AddEmptyOf(d, s);
         // Die Spule ist verbraucht: aus dem Bestand ins Archiv, und aus dem AMS-Fach (sonst bucht der nächste Druck auf sie)
         s.Status = "archived";
-        s.EmptyFrom = null;   // zurückgezählt, eine spätere Änderung an der Spule darf es nicht noch einmal tun
-        s.KeptIn = e.Id;
         s.UpdatedAt = Now.Iso();
         d.SlotLinks.RemoveAll(l => l.SpoolId == s.Id);
         Inventory.AddLog(s, "Archiviert, leere Spule aufgehoben");
         return e;
     }
 
-    /// <summary>Aufgehobene Spule zurück im Bestand: ihre leere Spule ist wieder in Gebrauch, nicht mehr übrig.</summary>
+    /// <summary>Eine Spule ist leer geworden: zählt von selbst mit, einmal je Spule.</summary>
+    public static void CountEmptyIn(AppData d, Spool s)
+    {
+        if (d.Settings.CountEmptySpools && s.KeptIn == null) AddEmptyOf(d, s);
+    }
+
+    private static EmptySpool AddEmptyOf(AppData d, Spool s)
+    {
+        // Zuerst die Mehrwegspule, von der das Refill kam
+        var e = (s.EmptyFrom != null ? d.EmptySpools.FirstOrDefault(x => x.Id == s.EmptyFrom) : null) ?? EntryFor(d, s.Brand, s.SpoolWeight);
+        e.Count = Math.Min(e.Count + 1, 9999);
+        e.UpdatedAt = Now.Iso();
+        s.EmptyFrom = null;   // zurückgezählt, eine spätere Änderung an der Spule darf es nicht noch einmal tun
+        s.KeptIn = e.Id;
+        return e;
+    }
+
+    /// <summary>Der Eintrag für leere Spulen einer Marke: gleiches Gewicht zuerst, sonst das nächstliegende. Ein paar Gramm
+    /// Unterschied vom Wiegen machen keine neue Sorte auf. Als „passt nicht für Refills“ eingetragene gelten beim
+    /// automatischen Zählen auch (eine Pappspule bleibt eine), mit <paramref name="forRefill"/> nicht.</summary>
+    private static EmptySpool EntryFor(AppData d, string brand, double weight, bool forRefill = false)
+    {
+        weight = Math.Round(weight);
+        var e = d.EmptySpools.Where(x => Eq(x.Brand, brand) && Math.Abs(x.Weight - weight) <= 15 && (x.Reusable || !forRefill))
+            .OrderBy(x => Math.Abs(x.Weight - weight)).ThenByDescending(x => x.Reusable).FirstOrDefault();
+        if (e != null) return e;
+        e = new EmptySpool
+        {
+            Brand = brand.Trim(), Weight = weight, Count = 0, Reusable = true,
+            // Feste Namen übersetzt die Oberfläche, der Markenname kommt gleich in der eingestellten Sprache
+            Name = IsBambu(brand) ? "Bambu Lab Mehrwegspule" : brand.Trim().Length > 0 ? Util.Tr.T($"{brand.Trim()} Spule", $"{brand.Trim()} spool") : "Leere Spule",
+        };
+        d.EmptySpools.Add(e);
+        return e;
+    }
+
+    /// <summary>Von Hand gezählt für eine Marke, die noch keinen Eintrag hat.</summary>
+    public EmptySpool AddEmptyBrand(string brand, double weight) => _store.Write(d => AddEmptyBrandIn(d, brand, weight));
+
+    public static EmptySpool AddEmptyBrandIn(AppData d, string brand, double weight)
+    {
+        var e = EntryFor(d, brand, weight is > 0 and <= 5000 ? weight : 250, forRefill: true);
+        e.Count = Math.Min(e.Count + 1, 9999);
+        e.UpdatedAt = Now.Iso();
+        return e;
+    }
+
+    /// <summary>Wieder etwas auf der Spule oder zurück aus dem Archiv: ihre leere Spule ist wieder in Gebrauch, nicht mehr übrig.</summary>
     public static void UnkeepIn(AppData d, Spool s)
     {
         if (s.KeptIn is not { } id) return;

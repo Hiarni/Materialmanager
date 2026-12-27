@@ -1,5 +1,4 @@
 <script lang="ts">
-  import PageTabs from '../lib/components/PageTabs.svelte'
   import { onDestroy } from 'svelte'
   import { app, slotName } from '../lib/state.svelte'
   import { call, on } from '../lib/api'
@@ -201,8 +200,7 @@
 
 <section class="page">
   <header class="page-head">
-    <PageTabs group="printer" />
-    <span class="grow"></span>
+    <h1>{t('Drucker')}</h1>
     {#if app.data.printers.length > 1}
       <div class="seg">
         {#each app.data.printers as p}

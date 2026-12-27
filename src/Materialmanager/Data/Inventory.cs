@@ -9,54 +9,60 @@ public sealed class Inventory
 
     /// <param name="baseRemaining">Restmenge, die der Bearbeiten-Dialog beim Öffnen hatte. Hat der Nutzer sie nicht
     /// geändert, bleibt die aktuelle Restmenge stehen, damit inzwischen gebuchter Verbrauch nicht verloren geht.</param>
-    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false, bool weightTyped = false)
+    public Spool Save(Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false, bool weightTyped = false) =>
+        _store.Write(d => SaveIn(d, input, baseRemaining, opened, useEmpty, weighed, weightTyped));
+
+    public static Spool SaveIn(AppData d, Spool input, double? baseRemaining = null, Spool? opened = null, bool useEmpty = false, bool weighed = false, bool weightTyped = false)
     {
-        return _store.Write(d =>
+        var existing = d.Spools.FirstOrDefault(s => s.Id == input.Id);
+        if (existing != null && baseRemaining is double b && Math.Abs(input.Remaining - b) < 0.05)
         {
-            var existing = d.Spools.FirstOrDefault(s => s.Id == input.Id);
-            if (existing != null && baseRemaining is double b && Math.Abs(input.Remaining - b) < 0.05)
-            {
-                input.Remaining = existing.Remaining;
-                input.LastUsedAt = existing.LastUsedAt;
-            }
-            if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
-            Normalize(input, existing?.Remaining ?? 0);
-            input.UpdatedAt = Now.Iso();
-            if (existing == null)
-                return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null, weightTyped: weightTyped);
-            var idx = d.Spools.IndexOf(existing);
-            input.CreatedAt = existing.CreatedAt;
-            input.Number = existing.Number;
-            // Trocknungen und Verlauf schreibt nur das Programm; die Oberfläche kann einen älteren Stand schicken
-            input.Dryings = existing.Dryings;
-            input.Log = existing.Log;
-            input.KeptIn = existing.KeptIn;
-            if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
-            if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
-            {
-                d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = weighed ? "weigh" : "manual", Note = weighed ? $"Gewogen: {input.Remaining + input.SpoolWeight:0} g brutto" : "Restmenge geändert" });
-                input.LastUsedAt = Now.Iso();
-            }
-            if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
-            AutoStatus(input);
-            d.Spools[idx] = input;
-            if (existing.Status == "archived" && input.Status != "archived") Shopping.UnkeepIn(d, input);
-            // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da (archiviert: beim Aufheben schon zurückgezählt)
-            if (existing.Status != "archived" && existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
-            {
-                back.Count++;
-                back.UpdatedAt = Now.Iso();
-            }
-            // Nachträglich als Refill eingetragen: wie beim Anlegen eine leere Mehrwegspule nehmen
-            else if (existing.Mount != "refill" && input.Status != "archived" && d.Settings.RefillUsesEmpty && TakeEmptyFor(d, input)
-                && Math.Abs(existing.SpoolWeight - input.SpoolWeight) < 0.05)
-                input.SpoolWeight = d.EmptySpools.First(e => e.Id == input.EmptyFrom).Weight;
-            // Nur ein im Editor geändertes Gewicht sagt etwas über die Spulen der Marke
-            if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05)
-                LearnBrandWeight(d, input);
-            SyncBrands(d);
-            return input;
-        });
+            input.Remaining = existing.Remaining;
+            input.LastUsedAt = existing.LastUsedAt;
+        }
+        if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
+        Normalize(input, existing?.Remaining ?? 0);
+        input.UpdatedAt = Now.Iso();
+        // Schon leer angelegt (z. B. aus einer Liste eingelesen): nicht als knappe Spule im Bestand führen
+        if (existing == null && input.Status == "active" && input.Remaining <= 0.5) input.Status = "empty";
+        if (existing == null)
+            return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null, weightTyped: weightTyped);
+        var idx = d.Spools.IndexOf(existing);
+        input.CreatedAt = existing.CreatedAt;
+        input.Number = existing.Number;
+        // Trocknungen und Verlauf schreibt nur das Programm; die Oberfläche kann einen älteren Stand schicken
+        input.Dryings = existing.Dryings;
+        input.Log = existing.Log;
+        input.KeptIn = existing.KeptIn;
+        // Auf welcher Mehrwegspule ein Refill sitzt, weiß nur das Programm (leer gezählt, während der Editor offen war)
+        if (input.Mount == "refill") input.EmptyFrom = existing.EmptyFrom;
+        if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
+        if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
+        {
+            d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = weighed ? "weigh" : "manual", Note = weighed ? $"Gewogen: {input.Remaining + input.SpoolWeight:0} g brutto" : "Restmenge geändert" });
+            input.LastUsedAt = Now.Iso();
+        }
+        if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
+        AutoStatus(d, input, count: false);
+        d.Spools[idx] = input;
+        if (input.Status != existing.Status && input.Status == "active") Shopping.UnkeepIn(d, input);
+        // Doch kein Refill: die dafür abgezogene Mehrwegspule ist wieder da (archiviert: beim Aufheben schon zurückgezählt)
+        if (existing.Status != "archived" && existing.EmptyFrom is { } from && input.EmptyFrom == null && d.EmptySpools.FirstOrDefault(e => e.Id == from) is { } back)
+        {
+            back.Count++;
+            back.UpdatedAt = Now.Iso();
+        }
+        // Nachträglich als Refill eingetragen: wie beim Anlegen eine leere Mehrwegspule nehmen
+        else if (existing.Mount != "refill" && input.Status != "archived" && d.Settings.RefillUsesEmpty && TakeEmptyFor(d, input)
+            && Math.Abs(existing.SpoolWeight - input.SpoolWeight) < 0.05)
+            input.SpoolWeight = d.EmptySpools.First(e => e.Id == input.EmptyFrom).Weight;
+        // Erst nach dem Abgleich oben: beim Zählen geht die Mehrwegspule des Refills zurück
+        if (existing.Status != "empty" && input.Status == "empty") Shopping.CountEmptyIn(d, input);
+        // Nur ein im Editor geändertes Gewicht sagt etwas über die Spulen der Marke
+        if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05)
+            LearnBrandWeight(d, input);
+        SyncBrands(d);
+        return input;
     }
 
     /// <summary>Was das Programm geändert hat, während der Editor offen war (ins AMS gesteckt, leer gebucht, K-Wert gelernt),
@@ -137,13 +143,18 @@ public sealed class Inventory
         if (string.IsNullOrWhiteSpace(s.PurchaseDate)) s.PurchaseDate = null;
     }
 
-    private static void AutoStatus(Spool s)
+    /// <summary>Leer oder wieder im Bestand, je nach Restmenge. Wird die Spule leer, zählt sie bei den leeren Spulen mit;
+    /// eine zurückgenommene Buchung nimmt das zurück.</summary>
+    internal static void AutoStatus(AppData d, Spool s, bool count = true)
     {
         if (s.Status == "archived") return;
         var next = s.Remaining <= 0.5 ? "empty" : "active";
         if (next == s.Status) return;
         AddLog(s, StatusText(next));
         s.Status = next;
+        if (!count) return;
+        if (next == "empty") Shopping.CountEmptyIn(d, s);
+        else Shopping.UnkeepIn(d, s);
     }
 
     /// <param name="asEntered">Mehrere gleiche Spulen auf einmal anlegen: Rest, Ort und Daten wie eingegeben. Sonst ist die Kopie
@@ -221,11 +232,13 @@ public sealed class Inventory
         var set = ids.ToHashSet();
         foreach (var s in d.Spools.Where(s => set.Contains(s.Id)))
         {
-            if (s.Status == "archived" && status != "archived") Shopping.UnkeepIn(d, s);
             // Leere Spule zurück in den Bestand: gilt gleich als leer, nicht als aktiv (ein Eintrag im Verlauf)
             var next = status == "active" && s.Remaining <= 0.5 ? "empty" : status;
             if (s.Status != next) AddLog(s, StatusText(next));
+            var was = s.Status;
             s.Status = next;
+            if (next == "active") Shopping.UnkeepIn(d, s);
+            else if (next == "empty" && was != "empty") Shopping.CountEmptyIn(d, s);
             s.UpdatedAt = Now.Iso();
         }
         if (status == "archived") d.SlotLinks.RemoveAll(l => set.Contains(l.SpoolId));
@@ -304,7 +317,7 @@ public sealed class Inventory
         s.Remaining = Math.Round(Math.Clamp(s.Remaining - grams, 0, Cap(s.NetWeight, before)), 1);
         s.LastUsedAt = s.UpdatedAt = Now.Iso();
         s.OpenedAt ??= Now.Iso()[..10];
-        AutoStatus(s);
+        AutoStatus(d, s);
         d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = kind, Note = note, JobId = jobId });
         return s;
     }
@@ -326,7 +339,7 @@ public sealed class Inventory
             var before = s.Remaining;
             ApplyWeigh(s, gross, tare);
             s.UpdatedAt = Now.Iso();
-            AutoStatus(s);
+            AutoStatus(d, s);
             d.Usage.Add(new UsageEntry { SpoolId = spoolId, Grams = Math.Round(before - s.Remaining, 1), Kind = "weigh", Note = $"Gewogen: {gross:0} g brutto" });
             return s;
         });
@@ -350,7 +363,7 @@ public sealed class Inventory
                 else if (s != null)
                 {
                     s.Remaining = Math.Round(Math.Clamp(s.Remaining + u.Grams, 0, Cap(s.NetWeight, s.Remaining)), 1);
-                    AutoStatus(s);
+                    AutoStatus(d, s);
                 }
             }
             d.Usage.Remove(u);
@@ -418,6 +431,16 @@ public sealed class Inventory
             return input;
         }
     }
+
+    /// <summary>Stern setzen oder entfernen. Eine Marke, die bisher nur an Spulen steht, wird dabei angelegt.</summary>
+    public BrandInfo SetFavorite(string name, bool favorite) => _store.Write(d =>
+    {
+        SyncBrands(d);
+        name = name.Trim();
+        var b = d.Brands.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidOperationException("Diese Marke gibt es nicht mehr.");
+        b.Favorite = favorite;
+        return b;
+    });
 
     public void DeleteBrand(string name) =>
         _store.Write(d =>

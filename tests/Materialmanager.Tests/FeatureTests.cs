@@ -1659,12 +1659,12 @@ public sealed class FollowUpRound18Tests
         // Irrtümlich angelegt und gelöscht: wieder da; eine angebrochene nicht
         Inventory.DeleteIn(d, [copy.Id]);
         Assert.Equal(2, d.EmptySpools[0].Count);
-        // Aufheben, zurück in den Bestand, wieder aufheben: zählt einmal
+        // Aufheben, zurück in den Bestand (sie ist immer noch leer), wieder aufheben: zählt einmal
         s.Remaining = 0;
         Shopping.KeepEmptyIn(d, s.Id);
         Assert.Equal(3, d.EmptySpools[0].Count);
         Inventory.SetStatusIn(d, [s.Id], "active");
-        Assert.Equal((2, "empty"), (d.EmptySpools[0].Count, s.Status));
+        Assert.Equal((3, "empty"), (d.EmptySpools[0].Count, s.Status));
         Shopping.KeepEmptyIn(d, s.Id);
         Assert.Equal(3, d.EmptySpools[0].Count);
         Inventory.DeleteIn(d, [s.Id]);
