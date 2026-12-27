@@ -32,6 +32,13 @@ public class PrinterCheckTests
             Assert.DoesNotContain(secret, text);
     }
 
+    [Theory]
+    [InlineData("/sdcard/Geschenk für Eva.gcode", "/sdcard/Datei 1.gcode")]
+    [InlineData("Metadata/plate_1.gcode", "Metadata/plate_1.gcode")]
+    [InlineData("M104 S0", "M104 S0")]
+    public void CommandParametersHideOnlyFileNames(string param, string expected) =>
+        Assert.Equal(expected, new Scrubber(Cfg()).Clean(new JsonObject { ["command"] = "gcode_file", ["param"] = param })!["param"]!.ToString());
+
     [Fact]
     public void ReportKeepsWhatMattersForFindingErrors()
     {

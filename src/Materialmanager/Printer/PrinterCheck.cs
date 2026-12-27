@@ -65,7 +65,8 @@ public sealed class Scrubber
                 if (Drop.Contains(key)) return text is "" or "0" ? v.DeepClone() : "***";
                 if (Serials.Contains(key)) return Placeholder("SN", text) ?? v.DeepClone();
                 if (Ids.Contains(key)) return Placeholder("ID", text) ?? v.DeepClone();
-                if (Names.Contains(key) && isText) return Name(text);
+                // „param“ trägt meist Befehle, bei „gcode_file“ aber den Pfad der Datei
+                if (isText && (Names.Contains(key) || key == "param" && Regex.IsMatch(text, @"\.(gcode|3mf)$", RegexOptions.IgnoreCase))) return Name(text);
                 return isText ? Text(text) : v.DeepClone();
             default:
                 return null;
