@@ -1057,6 +1057,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (local != null && IsFile(local, found)) FillFilaments(job, local, st, st.Mapping);
         _store.Write(d =>
         {
+            job.Nozzles = Failures.NozzlesIn(d, st.Id);
             d.Jobs.Add(job);
             // Ein neuer Druck macht das alte Ende gegenstandslos: dieselbe Datei später vom Handy ist wieder ein neues Ende
             d.EndsSeen.Remove(st.Id);

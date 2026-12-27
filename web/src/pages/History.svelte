@@ -5,7 +5,9 @@
   import { duration, grams, date, kg, money, num, toCsv, today, colorFamily, FAMILY_SWATCH, bytes } from '../lib/util'
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
-  import { groupJobs, groupProjects, yearReview, isFailed, isFinished, isConsumption, energyCost, type GroupStat } from '../lib/insights'
+  import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
+  import { REASONS, reasonText, reasonStats, isRated, nozzleTitle } from '../lib/failures'
+  import { groupJobs, groupNozzles, groupProjects, yearReview, isFailed, isFinished, isConsumption, energyCost, type GroupStat } from '../lib/insights'
   import { t, tn, locale, logText } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
@@ -76,7 +78,7 @@
     const rejected = done.filter((j) => j.result === 'finished' && j.rating === 'bad').length
     const hours = done.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
     // Erfolgsquote wie bei Marken und Material: abgebrochene Drucke zählen nicht mit
-    const rated = done.filter((j) => j.result !== 'cancelled' && !j.endOpen).length
+    const rated = done.filter(isRated).length
     const consumed = usage.filter(isConsumption)
     const g = Math.max(0, consumed.reduce((a, u) => a + u.grams, 0))
     let cost = 0
@@ -107,13 +109,19 @@
     }
   })
   // ---- Nach Marke, Material, Projekt und Jahresrückblick
-  let groupBy = $state<'brand' | 'material' | 'project'>('brand')
+  let groupBy = $state<'brand' | 'material' | 'sort' | 'nozzle' | 'project'>('brand')
+  const nozzlesById = $derived(new Map(app.data.nozzles.map((n) => [n.id, n])))
   const rangeJobs = $derived(app.data.jobs.filter((j) => inRange(j.startedAt)))
   const groups = $derived<GroupStat[]>(
     groupBy === 'project'
       ? groupProjects(rangeJobs, app.projects, app.spoolsById, app.data.settings)
-      : groupJobs(rangeJobs, app.spoolsById, groupBy, app.data.settings),
+      : groupBy === 'nozzle'
+        ? groupNozzles(rangeJobs, nozzlesById, nozzleTitle)
+        : groupJobs(rangeJobs, app.spoolsById, groupBy, app.data.settings),
   )
+  const groupName = $derived({ brand: t('Marke'), material: t('Material'), sort: t('Sorte'), nozzle: t('Düse'), project: t('Projekt') }[groupBy])
+  const reasons = $derived(reasonStats(rangeJobs, app.spoolsById, nozzlesById))
+  const maxReason = $derived(Math.max(1, ...reasons.map((r) => r.count)))
   const years = $derived([...new Set(app.data.jobs.map((j) => +j.startedAt.slice(0, 4)))].sort((a, b) => b - a))
   let year = $state(new Date().getFullYear())
   $effect(() => {
@@ -141,6 +149,24 @@
 
   async function rate(j: PrintJob, r: 'good' | 'bad') {
     await app.run('jobs.rate', { id: j.id, rating: j.rating === r ? null : r })
+  }
+
+  // Grund eines Fehldrucks: vorgegebene, schon einmal selbst geschriebene, eigener
+  let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  function askReason(ev: MouseEvent, j: PrintJob) {
+    const own = [...new Set(app.data.jobs.map((x) => x.failReason ?? '').filter((r) => r && !(REASONS as readonly string[]).includes(r)))].slice(0, 6)
+    const set = (reason: string | null) => app.run('jobs.reason', { id: j.id, reason })
+    const at = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+    menu = {
+      x: at.left,
+      y: at.bottom + 4,
+      items: [
+        ...[...REASONS, ...own].map((r) => ({ label: reasonText(r), icon: j.failReason === r ? 'check' : undefined, run: () => { set(r) } })),
+        { sep: true },
+        { label: t('Anderer Grund …'), run: async () => { const r = await app.prompt(t('Was ging schief?'), '', ''); if (r?.trim()) set(r) } },
+        ...(j.failReason ? [{ label: t('Grund entfernen'), run: () => { set(null) } }] : []),
+      ],
+    }
   }
 
   async function del(j: PrintJob) {
@@ -210,6 +236,9 @@
                 {#if j.errorText && j.result !== 'finished'}
                   <span class="jerr small" title={j.errorCode ?? ''}><Icon name="alert" size={13} /> {j.errorText}</span>
                 {/if}
+                {#if isFailed(j) || (j.result === 'cancelled' && !j.endOpen)}
+                  <button class="why small" class:set={!!j.failReason} onclick={(ev) => askReason(ev, j)}>{j.failReason ? reasonText(j.failReason) : t('Grund angeben')}</button>
+                {/if}
                 <div class="fil">
                   {#each j.filaments as f}
                     {@const s = f.spoolId ? app.spoolsById.get(f.spoolId) : null}
@@ -234,7 +263,7 @@
               {#if j.result === 'finished' && !j.endOpen}
                 <div class="rate" role="group" aria-label={t('Ergebnis bewerten')}>
                   <button class:on={j.rating === 'good'} class="good" title={t('Gut geworden')} onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
-                  <button class:on={j.rating === 'bad'} class="bad" title={t('Ausschuss (zählt in der Statistik als Fehldruck)')} onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
+                  <button class:on={j.rating === 'bad'} class="bad" title={t('Ausschuss (zählt in der Statistik als Fehldruck)')} onclick={(ev) => { const ask = j.rating !== 'bad'; if (ask) askReason(ev, j); rate(j, 'bad') }}><Icon name="close" size={14} /></button>
                 </div>
               {:else}
                 <span class="rate"></span>
@@ -301,16 +330,18 @@
         </div>
         <div class="panel card wide">
           <div class="ghead">
-            <h2>{groupBy === 'project' ? t('Nach Projekt') : groupBy === 'brand' ? t('Nach Marke') : t('Nach Material')}</h2>
+            <h2>{t('Drucke im Vergleich')}</h2>
             <div class="seg sm">
               <button class:on={groupBy === 'brand'} onclick={() => (groupBy = 'brand')}>{t('Marke')}</button>
               <button class:on={groupBy === 'material'} onclick={() => (groupBy = 'material')}>{t('Material')}</button>
+              <button class:on={groupBy === 'sort'} onclick={() => (groupBy = 'sort')}>{t('Sorte')}</button>
+              <button class:on={groupBy === 'nozzle'} onclick={() => (groupBy = 'nozzle')}>{t('Düse')}</button>
               <button class:on={groupBy === 'project'} onclick={() => (groupBy = 'project')}>{t('Projekt')}</button>
             </div>
           </div>
           {#if groups.length}
             <table class="gt">
-              <thead><tr><th>{groupBy === 'project' ? t('Projekt') : groupBy === 'brand' ? t('Marke') : t('Material')}</th><th class="r">{t('Drucke')}</th><th>{t('Fehldrucke')}</th><th class="r">{t('Filament')}</th><th class="r">{t('Stunden')}</th><th class="r">{t('Kosten')}</th></tr></thead>
+              <thead><tr><th>{groupName}</th><th class="r">{t('Drucke')}</th><th>{t('Fehldrucke')}</th><th class="r">{t('Filament')}</th><th class="r">{t('Stunden')}</th><th class="r">{t('Kosten')}</th></tr></thead>
               <tbody>
                 {#each groups as g (g.name)}
                   <tr>
@@ -324,11 +355,26 @@
                 {/each}
               </tbody>
             </table>
-            <p class="faint small">{t('Fehldruck = vom Drucker abgebrochen oder von dir als Ausschuss bewertet. Ein Druck mit zwei Marken zählt bei beiden.')}{groupBy === 'project' ? t(' Kosten mit Strom.') : ''}</p>
+            <p class="faint small">{t('Fehldruck = vom Drucker abgebrochen, von dir als Ausschuss bewertet oder mit Grund abgebrochen. Ein Druck mit zwei Marken zählt bei beiden.')}{groupBy === 'nozzle' ? t(' Bei zwei Düsen im Drucker zählt er für beide.') : ''}{groupBy === 'project' ? t(' Kosten mit Strom.') : ''}</p>
           {:else}
-            <p class="muted">{groupBy === 'project' ? t('Noch keine Datei einem Projekt zugeordnet. Rechtsklick auf eine Datei im Archiv → „Zu Projekt hinzufügen“.') : t('Noch keine Drucke mit zugeordneten Spulen.')}</p>
+            <p class="muted">{groupBy === 'project' ? t('Noch keine Datei einem Projekt zugeordnet. Rechtsklick auf eine Datei im Archiv → „Zu Projekt hinzufügen“.') : groupBy === 'nozzle' ? t('Noch keine Drucke mit einer eingebauten Düse aus deiner Liste. Ab jetzt merkt sich jeder Druck, welche drin war.') : t('Noch keine Drucke mit zugeordneten Spulen.')}</p>
           {/if}
         </div>
+        {#if reasons.length}
+          <div class="panel card wide">
+            <h2>{t('Warum Drucke misslingen')}</h2>
+            <ul class="hb why-list">
+              {#each reasons as r (r.reason)}
+                <li>
+                  <span class="rn" class:faint={!r.reason}>{r.reason ? reasonText(r.reason) : t('Ohne Angabe')}</span>
+                  <span class="wbar"><i style:width="{(r.count / maxReason) * 100}%" class:none={!r.reason}></i></span>
+                  <span class="num">{r.count}</span>
+                  <span class="small grow">{#if r.hot}<span class="badc">{t('Häuft sich bei {name}', { name: r.hot.name })}</span> <span class="muted">{t('{a} von {b} Drucken', { a: r.hot.count, b: r.hot.of })}</span>{:else if !r.reason}<span class="muted">{t('Den Grund trägst du unter „Drucke“ ein.')}</span>{/if}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         <div class="panel card wide review">
           <div class="ghead">
             <h2>{t('Jahresrückblick')}</h2>
@@ -416,9 +462,45 @@
   </div>
 </section>
 
+{#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
 {#if viewer}<MediaViewer {...viewer} onclose={() => (viewer = null)} />{/if}
 
 <style>
+  .why {
+    align-self: flex-start;
+    padding: 1px 9px;
+    border-radius: 20px;
+    border: 1px dashed var(--line-2);
+    background: none;
+    color: var(--muted);
+  }
+  .why:hover {
+    color: var(--text);
+  }
+  .why.set {
+    border: 1px solid color-mix(in oklab, var(--bad) 40%, var(--line));
+    color: var(--bad);
+  }
+  .why-list .rn {
+    width: 210px;
+    flex: none;
+  }
+  .wbar {
+    width: 160px;
+    flex: none;
+    height: 8px;
+    border-radius: 5px;
+    background: var(--bg-2);
+    overflow: hidden;
+  }
+  .wbar i {
+    display: block;
+    height: 100%;
+    background: var(--bad);
+  }
+  .wbar i.none {
+    background: var(--line-2);
+  }
   .jerr {
     display: inline-flex;
     align-items: center;

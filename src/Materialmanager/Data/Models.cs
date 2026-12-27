@@ -153,6 +153,10 @@ public sealed class PrintJob
     public string Note { get; set; } = "";
     /// <summary>good | bad | null (nicht bewertet)</summary>
     public string? Rating { get; set; }
+    /// <summary>Warum der Druck misslang: ein Kürzel aus failures.ts (adhesion, clog …) oder eigener Text.</summary>
+    public string? FailReason { get; set; }
+    /// <summary>Düsen, die beim Start im Drucker steckten (Ids).</summary>
+    public List<string> Nozzles { get; set; } = [];
     /// <summary>Kamerafoto am Ende des Drucks (Datei unter AppPaths.Photos).</summary>
     public bool Photo { get; set; }
     /// <summary>Kamerafoto nach der ersten Schicht.</summary>

@@ -781,13 +781,8 @@ public sealed class AppHost : IAsyncDisposable
         On("jobs.book", p => { Printers.Book(S(p, "id"), O<List<JobFilament>>(p, "filaments")); return null; });
         On("jobs.ended", p => { Printers.AnswerEnd(S(p, "id"), B(p, "finished")); return null; });
         On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) { PrinterManager.NotRunning(j); j.Booked = true; } }); return null; });
-        On("jobs.rate", p =>
-        {
-            var r = SN(p, "rating");
-            if (r is not (null or "good" or "bad")) throw new InvalidOperationException("Unbekannte Bewertung.");
-            Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Rating = r; });
-            return null;
-        });
+        On("jobs.rate", p => { Store.Write(d => Failures.RateIn(d, S(p, "id"), SN(p, "rating"))); return null; });
+        On("jobs.reason", p => { Store.Write(d => Failures.ReasonIn(d, S(p, "id"), SN(p, "reason"))); return null; });
 
         // ---- Wartung
         On("maint.save", p =>

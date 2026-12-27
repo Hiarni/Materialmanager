@@ -1,6 +1,6 @@
 // Auswertungen, die nur aus vorhandenen Daten rechnen: Kosten je Datei, „Reicht die Spule?“,
 // Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
-import type { AppState, FileEntry, FilamentUse, PrintJob, PrinterStatus, Settings, Spool, StocktakeItem, TrayState, UsageEntry } from './types'
+import type { AppState, FileEntry, FilamentUse, Nozzle, PrintJob, PrinterStatus, Settings, Spool, StocktakeItem, TrayState, UsageEntry } from './types'
 import { colorDistance } from './util'
 import { sameType, supportGap } from './match'
 
@@ -254,20 +254,20 @@ export interface GroupStat {
   hours: number
 }
 
-/** Fehlgeschlagen = Abbruch durch Fehler oder als Ausschuss bewertet. Abgebrochene Drucke zählen nicht. */
+/** Fehlgeschlagen = Abbruch durch Fehler, als Ausschuss bewertet oder mit angegebenem Grund selbst abgebrochen. */
 /** Fertig, und das steht fest (nicht nur vermutet, weil niemand das Ende sah) */
 export const isFinished = (j: PrintJob) => j.result === 'finished' && !j.endOpen
-export const isFailed = (j: PrintJob) => j.result === 'failed' || (j.result === 'finished' && j.rating === 'bad')
+export const isFailed = (j: PrintJob) => j.result === 'failed' || (j.result === 'finished' && j.rating === 'bad') || (j.result === 'cancelled' && !!j.failReason)
 
 /** Drucke nach Marke oder Material der verwendeten Spulen (ein Druck mit zwei Marken zählt bei beiden). */
-export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 'brand' | 'material', st: Settings): GroupStat[] {
+export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 'brand' | 'material' | 'sort', st: Settings): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
-    if (j.result === 'running' || j.result === 'cancelled' || j.endOpen) continue
+    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen) continue
     const names = new Set<string>()
     for (const f of j.filaments) {
       const s = f.spoolId ? spoolsById.get(f.spoolId) : null
-      const name = by === 'brand' ? s?.brand || '' : s?.material || f.type || ''
+      const name = by === 'brand' ? s?.brand || '' : by === 'sort' ? (s ? [s.brand, s.material, s.variant].filter(Boolean).join(' ') : '') : s?.material || f.type || ''
       if (!name) continue
       names.add(name)
       const g = m.get(name) ?? { name, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
@@ -285,12 +285,31 @@ export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 
   return [...m.values()].sort((a, b) => b.grams - a.grams)
 }
 
+/** Drucke je Düse, die beim Start im Drucker steckte (bei zwei Düsen zählt der Druck bei beiden). */
+export function groupNozzles(jobs: PrintJob[], nozzles: Map<string, Nozzle>, title: (n: Nozzle) => string): GroupStat[] {
+  const m = new Map<string, GroupStat>()
+  for (const j of jobs) {
+    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen) continue
+    for (const id of new Set(j.nozzles ?? [])) {
+      const n = nozzles.get(id)
+      if (!n) continue
+      const g = m.get(id) ?? { name: title(n), jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
+      g.jobs++
+      if (isFailed(j)) g.failed++
+      g.hours += (j.durationSec ?? 0) / 3600
+      g.grams += j.filaments.reduce((a, f) => a + f.grams, 0)
+      m.set(id, g)
+    }
+  }
+  return [...m.values()].sort((a, b) => b.jobs - a.jobs)
+}
+
 /** Kosten und Drucke je Projekt (über den Dateipfad des Drucks). */
 export function groupProjects(jobs: PrintJob[], projects: Map<string, string>, spoolsById: Map<string, Spool>, st: Settings): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
     // Wie bei Marke und Material: abgebrochene Drucke zählen nicht, sonst bedeuten die Prozente zweierlei
-    if (j.result === 'running' || j.result === 'cancelled' || j.endOpen || !j.filePath) continue
+    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen || !j.filePath) continue
     const p = projects.get(j.filePath.toLowerCase())
     if (!p) continue
     const g = m.get(p) ?? { name: p, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }

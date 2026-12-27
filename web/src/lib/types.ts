@@ -122,6 +122,10 @@ export interface PrintJob {
   usageUnknown?: boolean
   note: string
   rating?: 'good' | 'bad' | null
+  /** Kürzel aus failures.ts oder eigener Text */
+  failReason?: string | null
+  /** Düsen, die beim Start im Drucker steckten */
+  nozzles?: string[]
   photo?: boolean
   firstLayerPhoto?: boolean
   timelapse?: string | null

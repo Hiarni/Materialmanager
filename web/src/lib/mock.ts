@@ -54,6 +54,7 @@ const SPOOLS: [string, string, string, string, string[], number, number, string]
   ['Geeetech', 'PLA', 'Silk', 'Kupfer-Bronze', ['#B87333', '#847D48'], 1000, 40, 'Regal unten'],
   ['Extrudr', 'PETG', '', 'Petrol', ['#1F6F78'], 1100, 880, 'Trockenbox 2'],
   ['Bambu Lab', 'PLA', 'Basic', 'Pink', ['#F55A74'], 1000, 1000, 'Regal oben'],
+  ['Bambu Lab', 'PLA', 'Basic', 'Jade-Weiß', ['#F2F1EC'], 1000, 60, 'Regal unten'],
   ['Bambu Lab', 'PA6-CF', '', 'Schwarz', ['#1A1A1A'], 500, 0, 'Archiv'],
   ['Bambu Lab', 'PLA', 'Matte', 'Terrakotta', ['#B5583A'], 1000, 0, 'Regal unten'],
   ['Polymaker', 'PLA', 'PolyLite', 'Blau', ['#2C5BD6'], 1000, 0, 'Regal unten'],
@@ -212,6 +213,7 @@ function history(spools: Spool[]): { jobs: PrintJob[]; usage: UsageEntry[] } {
       thumb: modelSvg(s.colors[0], m[2]), filaments: [{ index: 1, type: s.material, color: s.colors[0], grams: g, spoolId: s.id, slot: 'ams:0:' + ((k * 5) % 9) }],
       booked: k > 1, note: '',
       photo: k < 14, firstLayerPhoto: k % 4 === 1, timelapse: k % 3 === 0 && k < 14 ? 'Zeitraffer.mp4' : null,
+      failReason: result === 'failed' ? (k % 2 ? 'adhesion' : 'filament') : null, nozzles: ['nz1', 'nz2'],
       errorCode: result === 'failed' ? '0300-1A00-0001-0001' : null,
       errorText: result === 'failed' ? (k % 2 ? 'Die erste Schicht haftet nicht: Druckplatte reinigen und Kleber prüfen.' : 'Filament im AMS-Fach 3 ist gerissen oder verheddert.') : null,
     }
@@ -542,6 +544,13 @@ export function createMock(dispatch: Dispatch) {
     'jobs.rate': (p) => {
       const j = state.jobs.find((x) => x.id === p.id)
       if (j) j.rating = p.rating
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'jobs.reason': (p) => {
+      const j = state.jobs.find((x) => x.id === p.id)!
+      j.failReason = p.reason || null
+      if (p.reason && j.result === 'finished') j.rating = 'bad'
       setTimeout(() => dispatch('store.changed', null), 10)
       return null
     },
