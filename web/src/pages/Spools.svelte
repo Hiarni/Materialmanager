@@ -167,7 +167,7 @@
       if (family && colorFamily(x.colors[0]) !== family) return false
       if (location && x.location !== location) return false
       if (words.length) {
-        const hay = `#${x.number} ${x.brand} ${x.material} ${x.variant} ${x.colorName} ${x.colors.join(' ')} ${x.location} ${x.shop} ${x.lot} ${x.notes} ${x.tags.join(' ')}`.toLowerCase()
+        const hay = `#${x.number} ${x.brand} ${x.material} ${x.variant} ${x.colorName} ${t(x.colorName)} ${x.colors.join(' ')} ${x.location} ${x.shop} ${x.lot} ${x.notes} ${x.tags.join(' ')}`.toLowerCase()
         if (!words.every((w) => hay.includes(w))) return false
       }
       return true

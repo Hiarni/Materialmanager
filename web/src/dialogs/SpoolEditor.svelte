@@ -73,7 +73,9 @@
   }
   /** Gewogen: der Rest folgt aus Brutto minus Leergewicht. Nur vorbelegt: der Rest bleibt, das Brutto folgt dem Leergewicht. */
   function fromGross() {
-    if (!weighMode || gross == null) return
+    if (!weighMode) return
+    // Feld geleert: ohne Waagenwert gilt der Rest von vorher, nicht der einer halb gelöschten Zahl
+    if (gross == null) { s.remaining = restBefore; return }
     if (gross !== prefilled) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
     else {
       s.remaining = restBefore
@@ -355,11 +357,11 @@
           </label>
           <label class="field">
             <span>{t('Dichte')}</span>
-            <div class="input-group"><input class="input num" type="number" step="0.01" bind:value={s.density} placeholder={mat ? String(mat.density) : t('1,24')} /><span class="unit">g/cm³</span></div>
+            <div class="input-group"><input class="input num" type="number" step="any" bind:value={s.density} placeholder={mat ? String(mat.density) : t('1,24')} /><span class="unit">g/cm³</span></div>
           </label>
           <label class="field">
             <span>{t('Flussrate')}</span>
-            <div class="input-group"><input class="input num" type="number" step="0.005" min="0.8" max="1.2" bind:value={s.flowRatio} placeholder={t('0,98')} /><span class="unit">×</span></div>
+            <div class="input-group"><input class="input num" type="number" step="any" min="0.8" max="1.2" bind:value={s.flowRatio} placeholder={t('0,98')} /><span class="unit">×</span></div>
             <small>{t('Für das Profil in Bambu Studio.')}</small>
           </label>
           <div class="field span2 kfield">

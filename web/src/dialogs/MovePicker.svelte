@@ -14,7 +14,11 @@
   $effect(() => {
     // Nur die Liste des zuletzt gewählten Ordners zeigen, eine langsamere ältere gehört nicht mehr dazu
     const p = path
-    if (p) call<Listing>('files.list', { path: p }).then((l) => { if (p === path) listing = l }).catch((e) => app.error(e))
+    if (p) call<Listing>('files.list', { path: p }).then((l) => { if (p === path) listing = l }).catch((e) => {
+      app.error(e)
+      // Nicht erreichbar (NAS aus): zurück zum Ordner davor, sonst bliebe die Ansicht leer
+      if (p === path) path = listing?.path ?? null
+    })
     else listing = null
   })
 
@@ -28,12 +32,14 @@
   async function confirm() {
     if (!path || busy) return
     busy = true
-    const r = await app.run(picker.copy ? 'files.copy' : 'files.move', { paths: picker.paths, target: path }, picker.copy ? t('Kopiert') : t('Verschoben'))
+    // Währenddessen geschlossen und für andere Dateien wieder geöffnet: das neue Fenster bleibt offen
+    const { paths, done } = picker
+    const r = await app.run(picker.copy ? 'files.copy' : 'files.move', { paths, target: path }, picker.copy ? t('Kopiert') : t('Verschoben'))
     busy = false
     if (r !== undefined) {
-      picker.done?.()
+      done?.()
       onmoved?.()
-      close()
+      if (picker.paths === paths) close()
     }
   }
 

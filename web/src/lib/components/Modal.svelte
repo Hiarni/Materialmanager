@@ -17,7 +17,7 @@
   $effect(() => {
     // Ohne Eingabefeld und Hauptknopf (z. B. Löschen bestätigen) den Dialog selbst: sonst bleibt der Fokus
     // auf dem Knopf dahinter, Esc schließt nichts und Enter öffnet die Nachfrage ein zweites Mal
-    const first = box?.querySelector<HTMLElement>('[autofocus], input, select, textarea, button.primary')
+    const first = box?.querySelector<HTMLElement>(':is([autofocus], input, select, textarea, button.primary):not(:disabled)')
     // Ein Dialog über einem anderen gibt den Fokus an diesen zurück, sonst bliebe Esc dort ohne Wirkung
     const before = document.activeElement as HTMLElement | null
     ;(first ?? box)?.focus()
@@ -28,6 +28,13 @@
     if (e.key === 'Escape') {
       e.stopPropagation()
       onclose()
+    } else if (e.key === 'Tab') {
+      // Im Dialog bleiben: dahinter ließe sich sonst die Seite bedienen, und Esc schlösse den Dialog nicht mehr
+      const all = [...box.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, video[controls], [tabindex="0"]')]
+        .filter((x) => !x.matches(':disabled') && x.offsetParent)
+      const at = document.activeElement
+      const to = e.shiftKey ? (at === all[0] || at === box ? all.at(-1) : null) : at === all.at(-1) ? all[0] : null
+      if (to) { e.preventDefault(); to.focus() }
     }
   }
 </script>

@@ -72,7 +72,7 @@
         await call('jobs.book', { id: job.id, filaments })
       } else if (req.path && entry) {
         const now = new Date()
-        const sec = Math.round((info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * n)
+        const sec = Math.round((info?.plates.find((p) => p.index === plate)?.printSec ?? 0) * factor)
         if (!added) await call('jobs.add', {
           name: fileStem(entry.name) + (n > 1 ? ` (${n}×)` : ''),
           filePath: req.path,

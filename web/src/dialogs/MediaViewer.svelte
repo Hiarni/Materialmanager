@@ -13,6 +13,7 @@
 <script lang="ts">
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { app } from '../lib/state.svelte'
   import { t } from '../lib/i18n.svelte'
 
   let { title, subtitle = '', items, start = 0, onclose }: { title: string; subtitle?: string; items: MediaItem[]; start?: number; onclose: () => void } = $props()
@@ -26,14 +27,16 @@
   }
 
   async function remove() {
-    if (!cur?.remove) return
-    if (!(await cur.remove())) return
-    list.splice(idx, 1)
+    const item = cur
+    if (!item?.remove) return
+    if (!(await item.remove())) return
+    list.splice(list.indexOf(item), 1)
     if (!list.length) onclose()
     else idx = Math.min(idx, list.length - 1)
   }
 
   function key(e: KeyboardEvent) {
+    if (app.confirmReq) return   // die Löschnachfrage liegt darüber
     if ((e.target as HTMLElement)?.tagName === 'VIDEO') return
     if (e.key === 'ArrowRight') step(1)
     else if (e.key === 'ArrowLeft') step(-1)

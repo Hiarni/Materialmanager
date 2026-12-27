@@ -219,7 +219,7 @@ export function spoolTitle(s: Spool): string {
 }
 
 export function spoolLabel(s: Spool): string {
-  return `${s.brand ? s.brand + ' ' : ''}${spoolTitle(s)}${s.colorName ? ', ' + s.colorName : ''}`
+  return `${s.brand ? s.brand + ' ' : ''}${spoolTitle(s)}${s.colorName ? ', ' + t(s.colorName) : ''}`
 }
 
 export function pct(s: Spool): number {

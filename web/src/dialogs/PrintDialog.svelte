@@ -70,11 +70,25 @@
     void maxIndex
     untrack(autoMap)
   })
+  // Von Hand gewählte Fächer bleiben, solange Drucker und Platte dieselben sind und sich dieses Fach nicht ändert
+  let picked = new Map<number, string>()
+  let pickedFor = ''
+  const sigOf = (slot: string | null) => traySig.split('|').find((x) => slot && x.startsWith(slot + ':')) ?? ''
+  function pick(i: number) {
+    picked.set(i, sigOf(slots[i]))
+  }
   function autoMap() {
+    const key = `${printerId}|${plate}`
+    if (key !== pickedFor) { picked.clear(); pickedFor = key }
     const used = new Set<string>()
     const next: (string | null)[] = Array(maxIndex).fill(null)
+    for (const [i, sig] of picked) {
+      if (sigOf(slots[i]) !== sig) { picked.delete(i); continue }
+      next[i] = slots[i]
+      if (slots[i]) used.add(slots[i]!)
+    }
     for (const f of [...needs].sort((a, b) => b.grams - a.grams)) {
-      if (f.grams <= 0 && needs.length > 1) continue
+      if ((f.grams <= 0 && needs.length > 1) || picked.has(f.id - 1)) continue
       const best = trays
         .filter((t) => !used.has(t.slot))
         .map((t) => ({ t, d: (sameType(t.type, f.type) ? 0 : 1000) + supportGap(t.type, f.type) + colorDistance(t.color, f.color) }))
@@ -221,7 +235,7 @@
           <span class="need"><strong>{f.type}</strong><br /><span class="muted small num">{grams(f.grams, 1)}</span></span>
           <Icon name="right" size={16} class="faint" />
           <span class="sw" style:background={tray?.color ?? 'transparent'} class:none={!tray}></span>
-          <select class="input grow" bind:value={slots[f.id - 1]}>
+          <select class="input grow" bind:value={slots[f.id - 1]} onchange={() => pick(f.id - 1)}>
             <option value={null}>{t('Kein Fach')}</option>
             {#each trays as tr}<option value={tr.slot}>{trayLabel(tr)}</option>{/each}
           </select>

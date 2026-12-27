@@ -20,7 +20,7 @@
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     return app.data.spools
       .filter((s) => s.status === 'active')
-      .filter((s) => !words.length || words.every((w) => `#${s.number} ${s.brand} ${s.material} ${s.variant} ${s.colorName}`.toLowerCase().includes(w)))
+      .filter((s) => !words.length || words.every((w) => `#${s.number} ${s.brand} ${s.material} ${s.variant} ${s.colorName} ${t(s.colorName)}`.toLowerCase().includes(w)))
       .map((s) => ({ s, score: (tray.empty ? 0 : (sameType(s.material, tray.type) ? 0 : 500) + colorDistance(s.colors[0], tray.color || '#888888')) }))
       .sort((a, b) => a.score - b.score)
       .map((x) => x.s)
@@ -53,8 +53,8 @@
   }
 
   async function save() {
-    await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? t('Spule zugeordnet') : t('Zuordnung entfernt'))
-    onclose()
+    const r = await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? t('Spule zugeordnet') : t('Zuordnung entfernt'))
+    if (r !== undefined) onclose()
   }
 
   // Ist die zugeordnete Spule wirklich die mit diesem Chip? Von Hand zugeordnet kann es noch die vorige sein
