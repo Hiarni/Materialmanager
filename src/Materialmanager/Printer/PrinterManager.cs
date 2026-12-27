@@ -173,6 +173,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, MessageRecorder> _logs = new();
     private readonly ConcurrentDictionary<string, List<CheckStep>> _checks = new();
+    private readonly ConcurrentDictionary<string, int> _checkRun = new();
 
     public static string LogPath(string printerId) =>
         Path.Combine(AppPaths.Local, "mitschnitt", string.Concat(printerId.Where(char.IsAsciiLetterOrDigit)) + ".jsonl.gz");
@@ -181,8 +182,11 @@ public sealed class PrinterManager : IAsyncDisposable
     public async Task<List<CheckStep>> Check(string id, Action<CheckStep> report)
     {
         var p = Get(id);
-        var steps = await PrinterCheck.Run(p, () => Snapshot(id), ResolveFfmpeg() != null, report);
-        _checks[id] = steps;
+        // Dialog geschlossen und neu gestartet: der alte Lauf wartet vielleicht noch auf eine Zeitgrenze, zählt aber nicht mehr
+        var run = _checkRun.AddOrUpdate(id, 1, (_, n) => n + 1);
+        bool Newest() => _checkRun[id] == run;
+        var steps = await PrinterCheck.Run(p, () => Snapshot(id), ResolveFfmpeg() != null, s => { if (Newest()) report(s); });
+        if (Newest()) _checks[id] = steps;
         return steps;
     }
 
