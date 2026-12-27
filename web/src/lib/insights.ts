@@ -255,13 +255,15 @@ export interface GroupStat {
 }
 
 /** Fehlgeschlagen = Abbruch durch Fehler oder als Ausschuss bewertet. Abgebrochene Drucke zählen nicht. */
+/** Fertig, und das steht fest (nicht nur vermutet, weil niemand das Ende sah) */
+export const isFinished = (j: PrintJob) => j.result === 'finished' && !j.endOpen
 export const isFailed = (j: PrintJob) => j.result === 'failed' || (j.result === 'finished' && j.rating === 'bad')
 
 /** Drucke nach Marke oder Material der verwendeten Spulen (ein Druck mit zwei Marken zählt bei beiden). */
 export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 'brand' | 'material', st: Settings): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
-    if (j.result === 'running' || j.result === 'cancelled') continue
+    if (j.result === 'running' || j.result === 'cancelled' || j.endOpen) continue
     const names = new Set<string>()
     for (const f of j.filaments) {
       const s = f.spoolId ? spoolsById.get(f.spoolId) : null
@@ -288,7 +290,7 @@ export function groupProjects(jobs: PrintJob[], projects: Map<string, string>, s
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
     // Wie bei Marke und Material: abgebrochene Drucke zählen nicht, sonst bedeuten die Prozente zweierlei
-    if (j.result === 'running' || j.result === 'cancelled' || !j.filePath) continue
+    if (j.result === 'running' || j.result === 'cancelled' || j.endOpen || !j.filePath) continue
     const p = projects.get(j.filePath.toLowerCase())
     if (!p) continue
     const g = m.get(p) ?? { name: p, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
@@ -346,11 +348,11 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
   return {
     year,
     jobs: js.length,
-    ok: js.filter((j) => j.result === 'finished' && j.rating !== 'bad').length,
+    ok: js.filter((j) => isFinished(j) && j.rating !== 'bad').length,
     hours,
     grams: Math.max(0, us.reduce((a, u) => a + u.grams, 0)),
     cost,
-    longest: js.filter((j) => j.result === 'finished').sort((a, b) => (b.durationSec ?? 0) - (a.durationSec ?? 0))[0] ?? null,
+    longest: js.filter(isFinished).sort((a, b) => (b.durationSec ?? 0) - (a.durationSec ?? 0))[0] ?? null,
     busiestMonth: [...months].sort((a, b) => b[1] - a[1])[0] ?? null,
     topMaterial: top(mat),
     topColor: top(col),

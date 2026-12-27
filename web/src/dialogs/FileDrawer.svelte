@@ -248,7 +248,7 @@
           <li>
             <span class="grow">{date(j.startedAt, true)}<br /><span class="faint small">{duration(j.durationSec)}</span></span>
             <span class="num">{grams(j.filaments.reduce((a, f) => a + f.grams, 0))}</span>
-            <span class="badge" class:ok={j.result === 'finished'} class:bad={j.result === 'failed'}>{resultLabel[j.result]}</span>
+            <span class="badge" class:ok={j.result === 'finished' && !j.endOpen} class:bad={j.result === 'failed'}>{j.endOpen ? t('Ende offen') : resultLabel[j.result]}</span>
           </li>
         {/each}
       </ul>

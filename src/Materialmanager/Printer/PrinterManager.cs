@@ -398,8 +398,13 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     // Schläft das NAS, dauert die Suche nach der Datei: nicht hier, sonst warten die Meldungen aller Drucker.
                     // Der Druck wird dann mit einer der nächsten Meldungen angelegt
-                    if (!_fileLookup.Ready(st.Id, st.File, () => FindPrintFile(st.Id, st.File), DateTime.Now, out var file)) return;
-                    running = Continue(p, st) ?? StartJob(p, st, file);
+                    if (!_fileLookup.Ready(st.Id, st.File, () => FindPrintFile(st), DateTime.Now, out var file, out var noFiles))
+                    {
+                        _waiting[st.Id] = (st, reportAt);
+                        return;
+                    }
+                    _waiting.TryRemove(st.Id, out _);
+                    running = Continue(p, st, noFiles) ?? StartJob(p, st, file, noFiles);
                     _resumed.TryAdd(running, 0);
                 }
                 // Vorbereitung mit niedrigerem Wert beim laufenden Druck: das ist schon der Neustart derselben Datei,
@@ -440,6 +445,17 @@ public sealed class PrinterManager : IAsyncDisposable
                 // Neuer Druck läuft: das vorige Teil ist abgenommen, kein „Teil kann runter“ mehr dafür
                 _coolWatch.TryRemove(st.Id, out _);
                 return;
+            }
+            // Zu Ende, während noch nach seiner Datei gesucht wurde: trotzdem festhalten, die Mengen kommen vom Drucker
+            if (!printing) _fileLookup.Forget(st.Id);
+            if (!printing && _waiting.TryRemove(st.Id, out var w) && running == null)
+            {
+                running = Continue(p, w.Status, true) ?? StartJob(p, w.Status, null, true, w.At);
+                _resumed.TryAdd(running, 0);
+                _seen[running] = new Sighting(w.At, w.Status.RemainingMin, w.Status.Stage == "PAUSE");
+                (runningName, runningPct) = (w.Status.File, w.Status.Stage is "RUNNING" or "PAUSE" ? w.Status.Percent : 0);
+                var (wid, wpct) = (running, runningPct);
+                _store.WriteQuiet(d => { if (d.Jobs.FirstOrDefault(j => j.Id == wid) is { } j) j.Percent = wpct; });
             }
             if (!printing && running != null)
             {
@@ -651,7 +667,8 @@ public sealed class PrinterManager : IAsyncDisposable
             (j.ErrorCode, j.ErrorText) = (null, null);
             CountPrinted(d, j);
         }
-        else if (!j.Booked && j.Percent is int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
+        // 0 %: zuletzt beim Aufheizen gesehen, er kann trotzdem gelaufen sein. Volle Mengen zum Anpassen
+        else if (!j.Booked && j.Percent is > 0 and int pct) foreach (var f in j.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
     }
 
     public void AnswerEnd(string jobId, bool finished)
@@ -824,7 +841,8 @@ public sealed class PrinterManager : IAsyncDisposable
     public static PrintJob? Interrupted(AppData d, PrinterStatus st, DateTime now)
     {
         if (st.Stage is not ("RUNNING" or "PAUSE" or "PREPARE") || d.EndsSeen.ContainsKey(st.Id)) return null;
-        if (d.Jobs.LastOrDefault(j => j.PrinterId == st.Id) is not { Result: "cancelled" or "finished", Percent: > 0 } j || st.Percent < j.Percent || OtherFile(j.Name, st)) return null;
+        // Der Nutzer hat gesagt, dass er fertig wurde: dieselbe Datei ist ein neuer Druck
+        if (d.Jobs.LastOrDefault(j => j.PrinterId == st.Id) is not { Result: "cancelled" or "finished", Percent: > 0 } j || j is { Result: "finished", EndOpen: false } || st.Percent < j.Percent || OtherFile(j.Name, st)) return null;
         if (!DateTime.TryParse(j.EndSeenAt, out var end) || Since(end, now) >= TimeSpan.FromHours(24)) return null;
         // Erst viel weiter wieder gesehen (PC schlief) und nach dem Fortschritt erst nach dem alten Ende begonnen: neu gestartet
         return st.Percent > j.Percent + 5 && EstimatedStart(now, st.Percent, st.RemainingMin) > end ? null : j;
@@ -852,7 +870,8 @@ public sealed class PrinterManager : IAsyncDisposable
     // Fortgesetzte Drucke, bei denen schon vor dem Ausfall die Spule gewechselt wurde
     private readonly ConcurrentDictionary<string, byte> _switchedBefore = new();
 
-    private string? Continue(BambuPrinter p, PrinterStatus st)
+    /// <param name="noFiles">Das NAS antwortet nicht: hier nichts davon lesen, die Mengen holt FetchJobFile vom Drucker</param>
+    private string? Continue(BambuPrinter p, PrinterStatus st, bool noFiles)
     {
         if (StartingNow(st) || _store.Read(d => Interrupted(d, st, DateTime.Now) != null) == false) return null;
         PrintJob? job = null;
@@ -870,7 +889,7 @@ public sealed class PrinterManager : IAsyncDisposable
         foreach (var f in before.Where(f => f.Slot != null && f.SpoolId != null && !f.Guessed && f.Grams > 0))
             _usedSlots.GetOrAdd(job.Id, _ => new()).TryAdd((f.Slot!, f.SpoolId), 0);
         if (job.SpoolSwitched) _switchedBefore[job.Id] = 0;
-        if (job.FilePath != null) FillFilaments(job, job.FilePath, st, st.Mapping);
+        if (job.FilePath != null && !noFiles) FillFilaments(job, job.FilePath, st, st.Mapping);
         _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) { j.Filaments = job.Filaments; j.SpoolSwitched |= SwappedWhileOff(job); } });
         Notify?.Invoke("job.updated", new { id = job.Id });
         if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
@@ -878,13 +897,19 @@ public sealed class PrinterManager : IAsyncDisposable
         return job.Id;
     }
 
+    // Letzte Meldung eines Drucks, der erst angelegt wird, wenn die Suche nach seiner Datei fertig ist
+    private readonly ConcurrentDictionary<string, (PrinterStatus Status, DateTime At)> _waiting = new();
     private readonly SlowLookup _fileLookup = new(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(60));
 
     /// <summary>Die Datei zum gemeldeten Druck, samt Inhalt und Vorschaubild vorab gelesen (danach kommen beide aus dem Zwischenspeicher).</summary>
-    private string? FindPrintFile(string printerId, string file)
+    private string? FindPrintFile(PrinterStatus st)
     {
-        var path = _pending.TryGetValue(printerId, out var pe) && string.Equals(Library.StripExt(pe.Name), Library.StripExt(file), StringComparison.OrdinalIgnoreCase)
-            ? pe.LocalPath : _lib.FindByName(file);
+        var file = st.File;
+        var path = _pending.TryGetValue(st.Id, out var pe) && string.Equals(Library.StripExt(pe.Name), Library.StripExt(file), StringComparison.OrdinalIgnoreCase)
+            ? pe.LocalPath
+            // Fortgesetzter Druck: genau seine Datei
+            : _store.Read(d => Interrupted(d, st, DateTime.Now)?.FilePath) is { } known && File.Exists(known)
+                ? known : _lib.FindByName(file);
         if (path == null) return null;
         try { _lib.InfoFor(path); _lib.ThumbUrlFor(path); }
         catch (Exception ex) { Log.Info("Suche", ex.Message); }
@@ -892,7 +917,9 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <param name="found">Ergebnis von <see cref="FindPrintFile"/></param>
-    private string StartJob(BambuPrinter p, PrinterStatus st, string? found)
+    /// <param name="noFiles">wie bei <see cref="Continue"/></param>
+    /// <param name="at">Zeitpunkt der Meldung, wenn sie nicht von eben ist</param>
+    private string StartJob(BambuPrinter p, PrinterStatus st, string? found, bool noFiles, DateTime? at = null)
     {
         _pending.TryGetValue(st.Id, out var pend);
         // Ein Start aus der App beginnt binnen Minuten; ältere Vormerkungen gehören zu einem Start, der nie kam
@@ -939,17 +966,17 @@ public sealed class PrinterManager : IAsyncDisposable
             FilePath = local,
             PrinterId = st.Id,
             // Erst mitten im Druck gesehen (Programm war zu, PC schlief): Beginn aus Fortschritt und Restzeit
-            StartedAt = Now.Iso((pend == null || fromPlan) && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : null),
+            StartedAt = Now.Iso((pend == null || fromPlan) && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(at ?? DateTime.Now, st.Percent, st.RemainingMin) : at),
             Plate = plate,
             // In der Vorbereitung angelegt: noch nichts gedruckt (Abbruch beim Aufheizen bucht 0 g, ohne Nachfrage).
             // Der Wert, den der Drucker dort meldet, stammt oft noch vom vorigen Druck.
             Percent = st.Stage is "PREPARE" or "SLICING" ? 0 : null,
-            Thumb = local != null ? _lib.ThumbUrlFor(local) : null,
+            Thumb = local != null && !noFiles ? _lib.ThumbUrlFor(local) : null,
             StartedByApp = pend != null,
             StartSlots = pend?.Slots.ToList(),
         };
         if (st.Stage is "PREPARE" or "SLICING" || st.Percent <= 1) _fromStart[job.Id] = 0;
-        if (local != null) FillFilaments(job, local, st, st.Mapping);
+        if (local != null && !noFiles) FillFilaments(job, local, st, st.Mapping);
         _store.Write(d =>
         {
             d.Jobs.Add(job);
@@ -1218,7 +1245,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments) || _switchedBefore.ContainsKey(jobId);
                     else j.SpoolSwitched |= SwappedWhileOff(job);
                     // Anteil unbekannt: volle Mengen stehen lassen, es wird ohnehin nachgefragt (0 % hieße still nichts verbraucht)
-                    if (ended && j.Result != "finished" && (!shareUnknown || j.EndOpen == false) && j.Percent is int pct)
+                    if (ended && j.Result != "finished" && (!shareUnknown || j is { EndOpen: false, Percent: > 0 }) && j.Percent is int pct)
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
                     j.Filaments = job.Filaments;
                     j.FileFetched = true;
@@ -1281,6 +1308,8 @@ public sealed class PrinterManager : IAsyncDisposable
             if (j == null) return;
             j.Result = result;
             j.EndOpen = open ? true : null;
+            // Danach richtet sich das Ende, wenn die Antwort kommt (in der Vorbereitung stand sie nur im Speicher)
+            if (open && seen is { } last) (j.SeenAt, j.SeenRemainingMin, j.SeenPaused) = (Now.Iso(last.At), last.RemainingMin, last.Paused);
             // Meldet der Drucker schon eine andere Datei, gehört auch der Fehler zu der
             if (result != "finished" && !other)
             {

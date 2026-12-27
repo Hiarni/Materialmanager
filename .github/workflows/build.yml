@@ -10,6 +10,7 @@ on:
       - 'tests/**'
       - 'CHANGELOG*.md'
       - 'installer/**'
+      - 'ffmpeg-version.json'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 

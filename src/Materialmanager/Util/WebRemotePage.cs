@@ -44,6 +44,7 @@ public static class WebRemotePage
                 ["finished"] = T("fertig", "finished"),
                 ["failed"] = T("fehlgeschlagen", "failed"),
                 ["cancelled"] = T("abgebrochen", "cancelled"),
+                ["open"] = T("Ende offen", "end unknown"),
                 ["queue"] = T("in der Warteschlange", "in the queue"),
                 ["wrongPin"] = T("Falsche PIN.", "Wrong PIN."),
                 ["refused"] = T("Anmeldung abgelehnt. Bitte die Seite neu laden.", "Login refused. Please reload the page."),

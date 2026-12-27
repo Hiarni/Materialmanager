@@ -152,16 +152,23 @@ public class PrinterResumeTests
         using var awake = new ManualResetEventSlim();
         var runs = 0;
         string? Nas() { Interlocked.Increment(ref runs); awake.Wait(TimeSpan.FromSeconds(30)); return "nas"; }
-        Assert.False(look.Ready("p", "Vase", Nas, Noon, out _));
-        Assert.False(look.Ready("p", "Vase", Nas, Noon.AddSeconds(5), out _));
-        Assert.True(look.Ready("q", "Vase", () => "pc", Noon, out var other));                       // ein anderer Drucker wartet nicht mit
+        Assert.False(look.Ready("p", "Vase", Nas, Noon, out _, out _));
+        Assert.False(look.Ready("p", "Vase", Nas, Noon.AddSeconds(5), out _, out _));
+        Assert.True(look.Ready("q", "Vase", () => "pc", Noon, out var other, out _));                       // ein anderer Drucker wartet nicht mit
         Assert.Equal("pc", other);
-        Assert.True(look.Ready("p", "Vase", Nas, Noon.AddSeconds(61), out var gaveUp));              // NAS weg: ohne Datei weiter
-        Assert.Null(gaveUp);
+        Assert.True(look.Ready("p", "Vase", Nas, Noon.AddSeconds(61), out var late, out var gaveUp));  // NAS weg: ohne Datei weiter
+        Assert.Equal((null, true), (late, gaveUp));
         awake.Set();
-        Assert.True(SpinWait.SpinUntil(() => look.Ready("p", "Vase", Nas, Noon, out var f) && f == "nas", 10000));
-        Assert.True(look.Ready("p", "Kaputt", () => throw new IOException("weg"), Noon, out var none));
+        Assert.True(SpinWait.SpinUntil(() => look.Ready("p", "Vase", Nas, Noon, out var f, out var g) && f == "nas" && !g, 10000));
+        Assert.True(look.Ready("p", "Kaputt", () => throw new IOException("weg"), Noon, out var none, out _));
         Assert.Null(none);
+        // Nicht abgeholt und vergessen: beim nächsten Druck wird neu gesucht
+        using var gate = new ManualResetEventSlim();
+        Assert.False(look.Ready("r", "Vase", () => { gate.Wait(TimeSpan.FromSeconds(30)); return "alt"; }, Noon, out _, out _));
+        look.Forget("r");
+        gate.Set();
+        Assert.True(look.Ready("r", "Vase", () => "neu", Noon, out var fresh, out _));
+        Assert.Equal("neu", fresh);
         Assert.Equal(2, runs);
     }
 
@@ -193,6 +200,18 @@ public class PrinterResumeTests
         PrinterManager.AnswerEndIn(no, no.Jobs[0], false);
         Assert.Equal(("cancelled", 24.0, 3600), (no.Jobs[0].Result, no.Jobs[0].Filaments[0].Grams, no.Jobs[0].DurationSec));
         Assert.Empty(no.FileNotes);
+
+        // Bestätigt fertig: dieselbe Datei kurz danach ist ein neuer Druck, die Buchung bleibt. Nach „Nein“ kann er weitergehen
+        PrinterManager.BookIn(yes, "j", yes.Jobs[0].Filaments);
+        Assert.Null(PrinterManager.Interrupted(yes, St(percent: 42), Noon));
+        Assert.Equal(940, yes.Spools[0].Remaining);
+        Assert.NotNull(PrinterManager.Interrupted(no, St(percent: 42), Noon));
+
+        // Zuletzt beim Aufheizen gesehen: wie viel gedruckt wurde, ist offen, also nicht auf 0 g kürzen
+        var heating = Open();
+        heating.Jobs[0].Percent = 0;
+        PrinterManager.AnswerEndIn(heating, heating.Jobs[0], false);
+        Assert.Equal(60, heating.Jobs[0].Filaments[0].Grams);
 
         // Läuft doch weiter: die Frage ist hinfällig
         var on = Open();

@@ -459,7 +459,7 @@ public sealed class WebRemote : IDisposable
         var (spools, jobs, queue) = _store.Read(d => (
             d.Spools.ToDictionary(x => x.Id, x => new { x.Number, x.ColorName, x.Material, x.Remaining, x.Brand }),
             d.Jobs.Where(j => j.Result != "running").OrderByDescending(j => j.StartedAt).Take(5)
-                .Select(j => new { j.Name, j.Result, j.EndedAt, j.DurationSec }).ToList(),
+                .Select(j => new { j.Name, Result = j.EndOpen == true ? "open" : j.Result, j.EndedAt, j.DurationSec }).ToList(),
             d.Settings.QueueOrder.Count));
         return new
         {
