@@ -28,6 +28,10 @@ public sealed class Store : IDisposable
 
     public event Action? Changed;
 
+    /// <summary>Das Speichern scheitert seit etwa 15 Sekunden: einmal melden, sonst merkt es niemand vor dem Beenden.</summary>
+    public event Action? SaveFailing;
+    private int _saveFails;
+
     public Store()
     {
         (_data, LoadProblem, _readOnly, _fileReadable) = LoadFrom(_file, out var tmpNewer);
@@ -143,6 +147,7 @@ public sealed class Store : IDisposable
                 if (File.Exists(_file)) File.Replace(tmp, _file, _file + ".bak");
                 else File.Move(tmp, _file);
                 _fileReadable = true;
+                _saveFails = 0;
                 return true;
             }
             catch (Exception ex)
@@ -151,6 +156,7 @@ public sealed class Store : IDisposable
                 Log.Error("Store", ex);
                 lock (_gate) _dirty = true;
                 try { _timer.Change(3000, Timeout.Infinite); } catch (ObjectDisposedException) { }
+                if (++_saveFails == 5) SaveFailing?.Invoke();
                 return false;
             }
         }

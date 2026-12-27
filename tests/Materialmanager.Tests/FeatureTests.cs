@@ -105,9 +105,9 @@ public sealed class PushTests
     [Fact]
     public void OnlyHttpsAddresses()
     {
-        Push.CheckUrl("https://ntfy.sh/abc", "ntfy");
-        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("http://ntfy.sh/abc", "ntfy"));
-        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("ntfy.sh/abc", "ntfy"));
+        Push.CheckUrl("https://ntfy.sh/abc");
+        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("http://ntfy.sh/abc"));
+        Assert.ThrowsAny<Exception>(() => Push.CheckUrl("ntfy.sh/abc"));
     }
 }
 
@@ -362,6 +362,23 @@ public class UnbookTests
     }
 }
 
+public class CameraTimeoutTests
+{
+    /// <summary>Die Kamera nimmt die Verbindung an, antwortet aber nicht: das muss gemeldet werden, sonst wartet eine Aufnahme ewig.</summary>
+    [Fact]
+    public async Task SilentCameraReportsAFailure()
+    {
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 6000);
+        server.Start();
+        CameraStream.ConnectTimeout = TimeSpan.FromMilliseconds(300);
+        using var cam = new CameraStream(new PrinterConfig { Host = "127.0.0.1", AccessCode = "x" }, "jpeg", null);
+        var failed = new TaskCompletionSource<string>();
+        cam.Failed += failed.SetResult;
+        cam.Start();
+        Assert.Equal("Die Kamera antwortet nicht.", await failed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+}
+
 public class WeighTareZeroTests
 {
     [Theory]
@@ -373,6 +390,18 @@ public class WeighTareZeroTests
         var s = new Spool { NetWeight = 1000, SpoolWeight = 250, Remaining = 900 };
         Inventory.ApplyWeigh(s, 800, tare);
         Assert.Equal(remaining, s.Remaining);
+        Assert.Equal(tare is > 0 ? tare.Value : 250, s.SpoolWeight);   // genullte Waage sagt nichts über das Leergewicht
+    }
+
+    [Fact]
+    public void WeighedMoreThanTheNetWeightIsNoConsumptionLater()
+    {
+        var d = new AppData();
+        d.Spools.Add(new Spool { Id = "s", NetWeight = 1000, SpoolWeight = 250, Remaining = 1000 });
+        Inventory.ApplyWeigh(d.Spools[0], 3250, 250);
+        Inventory.ConsumeIn(d, "s", 50, "print", "");
+        Assert.Equal(2950, d.Spools[0].Remaining);
+        Assert.Equal(50, d.Usage[^1].Grams);
     }
 }
 
@@ -944,6 +973,8 @@ public class ShoppingTests
     {
         Assert.Equal("https://eu.store.bambulab.com/", Shopping.SafeUrl("eu.store.bambulab.com"));
         Assert.Equal("", Shopping.SafeUrl("file:///C:/Windows/System32/calc.exe"));
+        const string coded = "https://www.awin1.com/cread.php?ued=https%3A%2F%2Fshop.de%2Fx%3Fa%3D1%26b%3D2&q=PLA%2BCF";
+        Assert.Equal(coded, Shopping.SafeUrl(coded));
         Assert.Equal("", Shopping.SafeUrl("javascript:alert(1)"));
         Assert.Equal("", Shopping.SafeUrl("ms-settings://x"));
     }

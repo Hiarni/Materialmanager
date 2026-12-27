@@ -29,7 +29,8 @@ public static class PrinterStorage
         client.Config.DataConnectionConnectTimeout = 10000;
         client.Config.DataConnectionReadTimeout = 30000;
         client.Config.RetryAttempts = 2;
-        await client.Connect(ct);
+        try { await client.Connect(ct); }
+        catch { await client.DisposeAsync(); throw; }
         return client;
     }
 

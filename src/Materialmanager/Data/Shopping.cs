@@ -172,7 +172,7 @@ public sealed class Shopping
         url = url.Trim();
         if (url.Length == 0) return "";
         if (!url.Contains("://")) url = "https://" + url;
-        return Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) ? u.ToString() : "";
+        return Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp) ? u.AbsoluteUri : "";
     }
 
     // ---------------------------------------------------------------- Leere Spulen

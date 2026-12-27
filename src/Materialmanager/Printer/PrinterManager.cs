@@ -409,7 +409,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 {
                     _seenStored[running] = (DateTime.Now, st.Stage == "PAUSE");
                     _lastPercent[running] = st.Percent;
-                    var (jid, pct, at, rem, paused) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin, st.Stage == "PAUSE");
+                    var (jid, pct, at, rem, paused) = (running, st.Percent, Now.Iso(p.LastSeen), st.RemainingMin, st.Stage == "PAUSE");
                     _store.WriteQuiet(d =>
                     {
                         if (d.Jobs.FirstOrDefault(j => j.Id == jid) is not { } j) return;
@@ -685,7 +685,7 @@ public sealed class PrinterManager : IAsyncDisposable
         }
         var key = EndKey(st);
         if (!EndMatured(_endCandidate, st.Id, key, DateTime.Now)) return true;
-        var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+        var now = Now.Iso();
         var result = EndResult(st.Stage, st.PrintErrorCode);
         _store.Write(d =>
         {
@@ -805,7 +805,7 @@ public sealed class PrinterManager : IAsyncDisposable
             FilePath = local,
             PrinterId = st.Id,
             // Erst mitten im Druck gesehen (Programm war zu, PC schlief): Beginn aus Fortschritt und Restzeit
-            StartedAt = ((pend == null || fromPlan) && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"),
+            StartedAt = Now.Iso((pend == null || fromPlan) && st.Stage is "RUNNING" or "PAUSE" ? EstimatedStart(DateTime.Now, st.Percent, st.RemainingMin) : null),
             Plate = plate,
             // In der Vorbereitung angelegt: noch nichts gedruckt (Abbruch beim Aufheizen bucht 0 g, ohne Nachfrage).
             // Der Wert, den der Drucker dort meldet, stammt oft noch vom vorigen Druck.
@@ -1131,7 +1131,7 @@ public sealed class PrinterManager : IAsyncDisposable
         (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now, other);
         late = LateEnd(now, seen);
         var lateEnd = late;
-        var seenEnd = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+        var seenEnd = Now.Iso();
         _store.Write(d =>
         {
             var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
@@ -1152,7 +1152,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 j.ErrorText = st.PrintErrorText ?? hms?.Text;
             }
             var end = JobEnd(now, seen, result);
-            j.EndedAt = end.ToString("yyyy-MM-ddTHH:mm:ss");
+            j.EndedAt = Now.Iso(end);
             if (DateTime.TryParse(j.StartedAt, out var started)) j.DurationSec = (int)Math.Max(0, Since(started, end).TotalSeconds);
             // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
             // (vor dem Kürzen unten, das auf 0 g gehen kann)
@@ -1374,7 +1374,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (!DateTime.TryParse(sp.At, out var at)) throw new InvalidOperationException("Die Startzeit ist ungültig.");
         if (at < DateTime.Now.AddMinutes(-1)) throw new InvalidOperationException("Die Startzeit liegt in der Vergangenheit.");
         sp.Id = Now.Id();
-        sp.At = at.ToString("yyyy-MM-ddTHH:mm:ss");
+        sp.At = Now.Iso(at);
         // Material je Fach merken, damit ein inzwischen getauschtes Fach den Druck nicht verdirbt
         var trays = _printers.TryGetValue(sp.PrinterId, out var pr) ? pr.Status().Ams.SelectMany(a => a.Trays).Concat(pr.Status().External).ToList() : [];
         sp.SlotTypes = sp.Slots.Select(s => s == null ? null : trays.FirstOrDefault(t => t.Slot == s && !t.Empty)?.Type).ToList();
@@ -1595,7 +1595,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool SeenStarted(ScheduledPrint sp, PrinterStatus? st, IEnumerable<PrintJob> jobs, bool oldEnd = false)
     {
         if (!DateTime.TryParse(sp.SentAt, out var sent)) return false;
-        var since = sent.AddMinutes(-2).ToString("yyyy-MM-ddTHH:mm:ss");
+        var since = Now.Iso(sent.AddMinutes(-2));
         if (jobs.Any(j => j.PrinterId == sp.PrinterId && string.CompareOrdinal(j.StartedAt, since) >= 0
                 && (string.Equals(j.FilePath, sp.Path, StringComparison.OrdinalIgnoreCase) || SameName(j.Name, sp.Path))))
             return true;

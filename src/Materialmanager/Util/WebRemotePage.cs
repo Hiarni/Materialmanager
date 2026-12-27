@@ -3,12 +3,14 @@ namespace Materialmanager.Util;
 /// <summary>Die Handy-Seite als eine Datei: ohne fremde Schriften oder Skripte, damit sie im Heimnetz ohne Internet läuft.</summary>
 public static class WebRemotePage
 {
-    public static string Html(string lang)
+    /// <param name="digits">PIN nur aus Ziffern: am Handy gleich der Ziffernblock, sonst die ganze Tastatur.</param>
+    public static string Html(string lang, bool digits = true)
     {
         var en = lang == "en";
         string T(string de, string e) => en ? e : de;
         return Template
             .Replace("{{lang}}", en ? "en" : "de")
+            .Replace("{{pinMode}}", digits ? "numeric" : "text")
             .Replace("{{pinTitle}}", T("PIN eingeben", "Enter PIN"))
             .Replace("{{pinHint}}", T("Die PIN steht im Materialmanager unter Einstellungen → Handy im Heimnetz.", "The PIN is in Materialmanager under Settings → Phone in home network."))
             .Replace("{{login}}", T("Anmelden", "Sign in"))
@@ -120,7 +122,7 @@ h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px}
   <section id="login" hidden>
     <div class="logo" style="margin:0 auto;width:44px;height:44px;font-size:20px">M</div>
     <h1 style="margin-top:12px">{{pinTitle}}</h1>
-    <form id="lf"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="32" aria-label="PIN" autofocus>
+    <form id="lf"><input id="pin" type="password" inputmode="{{pinMode}}" autocomplete="current-password" maxlength="32" aria-label="PIN" autofocus>
     <div class="err" id="lerr"></div>
     <button class="primary" type="submit" style="width:100%">{{login}}</button></form>
     <p>{{pinHint}}</p>

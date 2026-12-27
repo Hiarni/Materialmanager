@@ -59,6 +59,8 @@ public sealed class AppHost : IAsyncDisposable
         }, null, Timeout.Infinite, Timeout.Infinite);
         // Beim Beenden schreiben Drucker noch (Ende einer Aufnahme), wenn der Zeitgeber schon weg ist
         Store.Changed += () => { try { _storeTimer.Change(120, Timeout.Infinite); } catch (ObjectDisposedException) { } };
+        Store.SaveFailing += () => Emit("toast", new { kind = "error", text = Tr.T("Änderungen lassen sich gerade nicht speichern (Platte voll oder Datei gesperrt?). Das Programm versucht es weiter.",
+            "Changes can't be saved right now (disk full or file locked?). The program keeps trying.") });
         Library.Changed += dirs => Emit("files.changed", dirs);
         Library.DownloadAdded += OnDownloadAdded;
         Printers.StatusChanged += st => { Emit("printer.status", st); UpdateTray(); };
@@ -841,7 +843,7 @@ public sealed class AppHost : IAsyncDisposable
             var running = Store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == S(p, "id") && j.Result == "running"));
             if (running != null && Printers.PrintingNow(running.PrinterId))
                 throw new InvalidOperationException("Ein laufender Druck lässt sich nicht löschen.");
-            Store.Write(d => d.Jobs.RemoveAll(j => j.Id == S(p, "id")));
+            Store.Write(d => Maintenance.DeleteJob(d, S(p, "id")));
             return null;
         });
         On("jobs.note", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) j.Note = S(p, "note"); }); return null; });
@@ -1272,7 +1274,8 @@ public sealed class AppHost : IAsyncDisposable
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))
-                File.Copy(Store.FilePath, Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), true);
+                // Der geladene Stand, nicht die Datei: sie kann noch älter sein oder beschädigt (dann lief das Programm mit der .bak)
+                File.WriteAllText(Path.Combine(AppPaths.Backups, $"vor-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), Store.ExportJson());
             // Schon knappe Spulen der Sicherung nicht alle auf einmal melden: vor dem Tausch, sonst prüft der Zeitgeber zuerst
             _lowOnce.Seed(LowSpools(data), data.LowHeld, data.LowHeldPush);
             Store.Replace(data);

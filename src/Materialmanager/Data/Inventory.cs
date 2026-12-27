@@ -20,7 +20,7 @@ public sealed class Inventory
                 input.LastUsedAt = existing.LastUsedAt;
             }
             if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
-            Normalize(input);
+            Normalize(input, existing?.Remaining ?? 0);
             input.UpdatedAt = Now.Iso();
             if (existing == null)
                 return AddNewIn(d, input, useEmpty && TakeEmptyFor(d, input) ? "Angelegt, auf eine leere Mehrwegspule gesetzt" : null, weightTyped: weightTyped);
@@ -108,7 +108,11 @@ public sealed class Inventory
 
     public static void NormalizeSpool(Spool s) => Normalize(s);
 
-    private static void Normalize(Spool s)
+    /// <summary>Höchster Rest: etwas über dem Nettogewicht, aber nie unter dem schon gespeicherten. Hat jemand mehr gewogen
+    /// (Nettogewicht zu klein eingetragen), galt sonst das Gekappte beim nächsten Speichern als Verbrauch.</summary>
+    private static double Cap(double netWeight, double before) => Math.Max(netWeight * 1.5, before);
+
+    private static void Normalize(Spool s, double before = 0)
     {
         if (s.Mount is not ("spool" or "refill")) s.Mount = "spool";
         // Nur ein Refill sitzt auf einer Mehrwegspule
@@ -122,7 +126,7 @@ public sealed class Inventory
         s.Colors = s.Colors.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim().ToUpperInvariant()).Take(6).ToList();
         if (s.Colors.Count == 0) s.Colors.Add("#FFFFFF");
         if (s.NetWeight <= 0) s.NetWeight = 1000;
-        s.Remaining = Math.Round(Math.Clamp(s.Remaining, 0, s.NetWeight * 1.5), 1);
+        s.Remaining = Math.Round(Math.Clamp(s.Remaining, 0, Cap(s.NetWeight, before)), 1);
         s.Tags = s.Tags.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -287,7 +291,7 @@ public sealed class Inventory
     {
         var s = d.Spools.FirstOrDefault(x => x.Id == spoolId) ?? throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
         var before = s.Remaining;
-        s.Remaining = Math.Round(Math.Clamp(s.Remaining - grams, 0, s.NetWeight * 1.5), 1);
+        s.Remaining = Math.Round(Math.Clamp(s.Remaining - grams, 0, Cap(s.NetWeight, before)), 1);
         s.LastUsedAt = s.UpdatedAt = Now.Iso();
         s.OpenedAt ??= Now.Iso()[..10];
         AutoStatus(s);
@@ -296,12 +300,12 @@ public sealed class Inventory
     }
 
     /// <summary>Spule mit Spulenkörper gewogen: Restmenge = Brutto – Leergewicht.</summary>
-    /// <summary>Restmenge aus dem Gewicht auf der Waage. Tara 0 ist gültig (Waage mit leerer Spule genullt),
-    /// ohne Tara gilt das gespeicherte Leergewicht.</summary>
+    /// <summary>Restmenge aus dem Gewicht auf der Waage. Tara 0 ist gültig (Waage mit leerer Spule genullt), sagt aber nichts
+    /// über das Leergewicht: das bleibt. Ohne Tara gilt das gespeicherte Leergewicht.</summary>
     public static void ApplyWeigh(Spool s, double gross, double? tare)
     {
-        if (tare is >= 0) s.SpoolWeight = tare.Value;
-        s.Remaining = Math.Round(Math.Max(0, gross - s.SpoolWeight), 1);
+        if (tare is > 0) s.SpoolWeight = tare.Value;
+        s.Remaining = Math.Round(Math.Max(0, gross - (tare is >= 0 ? tare.Value : s.SpoolWeight)), 1);
     }
 
     public Spool Weigh(string spoolId, double gross, double? tare)
@@ -335,7 +339,7 @@ public sealed class Inventory
                     d.Usage[later].Grams = Math.Round(d.Usage[later].Grams + u.Grams, 1);
                 else if (s != null)
                 {
-                    s.Remaining = Math.Round(Math.Clamp(s.Remaining + u.Grams, 0, s.NetWeight * 1.5), 1);
+                    s.Remaining = Math.Round(Math.Clamp(s.Remaining + u.Grams, 0, Cap(s.NetWeight, s.Remaining)), 1);
                     AutoStatus(s);
                 }
             }

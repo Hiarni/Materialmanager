@@ -46,7 +46,7 @@ OutputDir=..\setup-out
 OutputBaseFilename=Materialmanager-Setup
 Compression=lzma2/max
 SolidCompression=yes
-; Läuft der Materialmanager (auch nur im Infobereich), wird er geschlossen; er speichert dabei seine Daten
+; Läuft der Materialmanager (auch nur im Infobereich), bittet das Setup, ihn zu beenden: so sind seine Daten sicher gespeichert
 AppMutex=Materialmanager.SingleInstance.7d1f
 CloseApplications=force
 RestartApplications=no

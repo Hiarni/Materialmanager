@@ -56,15 +56,15 @@ public static class Push
         _ => 0x6CB6FF,
     };
 
-    public static void CheckUrl(string url, string service)
+    public static void CheckUrl(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException($"{service}: Die Adresse muss mit https:// beginnen.");
+            throw new InvalidOperationException(Tr.T("Die Adresse muss mit https:// beginnen.", "The address must start with https://."));
     }
 
     private static async Task Discord(string hook, string title, string text, string kind, byte[]? jpeg, CancellationToken ct)
     {
-        CheckUrl(hook, "Discord");
+        CheckUrl(hook);
         var embed = new Dictionary<string, object?>
         {
             ["title"] = title,
@@ -91,7 +91,7 @@ public static class Push
 
     private static async Task Ntfy(string topic, string title, string text, string kind, byte[]? jpeg, CancellationToken ct)
     {
-        CheckUrl(topic, "ntfy");
+        CheckUrl(topic);
         using var req = new HttpRequestMessage(jpeg == null ? HttpMethod.Post : HttpMethod.Put, topic);
         // UTF-8 in Kopfzeilen nach RFC 2047, das versteht ntfy
         req.Headers.TryAddWithoutValidation("Title", Rfc2047(title));

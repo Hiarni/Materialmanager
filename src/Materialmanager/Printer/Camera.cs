@@ -50,6 +50,9 @@ public sealed class CameraStream : IDisposable
             throw new InvalidOperationException("Für Videoaufnahmen wird ffmpeg gebraucht. In den Einstellungen unter „Programme“ eine Fassung wählen.");
     }
 
+    /// <summary>Verbinden und Anmelden der JPEG-Kamera.</summary>
+    public static TimeSpan ConnectTimeout = TimeSpan.FromSeconds(8);
+
     public void Start() => Task.Run(async () =>
     {
         try
@@ -57,7 +60,11 @@ public sealed class CameraStream : IDisposable
             if (_kind == "jpeg") await RunJpeg(_cts.Token);
             else await RunRtsp(_cts.Token);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            // Nicht beendet, sondern Zeit abgelaufen (Verbinden, Anmelden): melden, sonst wartet die Aufnahme bis zum Druckende
+            if (!_cts.IsCancellationRequested && !_stopping) Failed?.Invoke("Die Kamera antwortet nicht.");
+        }
         catch (Exception ex)
         {
             if (!_cts.IsCancellationRequested && !_stopping) Failed?.Invoke(ex.Message);
@@ -121,7 +128,7 @@ public sealed class CameraStream : IDisposable
         if (RecordPath != null) StartEncoder();
         using var tcp = new TcpClient();
         using var cto = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cto.CancelAfter(8000);
+        cto.CancelAfter(ConnectTimeout);
         await tcp.ConnectAsync(_cfg.Host.Trim(), 6000, cto.Token);
         await using var ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = _cfg.Host.Trim() }, cto.Token);

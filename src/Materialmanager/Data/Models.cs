@@ -2,7 +2,8 @@ namespace Materialmanager.Data;
 
 public static class Now
 {
-    public static string Iso() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+    /// <summary>Immer JJJJ-MM-TTThh:mm:ss: ohne feste Kultur käme aus der Windows-Region ein anderes Trennzeichen oder Jahr.</summary>
+    public static string Iso(DateTime? at = null) => (at ?? DateTime.Now).ToString("s", System.Globalization.CultureInfo.InvariantCulture);
     public static string Id() => Guid.NewGuid().ToString("N")[..12];
 }
 

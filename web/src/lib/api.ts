@@ -8,6 +8,8 @@ type Handler = (data: any) => void
 const webview: any = new URLSearchParams(location.search).has('mock') ? null : (window as any).chrome?.webview
 export const inApp = !!webview
 
+// Je Seitenaufbau eigene Nummern: eine späte Antwort von vor dem Neuladen beantwortete sonst einen neuen Aufruf
+const run = Math.random().toString(36).slice(2, 10)
 let seq = 0
 const pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>()
 const listeners = new Map<string, Set<Handler>>()
@@ -47,7 +49,7 @@ async function mockCall(method: string, params: any) {
 
 export function call<T = any>(method: string, params: any = {}): Promise<T> {
   if (!webview) return mockCall(method, params)
-  const id = String(++seq)
+  const id = `${run}:${++seq}`
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve, reject })
     webview.postMessage({ id, method, params })
@@ -57,7 +59,7 @@ export function call<T = any>(method: string, params: any = {}): Promise<T> {
 /** Dateien aus einem Drop an die App geben (WebView2 liefert dort die echten Pfade). */
 export function callWithFiles<T = any>(method: string, params: any, files: File[]): Promise<T> {
   if (!webview) return mockCall(method, { ...params, files: files.map((f) => f.name) })
-  const id = String(++seq)
+  const id = `${run}:${++seq}`
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve, reject })
     webview.postMessageWithAdditionalObjects({ id, method, params }, files)

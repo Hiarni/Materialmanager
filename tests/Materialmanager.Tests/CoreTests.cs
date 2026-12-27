@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Materialmanager.Data;
 using Materialmanager.Files;
 using Materialmanager.Printer;
+using Materialmanager.Util;
 using Xunit;
 
 namespace Materialmanager.Tests;
@@ -597,6 +598,49 @@ public sealed class HistoryAndCatalogTests
         Assert.Equal(before, Maintenance.PrinterHours(d, "p"), 6);
         Assert.Equal(3, d.Nozzles[0].Hours, 6);       // drei gekürzte Drucke nach dem Einbau
         Assert.Equal(0, d.Nozzles[1].Hours, 6);       // erst danach eingebaut
+    }
+
+    [Fact]
+    public void DeletingAPrintKeepsTheHoursOfTheMachine()
+    {
+        var d = new AppData();
+        d.Printers.Add(new PrinterConfig { Id = "p" });
+        d.Nozzles.Add(new Nozzle { Id = "n", State = "installed", PrinterId = "p", InstalledAt = "2026-01-01T00:00:00" });
+        d.Jobs.Add(new PrintJob { Id = "seen", PrinterId = "p", DurationSec = 7200, StartedAt = "2026-02-01T00:00:00", SeenAt = "2026-02-01T02:00:00" });
+        d.Jobs.Add(new PrintJob { Id = "typed", PrinterId = "p", DurationSec = 3600, StartedAt = "2026-02-02T00:00:00" });
+        Maintenance.DeleteJob(d, "seen");
+        Assert.Equal(3, Maintenance.PrinterHours(d, "p"), 6);
+        Assert.Equal(3, d.Nozzles[0].Hours + Nozzles.HoursSinceInstall(d, d.Nozzles[0]), 6);
+        Maintenance.DeleteJob(d, "typed");            // von Hand erfasst: nimmt seine Stunden mit
+        Assert.Equal(2, Maintenance.PrinterHours(d, "p"), 6);
+        Assert.Empty(d.Jobs);
+    }
+
+    [Theory]
+    [InlineData("da-DK")]
+    [InlineData("fi-FI")]
+    [InlineData("th-TH")]
+    public void TimestampsDoNotDependOnTheRegion(string culture)
+    {
+        var old = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new(culture);
+            Assert.Equal("2026-12-27T14:05:09", Now.Iso(new DateTime(2026, 12, 27, 14, 5, 9)));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = old; }
+    }
+
+    [Fact]
+    public void NewerBuiltInErrorListReplacesAnOlderDownload()
+    {
+        static HmsText.Table Make(long ver, int n) { var t = new HmsText.Table { Ver = ver }; for (var i = 0; i < n; i++) t.Hms[$"{i}"] = "x"; return t; }
+        var builtIn = Make(2, 200);
+        Assert.Same(builtIn, HmsText.Pick(Make(1, 200), builtIn));
+        Assert.Same(builtIn, HmsText.Pick(null, builtIn));
+        Assert.Same(builtIn, HmsText.Pick(Make(3, 5), builtIn));    // unvollständig
+        var newer = Make(3, 200);
+        Assert.Same(newer, HmsText.Pick(newer, builtIn));
     }
 
     [Theory]

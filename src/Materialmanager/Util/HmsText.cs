@@ -59,15 +59,21 @@ public static class HmsText
 
     private static Table Load(string lang)
     {
+        Table? cached = null;
         try
         {
-            if (File.Exists(CacheFile(lang)))
-            {
-                var cached = Parse(File.ReadAllText(CacheFile(lang)), lang);
-                if (cached.Hms.Count > 100) return cached;
-            }
+            if (File.Exists(CacheFile(lang))) cached = Parse(File.ReadAllText(CacheFile(lang)), lang);
         }
         catch (Exception ex) { Log.Error("HMS", ex); }
+        return Pick(cached, BuiltIn(lang));
+    }
+
+    /// <summary>Die geladene Liste gilt, außer ein Programm-Update hat eine neuere mitgebracht.</summary>
+    public static Table Pick(Table? cached, Table builtIn) =>
+        cached is { Hms.Count: > 100 } && (cached.Ver ?? 0) >= (builtIn.Ver ?? 0) ? cached : builtIn;
+
+    private static Table BuiltIn(string lang)
+    {
         try
         {
             using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"hms-{lang}.json.gz");

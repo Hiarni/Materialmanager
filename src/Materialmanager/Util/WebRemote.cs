@@ -360,7 +360,7 @@ public sealed class WebRemote : IDisposable
         {
             case ("GET", "/"):
             case ("GET", "/index.html"):
-                await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(WebRemotePage.Html(settings.Language)));
+                await Send(s, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(WebRemotePage.Html(settings.Language, settings.WebPin.Trim().All(char.IsAsciiDigit))));
                 return;
             case ("GET", "/manifest.json"):
                 await Send(s, 200, "application/manifest+json", Encoding.UTF8.GetBytes(

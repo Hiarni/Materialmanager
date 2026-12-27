@@ -15,7 +15,11 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        using var mutex = new Mutex(true, "Materialmanager.SingleInstance.7d1f", out bool created);
+        Mutex mutex;
+        bool created;
+        try { mutex = new Mutex(true, "Materialmanager.SingleInstance.7d1f", out created); }
+        catch (UnauthorizedAccessException) { RunsAsAdmin(); return; }
+        using var _ = mutex;
         if (!created)
         {
             // Nach einem Update wartet der neue Prozess, bis der alte beendet ist.
@@ -29,6 +33,7 @@ internal static class Program
             {
                 try { using var show = EventWaitHandle.OpenExisting(ShowEventName); show.Set(); }
                 catch (WaitHandleCannotBeOpenedException) { }
+                catch (UnauthorizedAccessException) { RunsAsAdmin(); }
                 return;
             }
         }
@@ -40,6 +45,14 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Task", e.Exception); e.SetObserved(); };
 
         Application.Run(new MainForm(autostarted: args.Contains(Util.Autostart.Flag)));
+    }
+
+    /// <summary>Das laufende Programm hat Adminrechte: von hier aus ist es nicht erreichbar, also wenigstens sagen, warum nichts aufgeht.</summary>
+    private static void RunsAsAdmin()
+    {
+        if (System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "de") Util.Tr.Set("en");
+        MessageBox.Show(Util.Tr.T("Der Materialmanager läuft schon, aber als Administrator. Bitte über das Symbol im Infobereich öffnen oder dort beenden und normal starten.",
+            "Materialmanager is already running, but as administrator. Open it from its icon in the notification area, or quit it there and start it normally."), AppTitle);
     }
 }
 

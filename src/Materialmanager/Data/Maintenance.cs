@@ -13,17 +13,28 @@ public static class Maintenance
     {
         var drop = d.Jobs.Count - max;
         if (drop <= 0) return;
-        foreach (var j in d.Jobs.Take(drop))
-        {
-            if (j.PrinterId is null || j.DurationSec is not > 0) continue;
-            var h = j.DurationSec.Value / 3600.0;
-            if (d.Printers.FirstOrDefault(p => p.Id == j.PrinterId) is { } pc) pc.TrimmedHours += h;
-            DateTime.TryParse(j.StartedAt, out var started);
-            foreach (var n in d.Nozzles.Where(n => n.State == "installed" && n.PrinterId == j.PrinterId
-                         && DateTime.TryParse(n.InstalledAt, out var since) && started >= since))
-                n.Hours = Math.Round(n.Hours + h, 2);
-        }
+        foreach (var j in d.Jobs.Take(drop)) KeepHours(d, j);
         d.Jobs.RemoveRange(0, drop);
+    }
+
+    /// <summary>Einen Druck aus dem Verlauf löschen. Hat ihn das Programm am Drucker gesehen, bleiben seine Stunden für Wartung
+    /// und Düsen; ein von Hand erfasster (vielleicht falscher) nimmt sie mit.</summary>
+    public static void DeleteJob(AppData d, string id)
+    {
+        if (d.Jobs.FirstOrDefault(j => j.Id == id) is not { } job) return;
+        if (job.StartedByApp || job.SeenAt != null || job.EndSeenAt != null || job.Percent != null) KeepHours(d, job);
+        d.Jobs.Remove(job);
+    }
+
+    private static void KeepHours(AppData d, PrintJob j)
+    {
+        if (j.PrinterId is null || j.DurationSec is not > 0) return;
+        var h = j.DurationSec.Value / 3600.0;
+        if (d.Printers.FirstOrDefault(p => p.Id == j.PrinterId) is { } pc) pc.TrimmedHours += h;
+        DateTime.TryParse(j.StartedAt, out var started);
+        foreach (var n in d.Nozzles.Where(n => n.State == "installed" && n.PrinterId == j.PrinterId
+                     && DateTime.TryParse(n.InstalledAt, out var since) && started >= since))
+            n.Hours = Math.Round(n.Hours + h, 2);
     }
 
     public sealed record State(MaintTask Task, double HoursSince, int DaysSince, double Ratio, bool Due);

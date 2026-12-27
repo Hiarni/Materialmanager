@@ -35,7 +35,6 @@ public static class Tr
     private static readonly (Regex, Func<Match, string>)[] Patterns =
     [
         (new(@"^Unbekannte Funktion: (.+)$"), m => $"Unknown function: {m.Groups[1].Value}"),
-        (new(@"^(.+): Die Adresse muss mit https:// beginnen\.$"), m => $"{m.Groups[1].Value}: The address must start with https://."),
         (new(@"^Zu dieser Marke gehören noch (\d+) Spulen?\. Erst diese löschen oder einer anderen Marke zuordnen\.$"),
             m => $"This brand still has {m.Groups[1].Value} spool(s). Delete them or assign them to another brand first."),
         (new(@"^Die Marke „(.+)“ gibt es schon\.$"), m => $"The brand “{m.Groups[1].Value}” already exists."),
@@ -129,6 +128,7 @@ public static class Tr
         ["Keine Verbindung zu GitHub."] = "No connection to GitHub.",
         ["Keine Verbindung zum Download-Server."] = "No connection to the download server.",
         ["Ein laufender Druck lässt sich nicht löschen."] = "A running print cannot be deleted.",
+        ["Die Kamera antwortet nicht."] = "The camera does not respond.",
         ["Die Kamera liefert keine Bilder mehr."] = "The camera stopped sending images.",
         ["Dieser Ordner ist in den Einstellungen eingerichtet und lässt sich hier nicht umbenennen, verschieben oder löschen."] = "This folder is set up in Settings and cannot be renamed, moved or deleted here.",
         ["Ein Ordner lässt sich nicht in sich selbst kopieren oder verschieben."] = "A folder cannot be copied or moved into itself.",
