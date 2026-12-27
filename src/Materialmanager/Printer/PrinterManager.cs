@@ -966,28 +966,30 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         return trays
             .Where(t => !used.Contains(t.Slot))
-            .Select(t => (t, score: (SameType(t.Type, f.Type) ? 0 : 1000) + Catalog.ColorDistance(t.Color, f.Color)))
+            // Stützmaterial („PLA-S“) nur dann in normales PLA, wenn keins eingelegt ist, und umgekehrt
+            .Select(t => (t, score: (SameType(t.Type, f.Type) ? 0 : 1000) + (IsSupport(t.Type) == IsSupport(f.Type) ? 0 : 200) + Catalog.ColorDistance(t.Color, f.Color)))
             .Where(x => x.score < 1000 + 60)
             .OrderBy(x => x.score)
             .Select(x => x.t)
             .FirstOrDefault();
     }
 
-    /// <summary>Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ nicht (Fasern), „PLA-S“ nicht (Stützmaterial), „PETG“ nicht zu „PET“.</summary>
+    /// <summary>Gleiches Material? „PLA Matte“ und „PLA-S“ passen zu „PLA“, „PLA-CF“ nicht (Fasern), „PETG“ nicht zu „PET“.</summary>
     public static bool SameType(string a, string b)
     {
         static string N(string s) => s.ToUpperInvariant().Replace("-", "").Replace(" ", "");
         var x = N(a); var y = N(b);
         if (x.Length == 0 || y.Length == 0) return true;
         var fx = Catalog.FamilyOf(a); var fy = Catalog.FamilyOf(b);
-        if (fx != null && fy != null) return fx == fy && Variant(x[fx.Length..]) == Variant(y[fy.Length..]);
+        if (fx != null && fy != null) return fx == fy && Fibre(x[fx.Length..]) == Fibre(y[fy.Length..]);
         return x == y || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
     }
 
-    /// <summary>Was ein Grundmaterial zu einem anderen macht: Kohlefaser, Glasfaser oder Stützmaterial („PLA-S“).</summary>
-    private static string Variant(string rest) =>
-        new[] { "CF", "GF" }.FirstOrDefault(f => rest.StartsWith(f, StringComparison.Ordinal) || rest.EndsWith(f, StringComparison.Ordinal))
-        ?? (rest == "S" ? "S" : "");
+    /// <summary>Kohle- und Glasfaser sind verschiedene Materialien.</summary>
+    private static string? Fibre(string rest) =>
+        new[] { "CF", "GF" }.FirstOrDefault(f => rest.StartsWith(f, StringComparison.Ordinal) || rest.EndsWith(f, StringComparison.Ordinal));
+
+    private static bool IsSupport(string type) => type.TrimEnd().EndsWith("-S", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Fehlt dem Druck noch die Verbrauchsliste aus der wirklich gedruckten Datei?</summary>
     public static bool NeedsPrinterFile(PrintJob j) =>

@@ -533,7 +533,7 @@ public sealed class RepairAndMaterialTests
     [InlineData("PC", "PCTG", false)]
     [InlineData("PC", "PC FR", true)]
     [InlineData("PA6-CF", "PA6 CF", true)]
-    [InlineData("PLA-S", "PLA", false)]
+    [InlineData("PLA-S", "PLA", true)]
     [InlineData("PLA-S", "PLA-S", true)]
     [InlineData("PLA Silk", "PLA", true)]
     [InlineData("PLA-CF", "PLA-GF", false)]
@@ -544,6 +544,17 @@ public sealed class RepairAndMaterialTests
     [InlineData("PETG-CF", "PETG", false)]
     public void MaterialsMatchLikeInTheInterface(string a, string b, bool same) =>
         Assert.Equal(same, PrinterManager.SameType(a, b));
+
+    [Fact]
+    public void SupportMaterialPrefersItsOwnSlot()
+    {
+        TrayState T(string slot, string type, string color) => new() { Slot = slot, Type = type, Color = color };
+        var trays = new List<TrayState> { T("ams:0:0", "PLA", "#FFFFFF"), T("ams:0:1", "PLA-S", "#EFE9D6") };
+        Assert.Equal("ams:0:1", PrinterManager.BestTray(trays, new FilamentUse { Id = 1, Type = "PLA-S", Color = "#FFFFFF" }, [])!.Slot);
+        Assert.Equal("ams:0:0", PrinterManager.BestTray(trays, new FilamentUse { Id = 1, Type = "PLA", Color = "#EFE9D6" }, [])!.Slot);
+        // Ohne eigenes Fach wie bisher das normale
+        Assert.Equal("ams:0:0", PrinterManager.BestTray([trays[0]], new FilamentUse { Id = 1, Type = "PLA-S", Color = "#000000" }, [])!.Slot);
+    }
 }
 
 

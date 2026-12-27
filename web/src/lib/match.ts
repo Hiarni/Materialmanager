@@ -20,15 +20,19 @@ const family = (raw: string) => {
   return families.find((f) => first.startsWith(f))
 }
 // Fasern direkt hinter dem Grundmaterial oder am Ende („PA6-CF“, „PLA Tough CF“), nicht mitten im Wort („PC FR“)
-// Kohle- und Glasfaser sind nicht dasselbe, „PLA-S“ ist Stützmaterial (wie PrinterManager.Variant)
-const variant = (rest: string) => rest.match(/^(CF|GF)/)?.[0] ?? rest.match(/(CF|GF)$/)?.[0] ?? (rest === 'S' ? 'S' : '')
+// Kohle- und Glasfaser sind nicht dasselbe
+const fibre = (rest: string) => rest.match(/^(CF|GF)/)?.[0] ?? rest.match(/(CF|GF)$/)?.[0]
+
+/** Stützmaterial („PLA-S“, Sorte „Support W“): passt zum Grundmaterial, aber lieber zu seinesgleichen (wie PrinterManager.BestTray) */
+const isSupport = (type: string, variant = '') => /-S\s*$/i.test(type) || /support/i.test(variant)
+export const supportGap = (a: string, b: string, variantA = '') => (isSupport(a, variantA) === isSupport(b) ? 0 : 200)
 
 /** Gleiches Material? „PLA Matte“ passt zu „PLA“, „PLA-CF“ aber nicht (Fasern, andere Düse), „PETG“ nicht zu „PET“. */
 export function sameType(a: string, b: string): boolean {
   const x = norm(a), y = norm(b)
   if (!x || !y) return true
   const fx = family(a), fy = family(b)
-  if (fx && fy) return fx === fy && variant(x.slice(fx.length)) === variant(y.slice(fy.length))
+  if (fx && fy) return fx === fy && fibre(x.slice(fx.length)) === fibre(y.slice(fy.length))
   return x === y || x.startsWith(y) || y.startsWith(x)
 }
 
@@ -72,7 +76,7 @@ export function matchStock(needs: FilamentUse[], spools: Spool[], tight = false)
     const candidates = active
       .filter((s) => sameType(s.material, need.type))
       .map((s) => ({ s, d: Math.min(...s.colors.map((c) => colorDistance(c, need.color))) }))
-      .sort((a, b) => a.d - b.d || (tight ? a.s.remaining - b.s.remaining : b.s.remaining - a.s.remaining))
+      .sort((a, b) => a.d + supportGap(a.s.material, need.type, a.s.variant) - b.d - supportGap(b.s.material, need.type, b.s.variant) || (tight ? a.s.remaining - b.s.remaining : b.s.remaining - a.s.remaining))
     const best = candidates.find((c) => c.d < 40 && c.s.remaining - (taken.get(c.s.id) ?? 0) >= need.grams) ?? candidates[0]
     if (!best) return { need, spool: null, enough: false, close: false }
     // Was andere Bedarfe schon von dieser Spule beanspruchen, fehlt diesem

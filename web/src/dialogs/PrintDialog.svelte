@@ -6,7 +6,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import type { FileEntry, ModelInfo, TrayState } from '../lib/types'
   import { duration, grams, fileStem, colorDistance } from '../lib/util'
-  import { sameType } from '../lib/match'
+  import { sameType, supportGap } from '../lib/match'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money, stageLabel } from '../lib/util'
@@ -77,7 +77,7 @@
       if (f.grams <= 0 && needs.length > 1) continue
       const best = trays
         .filter((t) => !used.has(t.slot))
-        .map((t) => ({ t, d: (sameType(t.type, f.type) ? 0 : 1000) + colorDistance(t.color, f.color) }))
+        .map((t) => ({ t, d: (sameType(t.type, f.type) ? 0 : 1000) + supportGap(t.type, f.type) + colorDistance(t.color, f.color) }))
         .sort((a, b) => a.d - b.d)[0]
       if (best && best.d < 1100) {
         next[f.id - 1] = best.t.slot
