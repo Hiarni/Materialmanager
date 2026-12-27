@@ -547,12 +547,12 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Mengen nur aus einer gleichnamigen Datei auf dem PC: sie kann älter oder anders geslict sein als die gedruckte.</summary>
     public static bool Provisional(PrintJob j) => !j.StartedByApp && !j.FileFetched && j.Filaments.Any(f => f.Grams > 0);
 
-    /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
     /// <summary>Muss die letzte Meldung neu am Druck gesichert werden? Eine Pause sofort: endet das Programm gleich danach,
     /// gälte ein in der Pause abgebrochener Druck sonst nach der Restzeit als fertig.</summary>
     public static bool SightingStale((DateTime At, bool Paused) stored, bool paused, DateTime now) =>
         stored.Paused != paused || now - stored.At > TimeSpan.FromMinutes(5);
 
+    /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
     public static Sighting? StoredSighting(string? seenAt, int? remainingMin, bool paused = false) =>
         DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0, paused) : null;
 
