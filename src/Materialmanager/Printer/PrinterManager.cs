@@ -774,10 +774,12 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Einen zu früh beendeten Druck wieder öffnen; was schon für ihn gebucht war, kommt zurück auf die Spule.</summary>
-    public static void Reopen(AppData d, PrintJob j, DateTime now)
+    public static void Reopen(AppData d, PrintJob j, DateTime now, int percent)
     {
-        // Die Zeit ohne Strom ist keine Druckzeit
-        if (DateTime.TryParse(j.EndedAt, out var stopped)) j.OffSec = (j.OffSec ?? 0) + (int)Math.Max(0, Since(stopped, now).TotalSeconds);
+        // Die Zeit ohne Strom ist keine Druckzeit. Ein nur vermutetes „fertig“ liegt nach dem Ausfall: dann zählt die letzte Meldung,
+        // außer der Drucker hat seither weitergedruckt
+        var from = j.Result == "finished" && percent <= j.Percent + 1 ? j.SeenAt ?? j.EndedAt : j.EndedAt;
+        if (DateTime.TryParse(from, out var stopped)) j.OffSec = (j.OffSec ?? 0) + (int)Math.Max(0, Since(stopped, now).TotalSeconds);
         if (j.Result == "finished" && d.FileNotes.FirstOrDefault(n => n.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase)) is { Printed: > 0 } note) note.Printed--;
         foreach (var id in d.Usage.Where(u => u.Kind == "print" && u.JobId == j.Id).Select(u => u.Id).ToList()) Inventory.DeleteUsageIn(d, id, true);
         (j.Result, j.EndedAt, j.EndSeenAt, j.DurationSec, j.ErrorCode, j.ErrorText) = ("running", null, null, null, null, null);
@@ -786,6 +788,9 @@ public sealed class PrinterManager : IAsyncDisposable
         // Die Mengen sind auf den gedruckten Anteil gekürzt: neu aus der Datei lesen
         j.Filaments.Clear();
     }
+
+    /// <summary>Liegt in einem schon benutzten Fach jetzt eine andere Spule? Gleich am Druck merken, _usedSlots übersteht keinen Neustart.</summary>
+    private bool SwappedWhileOff(PrintJob job) => _usedSlots.TryGetValue(job.Id, out var used) && SwitchedSpools(used.Keys, job.Filaments.Where(f => !f.Guessed));
 
     // Fortgesetzte Drucke, bei denen schon vor dem Ausfall die Spule gewechselt wurde
     private readonly ConcurrentDictionary<string, byte> _switchedBefore = new();
@@ -799,7 +804,7 @@ public sealed class PrinterManager : IAsyncDisposable
         {
             if (Interrupted(d, st, DateTime.Now) is not { } j) return;
             before = j.Filaments.ToList();
-            Reopen(d, j, DateTime.Now);
+            Reopen(d, j, DateTime.Now, st.Percent);
             job = System.Text.Json.JsonSerializer.Deserialize<PrintJob>(System.Text.Json.JsonSerializer.Serialize(j, Store.Json), Store.Json);
         });
         if (job == null) return null;
@@ -809,7 +814,7 @@ public sealed class PrinterManager : IAsyncDisposable
             _usedSlots.GetOrAdd(job.Id, _ => new()).TryAdd((f.Slot!, f.SpoolId), 0);
         if (job.SpoolSwitched) _switchedBefore[job.Id] = 0;
         if (job.FilePath != null) FillFilaments(job, job.FilePath, st, st.Mapping);
-        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) j.Filaments = job.Filaments; });
+        _store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == job.Id) is { } j) { j.Filaments = job.Filaments; j.SpoolSwitched |= SwappedWhileOff(job); } });
         Notify?.Invoke("job.updated", new { id = job.Id });
         if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
         Resume(p, st, job.Id);
@@ -1140,6 +1145,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     ended = j.Result != "running";
                     // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
                     if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments) || _switchedBefore.ContainsKey(jobId);
+                    else j.SpoolSwitched |= SwappedWhileOff(job);
                     // Anteil unbekannt: volle Mengen stehen lassen, es wird ohnehin nachgefragt (0 % hieße still nichts verbraucht)
                     if (ended && j.Result != "finished" && !shareUnknown && j.Percent is int pct)
                         foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);

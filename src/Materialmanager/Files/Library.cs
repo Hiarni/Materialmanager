@@ -829,6 +829,7 @@ public sealed class Library : IDisposable
             catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
             throw;
         }
+        finally { Release(part); }
     }
 
     /// <summary>Endung während des Kopierens. Eine eigene, nicht „.part“: das gilt als laufender Download von Firefox.</summary>
@@ -838,17 +839,33 @@ public sealed class Library : IDisposable
     public static bool IsCopyRest(string path) =>
         path.EndsWith(PartExt, StringComparison.OrdinalIgnoreCase) || path.Contains(PartExt + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Platz für die Kopie; ein alter Rest vom letzten Versuch weicht.</summary>
+    // Laufende Kopien: ihr Ziel ist kein alter Rest
+    private static readonly HashSet<string> _copying = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Platz für die Kopie, bis <see cref="Release"/> reserviert. Ein alter Rest vom letzten Versuch weicht, eine noch
+    /// laufende Kopie an dieselbe Stelle (zweimal gezogen) nie: sonst fehlten Dateien, und das Original würde danach gelöscht.</summary>
     private static string PartFor(string dst)
     {
-        var part = dst + PartExt;
-        try
-        {
-            if (Directory.Exists(part)) DeleteTree(part);
-            else if (File.Exists(part)) { File.SetAttributes(part, FileAttributes.Normal); File.Delete(part); }
-        }
-        catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
-        return Unique(part);
+        lock (_copying)
+            for (var i = 1; ; i++)
+            {
+                var part = dst + (i == 1 ? "" : $" ({i})") + PartExt;
+                if (_copying.Contains(part)) continue;
+                try
+                {
+                    if (Directory.Exists(part)) DeleteTree(part);
+                    else if (File.Exists(part)) { File.SetAttributes(part, FileAttributes.Normal); File.Delete(part); }
+                }
+                catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
+                if (Directory.Exists(part) || File.Exists(part)) continue;
+                _copying.Add(part);
+                return part;
+            }
+    }
+
+    private static void Release(string part)
+    {
+        lock (_copying) _copying.Remove(part);
     }
 
     /// <summary>Erst unter „….mmkopie“ kopieren, dann umbenennen: wird das Programm mittendrin beendet oder bricht das Netz ab,
@@ -863,6 +880,7 @@ public sealed class Library : IDisposable
             catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
             throw;
         }
+        finally { Release(part); }
     }
 
     /// <summary>Ordner endgültig löschen, auch mit schreibgeschützten Dateien darin (Directory.Delete bräche mittendrin ab).

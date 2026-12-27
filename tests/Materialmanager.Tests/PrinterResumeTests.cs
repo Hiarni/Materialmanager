@@ -32,7 +32,7 @@ public class PrinterResumeTests
         PrinterManager.BookIn(d, "j", d.Jobs[0].Filaments);
         Assert.Equal(940, d.Spools[0].Remaining);
         Assert.Same(d.Jobs[0], PrinterManager.Interrupted(d, St(), Noon));
-        PrinterManager.Reopen(d, d.Jobs[0], Noon);
+        PrinterManager.Reopen(d, d.Jobs[0], Noon, 60);
         Assert.Equal(600, d.Jobs[0].OffSec);
         // Das Buchungsfenster vom Ausfall ist noch offen: der laufende Druck lässt sich nicht buchen
         Assert.Throws<InvalidOperationException>(() => PrinterManager.BookIn(d, "j", [new JobFilament { SpoolId = "s", Grams = 60 }]));
@@ -48,7 +48,7 @@ public class PrinterResumeTests
         var d = Cut();
         (d.Jobs[0].Result, d.Jobs[0].FilePath, d.Jobs[0].SpoolSwitched) = ("finished", @"C:\W\Vase.3mf", true);
         d.FileNotes.Add(new FileNote { Path = @"C:\W\vase.3mf", Printed = 3 });
-        PrinterManager.Reopen(d, PrinterManager.Interrupted(d, St(), Noon)!, Noon);
+        PrinterManager.Reopen(d, PrinterManager.Interrupted(d, St(), Noon)!, Noon, 60);
         Assert.Equal((2, "running", true), (d.FileNotes[0].Printed, d.Jobs[0].Result, d.Jobs[0].SpoolSwitched));
     }
 
@@ -96,6 +96,37 @@ public class PrinterResumeTests
             Assert.Equal(["ganz.3mf"], Directory.GetFiles(Path.Combine(dir, "Projekt")).Select(Path.GetFileName));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task ASecondCopyToTheSamePlaceDoesNotDestroyTheRunningOne()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-zwei").FullName;
+        try
+        {
+            var src = Directory.CreateDirectory(Path.Combine(dir, "Projekt")).FullName;
+            for (var i = 0; i < 400; i++) File.WriteAllText(Path.Combine(src, $"{i:000}.stl"), "x");
+            var dst = Path.Combine(dir, "ziel");
+            var first = Task.Run(() => Materialmanager.Files.Library.CopyWhole(src, dst));
+            var part = dst + Materialmanager.Files.Library.PartExt;
+            while (!first.IsCompleted && !(Directory.Exists(part) && Directory.EnumerateFiles(part).Skip(20).Any())) await Task.Yield();
+            // Das Ziel gibt es dann schon: der zweite Lauf scheitert, der erste bleibt ganz
+            await Assert.ThrowsAnyAsync<IOException>(() => Task.Run(() => Materialmanager.Files.Library.CopyWhole(src, dst)));
+            await first;
+            Assert.Equal(400, Directory.GetFiles(dst).Length);
+            Assert.Equal(2, Directory.GetDirectories(dir).Length);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AfterAGuessedEndTheTimeWithoutPowerCountsFromTheLastReport()
+    {
+        PrintJob Job() => new() { Result = "finished", Percent = 60, SeenAt = "2026-12-27T07:00:00", EndedAt = "2026-12-27T09:00:00" };
+        var (same, later) = (Job(), Job());
+        PrinterManager.Reopen(new AppData(), same, Noon, 60);
+        PrinterManager.Reopen(new AppData(), later, Noon, 90);
+        Assert.Equal((5 * 3600, 3 * 3600), (same.OffSec, later.OffSec));
     }
 
     [Fact]
