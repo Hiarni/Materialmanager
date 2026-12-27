@@ -94,8 +94,10 @@ internal static class AppPaths
 
     private static string Root(Environment.SpecialFolder folder, string test)
     {
+        // Tests: eigener Ordner, nie die echten Daten. Nur aus dem eigenen Prozess setzbar, darum in jedem Bau aktiv
+        if (AppContext.GetData("Materialmanager.DataDir") is string { Length: > 0 } own) return Path.Combine(own, test);
 #if DEBUG
-        // Tests und Vorschau: eigener Ordner, nie die echten Daten
+        // Vorschau über die Umgebung
         if (Environment.GetEnvironmentVariable("MM_DATA_DIR") is { Length: > 0 } dir) return Path.Combine(dir, test);
 #endif
         return Path.Combine(Environment.GetFolderPath(folder), "Materialmanager");
