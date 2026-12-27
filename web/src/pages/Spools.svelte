@@ -196,6 +196,8 @@
     if (e.ctrlKey || e.metaKey) {
       toggle(x.id)
     } else if (e.shiftKey && lastClicked) {
+      // Erste Spule nicht mehr zu sehen (Filter, zugeklappte Gruppe): nur die angeklickte markieren
+      if (!order.some((y) => y.id === lastClicked)) lastClicked = x.id
       const ids = order.map((y) => y.id)
       const a = ids.indexOf(lastClicked), b = ids.indexOf(x.id)
       const next = new Set(selected)

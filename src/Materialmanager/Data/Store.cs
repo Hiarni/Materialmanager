@@ -401,6 +401,7 @@ public sealed class Store : IDisposable
     public void Dispose()
     {
         _timer.Dispose();
-        for (int i = 0; i < 3 && !Flush(); i++) Thread.Sleep(400);
+        // Nur lesend geöffnet: es gibt nichts zu speichern, also auch nichts abzuwarten
+        for (int i = 0; i < 3 && !_readOnly && !Flush(); i++) Thread.Sleep(400);
     }
 }

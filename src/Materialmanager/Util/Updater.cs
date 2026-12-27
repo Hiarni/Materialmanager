@@ -77,7 +77,8 @@ public sealed class Updater : IDisposable
     /// <summary>Fragt beim Spiegel von gyan.dev nach einem neueren ffmpeg; bei „Automatisch“ wird es gleich geladen.</summary>
     public async Task CheckFfmpegAsync(bool manual)
     {
-        if (FfState == "downloading") return;
+        // Gleiche Sperre wie beim Laden: eine Prüfung während eines Downloads zeigte sonst kurz einen falschen Stand
+        if (Interlocked.Exchange(ref _ffBusy, 1) == 1) return;
         SetFf("checking");
         try
         {
@@ -85,14 +86,17 @@ public sealed class Updater : IDisposable
             if (FfLatest is null) { SetFf("current"); return; }
             SetFf("available");
             var mode = _store.Read(d => d.Settings.FfmpegMode);
-            if (!manual && Mode == "auto" && mode != "custom") await InstallFfmpegAsync();
+            if (!manual && Mode == "auto" && mode != "custom") await InstallFfmpegOnceAsync();
         }
         catch (Exception ex)
         {
             Log.Info("ffmpeg", "Prüfung: " + ex.Message);
-            SetFf("error", ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zum Download-Server." : ex.Message);
+            SetFf("error", FfErrorText(ex));
         }
+        finally { Volatile.Write(ref _ffBusy, 0); }
     }
+
+    private static string FfErrorText(Exception ex) => ex is HttpRequestException or TaskCanceledException ? "Keine Verbindung zum Download-Server." : ex.Message;
 
     public async Task InstallFfmpegAsync()
     {
@@ -106,11 +110,11 @@ public sealed class Updater : IDisposable
 
     private async Task InstallFfmpegOnceAsync()
     {
-        if (_ffOffer is null) _ffOffer = await Ffmpeg.CheckAsync(_http);
-        if (_ffOffer is null || FfLatest is null) { SetFf("current"); return; }
-        SetFf("downloading");
         try
         {
+            if (_ffOffer is null) _ffOffer = await Ffmpeg.CheckAsync(_http);
+            if (_ffOffer is null || FfLatest is null) { SetFf("current"); return; }
+            SetFf("downloading");
             var progress = new InlineProgress<(long got, long total)>(p => { var old = FfProgress; FfProgress = p; if (Pct(old) != Pct(p)) Changed?.Invoke(); });
             await Ffmpeg.InstallAsync(_http, _ffOffer, progress);
             await Task.Run(() => Ffmpeg.Prune());
@@ -119,7 +123,7 @@ public sealed class Updater : IDisposable
         catch (Exception ex)
         {
             Log.Info("ffmpeg", "Laden fehlgeschlagen: " + ex.Message);
-            SetFf("error", ex.Message);
+            SetFf("error", FfErrorText(ex));
         }
     }
 

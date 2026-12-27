@@ -672,7 +672,8 @@ public sealed class AppHost : IAsyncDisposable
             });
             // Registry gesperrt: melden, aber Handy-Seite, Sprache und Oberfläche trotzdem anwenden (neue PIN meldet Handys ab)
             string? autostartError = null;
-            if (s.Autostart != autostartBefore)
+            // Auch beim Wiedereinschalten: gespeichert ist noch „an“, im Task-Manager aber abgeschaltet
+            if (s.Autostart != autostartBefore || changed?.Contains("autostart") == true)
                 try { Util.Autostart.Set(s.Autostart); }
                 catch (Exception ex)
                 {

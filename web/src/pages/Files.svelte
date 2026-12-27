@@ -208,7 +208,8 @@
       const n = new Set(selected)
       n.has(e.path) ? n.delete(e.path) : n.add(e.path)
       selected = n
-    } else if (ev.shiftKey && anchor) {
+    // Erste Datei nicht mehr zu sehen (Filter, anderer Ordner): wie ein normaler Klick, sonst wäre die Auswahl leer
+    } else if (ev.shiftKey && anchor && order.some((x) => x.path === anchor)) {
       const ids = order.map((x) => x.path)
       const a = ids.indexOf(anchor), b = ids.indexOf(e.path)
       selected = new Set(ids.slice(Math.min(a, b), Math.max(a, b) + 1))

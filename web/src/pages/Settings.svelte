@@ -366,9 +366,14 @@
   const updateMany = $derived(u && (u.state === 'available' || u.state === 'ready'))
 
   // ---- Start und Fenster
+  // Im Task-Manager abgeschaltet: der Schalter zeigt, was wirklich gilt
+  let autostartOff = $state(false)
+  call<{ on: boolean }>('autostart.state').then((r) => (autostartOff = app.data.settings.autostart && !r.on)).catch(() => {})
+  const autostart = $derived(s.autostart && !autostartOff)
   async function setAutostart(on: boolean) {
     try {
       await save({ autostart: on })
+      autostartOff = false
     } catch (e) {
       app.error(e)   // Registry gesperrt: der Schalter springt mit dem Nachladen zurück
       return
@@ -492,11 +497,11 @@
         <div class="panel box">
           <label class="line check-line">
             <div class="grow"><strong>{t('Mit Windows starten')}</strong><span class="muted small">{t('Startet nach der Anmeldung, damit fertige Drucke und knappe Spulen auch ohne offenes Fenster gemeldet werden.')}</span></div>
-            <input type="checkbox" class="toggle" checked={s.autostart} onchange={(e) => setAutostart((e.currentTarget as HTMLInputElement).checked)} />
+            <input type="checkbox" class="toggle" checked={autostart} onchange={(e) => setAutostart((e.currentTarget as HTMLInputElement).checked)} />
           </label>
-          <label class="line check-line sub" class:off={!s.autostart}>
+          <label class="line check-line sub" class:off={!autostart}>
             <div class="grow"><strong>{t('Im Hintergrund starten')}</strong><span class="muted small">{s.trayIcon ? t('Nur das Symbol im Infobereich, ohne Fenster.') : t('Minimiert in der Taskleiste.')}</span></div>
-            <input type="checkbox" class="toggle" disabled={!s.autostart} checked={s.startMinimized} onchange={(e) => save({ startMinimized: (e.currentTarget as HTMLInputElement).checked })} />
+            <input type="checkbox" class="toggle" disabled={!autostart} checked={s.startMinimized} onchange={(e) => save({ startMinimized: (e.currentTarget as HTMLInputElement).checked })} />
           </label>
           <label class="line check-line">
             <div class="grow"><strong>{t('Symbol im Infobereich')}</strong><span class="muted small">{t('Zeigt den Druckstatus. Klick öffnet das Fenster, Rechtsklick ein Menü mit „Beenden“.')}</span></div>
