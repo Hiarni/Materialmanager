@@ -41,7 +41,10 @@
       s.spoolWeight = brandWeight(e.brand) ?? e.spoolWeight
     }
     // Ein Refill sitzt auf einer Mehrwegspule: deren Gewicht gilt, nicht das aus der Liste
-    if (s.mount === 'refill') setRefill()
+    if (s.mount === 'refill') {
+      if (ed.isNew) ownWeight = s.spoolWeight   // für „Doch mit Spule“ gilt das neue Filament
+      setRefill()
+    }
     // Gewogen: der Rest folgt der Waage (bei gleichem Leergewicht meldet sich der Effekt unten nicht).
     // Nur vorbelegt: das Brutto folgt dem neuen Filament
     if (weighMode && gross === prefilled) prefill()

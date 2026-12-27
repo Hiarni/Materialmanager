@@ -345,8 +345,8 @@ public sealed class Store : IDisposable
         {
             // Auf der Platte liegt noch die unlesbare Datei: erst den geladenen Stand schreiben, sonst würde sie gesichert
             if (!_fileReadable) lock (_gate) _dirty = true;
-            Flush();
-            if (!_fileReadable) throw new IOException("Die Daten ließen sich gerade nicht speichern. Bitte gleich noch einmal versuchen.");
+            // Ging das Speichern nicht, läge in der Sicherung still der alte Stand
+            if (!Flush()) throw new IOException("Die Daten ließen sich gerade nicht speichern. Bitte gleich noch einmal versuchen.");
         }
         if (!File.Exists(_file)) return written;
         var dirs = new List<string> { AppPaths.Backups };
