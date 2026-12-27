@@ -183,12 +183,13 @@
   const costs = $derived(new Map(all.map((e) => [e.path, costOf(e)])))
   const costFor = (e: FileEntry) => (costs.has(e.path) ? costs.get(e.path)! : costOf(e))
 
-  // STL/OBJ-Vorschaubilder im Hintergrund rendern
+  // STL/OBJ-Vorschaubilder im Hintergrund rendern; überschriebene Dateien (neu aus dem CAD) noch einmal
+  const renderKey = (e: FileEntry) => `${e.path}|${e.modified}|${e.size}`
   $effect(() => {
-    const todo = entries.filter((e) => e.needsRender && !e.thumb && !rendering.has(e.path)).slice(0, 40)
+    const todo = entries.filter((e) => e.needsRender && !e.thumb && !rendering.has(renderKey(e))).slice(0, 40)
     untrack(() => {
       for (const e of todo) {
-        rendering.add(e.path)
+        rendering.add(renderKey(e))
         rendering = new Set(rendering)
         renderThumb(e.path)
           .then((data) => call<string>('files.saveThumb', { path: e.path, data }))
@@ -524,7 +525,7 @@
                   {#if e.isDir}
                     <div class="folder"><Icon name="folder" size={Math.round(tsize / 2.6)} stroke={1.1} /><span class="faint small num">{e.count ?? 0}</span></div>
                   {:else}
-                    <FileThumb entry={e} rendering={rendering.has(e.path)} />
+                    <FileThumb entry={e} rendering={rendering.has(renderKey(e))} />
                     {#if e.note?.favorite}<span class="fav"><Icon name="star" size={13} fill /></span>{/if}
                     {#if e.info?.filaments?.length}
                       <span class="dots">

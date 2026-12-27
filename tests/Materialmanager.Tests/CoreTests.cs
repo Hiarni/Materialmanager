@@ -159,6 +159,55 @@ public sealed class MovePathTests
     }
 
     [Fact]
+    public void DeletedFilesLeaveTheQueueOrder()
+    {
+        var d = new AppData();
+        d.Settings.QueueOrder.AddRange([@"C:\W\a.3mf", @"C:\W\b.3mf", @"C:\W\Teile\c.3mf"]);
+        Library.DropPaths(d, @"C:\W\A.3mf");
+        Library.DropPaths(d, @"C:\W\Teile");
+        Assert.Equal([@"C:\W\b.3mf"], d.Settings.QueueOrder);
+    }
+
+    [Fact]
+    public void MovedRecordingsAndTimelapsesStayReachable()
+    {
+        var d = new AppData();
+        d.Videos.Add(new VideoFile { Path = @"C:\Druck\Video\a.mp4" });
+        d.Jobs.Add(new PrintJob { Timelapse = @"C:\Druck\Video\t.mp4" });
+        Library.MovePaths(d, @"C:\Druck\Video", @"D:\Filme");
+        Library.MovePaths(d, @"D:\Filme\t.mp4", @"D:\Filme\neu.mp4");
+        Assert.Equal(@"D:\Filme\a.mp4", d.Videos[0].Path);
+        Assert.Equal(@"D:\Filme\neu.mp4", d.Jobs[0].Timelapse);
+    }
+
+    [Theory]
+    [InlineData("Deko usw.", "Deko usw")]
+    [InlineData("  a. . ", "a")]
+    [InlineData("v1.2.3mf", "v1.2.3mf")]
+    [InlineData("...", "")]
+    public void NamesEndLikeWindowsWritesThem(string typed, string name) => Assert.Equal(name, Library.CleanName(typed));
+
+    [Fact]
+    public void OneFileUnderTwoPathsIsNoCopy()
+    {
+        var dir = Directory.CreateTempSubdirectory("mm-same").FullName;
+        try
+        {
+            var real = Directory.CreateDirectory(Path.Combine(dir, "real")).FullName;
+            var a = Path.Combine(real, "a.3mf");
+            File.WriteAllText(a, "x");
+            File.WriteAllText(Path.Combine(dir, "b.3mf"), "x");
+            var junction = Path.Combine(dir, "link");
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{real}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!) p.WaitForExit();
+            Assert.True(Library.SameFile(a, Path.Combine(junction, "a.3mf")));
+            Assert.False(Library.SameFile(a, Path.Combine(dir, "b.3mf")));
+            Assert.False(Library.SameFile(a, Path.Combine(dir, "fehlt.3mf")));
+            Directory.Delete(junction);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void FolderMoveTakesNotesJobsAndQueueAlong()
     {
         var d = new AppData();

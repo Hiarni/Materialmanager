@@ -210,8 +210,10 @@ public sealed class Library : IDisposable
         foreach (var p in list)
             if (!InDownloads(p) || !File.Exists(p)) throw new InvalidOperationException("Diese Datei liegt nicht (mehr) im Download-Ordner.");
         if (target != "queue") return Move(list, target);
-        var moved = Move(list, S.QueueFolder);
-        _store.Write(d => AddToQueue(d.Settings, moved));
+        var moved = new List<string>();
+        // Scheitert eine (noch geöffnet), stehen die schon verschobenen trotzdem richtig in der Reihe
+        try { foreach (var p in list) moved.AddRange(Move([p], S.QueueFolder)); }
+        finally { if (moved.Count > 0) _store.Write(d => AddToQueue(d.Settings, moved)); }
         return moved;
     }
 
@@ -277,11 +279,41 @@ public sealed class Library : IDisposable
             if (others.Count == 0) continue;
             var mine = hashOf(path);
             if (mine == null) continue;
-            var same = others.FirstOrDefault(c => hashOf(c) == mine);
+            // Derselbe Ordner über zwei Pfade (Z:\ und \\nas\…): die Datei ist keine Kopie ihrer selbst, „Kopie entfernen“ löschte die einzige
+            var same = others.FirstOrDefault(c => hashOf(c) == mine && !SameFile(path, c));
             if (same != null) result[path] = same;
         }
         return result;
     }
+
+    /// <summary>Zwei Pfade, eine Datei? Verglichen wird die Kennung auf dem Datenträger. Nicht feststellbar heißt nein.</summary>
+    public static bool SameFile(string a, string b)
+    {
+        return Id(a) is { } x && Id(b) is { } y && x == y;
+
+        static (uint Volume, ulong Index)? Id(string path)
+        {
+            try
+            {
+                using var h = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
+                if (!GetFileInformationByHandle(h, out var i)) return null;
+                var index = ((ulong)i.IndexHigh << 32) | i.IndexLow;
+                return index == 0 ? null : (i.Volume, index);
+            }
+            catch { return null; }
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct FileIdInfo
+    {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out FileIdInfo info);
 
     private static long SafeLength(string p)
     {
@@ -625,11 +657,15 @@ public sealed class Library : IDisposable
 
     // ------------------------------------------------------------ Dateioperationen
 
+    /// <summary>Windows lässt Punkte und Leerzeichen am Ende weg („Deko usw.“ → „Deko usw“): gleich so merken, sonst passen
+    /// Projekte, Schlagwörter und Notizen nicht mehr zum Pfad.</summary>
+    public static string CleanName(string name) => name.Trim().TrimEnd('.', ' ');
+
     public string Rename(string path, string newName)
     {
         Guard(path);
         GuardNotRoot(path);
-        newName = newName.Trim();
+        newName = CleanName(newName);
         if (newName.Length == 0 || newName.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidOperationException("Der Name enthält Zeichen, die Windows nicht erlaubt.");
         var dir = System.IO.Path.GetDirectoryName(path)!;
@@ -679,7 +715,7 @@ public sealed class Library : IDisposable
                     }
                 }
             }
-            else if (copy) File.Copy(p, target);
+            else if (copy) CopyFile(p, target);
             else
             {
                 if (SameVolume(p, target)) File.Move(p, target);
@@ -702,7 +738,7 @@ public sealed class Library : IDisposable
     /// beiden Orten weg. Schreibschutz verhindert das Verschieben nicht (wie auf einem Laufwerk).</summary>
     public static void CopyThenDelete(string p, string target)
     {
-        File.Copy(p, target);
+        CopyFile(p, target);
         var attrs = File.GetAttributes(p);
         try
         {
@@ -778,11 +814,26 @@ public sealed class Library : IDisposable
     /// Versuch entstünde „Name (2)“.</summary>
     public static void CopyWhole(string src, string dst)
     {
-        try { CopyDir(src, dst); }
+        var part = Unique(dst + ".part");
+        try { CopyDir(src, part); Directory.Move(part, dst); }
         catch
         {
-            try { DeleteTree(dst); }
-            catch (Exception ex) { Log.Info("Kopieren", $"{dst}: {ex.Message}"); }
+            try { DeleteTree(part); }
+            catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
+            throw;
+        }
+    }
+
+    /// <summary>Erst unter „….part“ kopieren, dann umbenennen: wird das Programm mittendrin beendet oder bricht das Netz ab,
+    /// liegt unter dem echten Namen nie eine halbe Datei.</summary>
+    private static void CopyFile(string src, string dst)
+    {
+        var part = Unique(dst + ".part");
+        try { File.Copy(src, part); File.Move(part, dst); }
+        catch
+        {
+            try { if (File.Exists(part)) { File.SetAttributes(part, FileAttributes.Normal); File.Delete(part); } }
+            catch (Exception ex) { Log.Info("Kopieren", $"{part}: {ex.Message}"); }
             throw;
         }
     }
@@ -842,7 +893,7 @@ public sealed class Library : IDisposable
     public string NewFolder(string parent, string name)
     {
         Guard(parent);
-        name = name.Trim();
+        name = CleanName(name);
         if (name.Length == 0 || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
             throw new InvalidOperationException("Der Ordnername enthält Zeichen, die Windows nicht erlaubt.");
         var p = Unique(System.IO.Path.Combine(parent, name));
@@ -978,6 +1029,8 @@ public sealed class Library : IDisposable
         path = path.TrimEnd('\\');
         d.FileNotes.RemoveAll(n => n.Path.Equals(path, StringComparison.OrdinalIgnoreCase)
                                    || n.Path.StartsWith(Sep(path), StringComparison.OrdinalIgnoreCase));
+        // Auch aus der Reihenfolge: eine neue Datei desselben Namens käme sonst auf den alten Platz
+        d.Settings.QueueOrder.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase) || p.StartsWith(Sep(path), StringComparison.OrdinalIgnoreCase));
     }
 
     public static void MovePaths(AppData d, string from, string to)
@@ -994,7 +1047,8 @@ public sealed class Library : IDisposable
         d.FileNotes.RemoveAll(n => (n.Path.Equals(to, StringComparison.OrdinalIgnoreCase) || n.Path.StartsWith(Sep(to), StringComparison.OrdinalIgnoreCase))
                                    && !n.Path.Equals(from, StringComparison.OrdinalIgnoreCase) && !n.Path.StartsWith(Sep(from), StringComparison.OrdinalIgnoreCase));
         foreach (var n in d.FileNotes) n.Path = Map(n.Path)!;
-        foreach (var j in d.Jobs) j.FilePath = Map(j.FilePath);
+        foreach (var j in d.Jobs) (j.FilePath, j.Timelapse) = (Map(j.FilePath), Map(j.Timelapse));
+        foreach (var v in d.Videos) v.Path = Map(v.Path)!;
         foreach (var s in d.Scheduled) s.Path = Map(s.Path)!;
         for (int i = 0; i < d.Settings.QueueOrder.Count; i++)
             if (d.Settings.QueueOrder[i].StartsWith(Sep(from), StringComparison.OrdinalIgnoreCase))
@@ -1064,13 +1118,16 @@ public sealed class Library : IDisposable
         var moved = new List<string>();
         var list = QueueFilesOf(paths);
         if (list.Count == 0) throw new InvalidOperationException("In die Warteschlange können nur 3MF-, G-Code-, STL-, OBJ- oder STEP-Dateien.");
-        foreach (var p in list)
+        try
         {
-            if (LocationOf(p) == "queue") { moved.Add(p); continue; }
-            var copy = s.QueueMode == "copy" || !IsAllowed(p);
-            moved.AddRange(Move([p], s.QueueFolder, copy));
+            foreach (var p in list)
+            {
+                if (LocationOf(p) == "queue") { moved.Add(p); continue; }
+                var copy = s.QueueMode == "copy" || !IsAllowed(p);
+                moved.AddRange(Move([p], s.QueueFolder, copy));
+            }
         }
-        _store.Write(d => AddToQueue(d.Settings, moved));
+        finally { if (moved.Count > 0) _store.Write(d => AddToQueue(d.Settings, moved)); }
         return moved;
     }
 
@@ -1180,7 +1237,16 @@ public sealed class Library : IDisposable
         _watchers.Clear();
         try { RestartWatchersCore(); }
         finally { foreach (var w in old) w.Dispose(); }
+        // Ein Ordner ist wieder da (NAS hochgefahren) oder ein Wächter war ausgefallen: was inzwischen geschah, hat niemand gemeldet
+        var back = _missingRoots.Any(r => Directory.Exists(r));
+        _missingRoots = AllRootPaths().Where(r => !Directory.Exists(r)).ToList();
+        if (_disposed || (!back && !_watcherLost)) return;
+        _watcherLost = false;
+        try { _changeTimer.Change(500, Timeout.Infinite); } catch (ObjectDisposedException) { }
     }
+
+    private List<string> _missingRoots = [];
+    private volatile bool _watcherLost;
 
     private void RestartWatchersCore()
     {
@@ -1190,8 +1256,8 @@ public sealed class Library : IDisposable
         foreach (var r in AllRootPaths())
         {
             if (!Directory.Exists(r)) { missing = true; continue; }
-            // verschachtelte Wurzeln nur einmal überwachen
-            if (AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase))) continue;
+            // verschachtelte Wurzeln nur einmal überwachen; aus dem Ziel einer Verknüpfung (Junction) meldet der äußere Wächter nichts
+            if (!IsLink(r) && AllRootPaths().Any(o => !o.Equals(r, StringComparison.OrdinalIgnoreCase) && r.StartsWith(Sep(o), StringComparison.OrdinalIgnoreCase))) continue;
             try
             {
                 var w = new FileSystemWatcher(r) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024 };
@@ -1268,6 +1334,7 @@ public sealed class Library : IDisposable
     /// <summary>Wächter fällt aus (NAS weg, Netzwerk getrennt): in einer Minute alle neu aufsetzen.</summary>
     private void RestartWatchersLater()
     {
+        _watcherLost = true;
         if (Interlocked.Exchange(ref _restartPending, 1) == 1) return;
         Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ =>
         {
@@ -1275,6 +1342,11 @@ public sealed class Library : IDisposable
             if (_disposed) return;
             try { RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }
         });
+    }
+
+    private static bool IsLink(string dir)
+    {
+        try { return new DirectoryInfo(dir).LinkTarget != null; } catch { return false; }
     }
 
     private bool IsUnderRoots(string dir)

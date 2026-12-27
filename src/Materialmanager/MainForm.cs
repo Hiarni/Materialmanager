@@ -166,6 +166,20 @@ public sealed class MainForm : Form
         if (WindowState == FormWindowState.Minimized) WindowState = _lastShownState;
         Activate();
         Native.SetForegroundWindow(Handle);
+        if (_webGone) BeginInvoke(AskRestart);
+    }
+
+    private bool _webGone;
+    private bool _askingRestart;
+
+    private void AskRestart()
+    {
+        if (_askingRestart) return;
+        _askingRestart = true;
+        var yes = MessageBox.Show(this, Tr.T("Die Anzeige ist abgestürzt (WebView2). Das Programm neu starten? Deine Daten sind gespeichert.",
+            "The display has crashed (WebView2). Restart the program? Your data is saved."), Program.AppTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+        _askingRestart = false;
+        if (yes) RestartAfterUpdate();
     }
 
     /// <summary>Beendet wirklich (auch wenn „Schließen“ sonst nur in den Infobereich geht).</summary>
@@ -467,6 +481,14 @@ public sealed class MainForm : Form
                 // Die neue Seite weiß nichts von einer offenen Liveansicht: sie liefe sonst bis zum Programmende weiter
                 try { _host.Printers.StopAllCameras(); } catch (Exception ex) { Log.Error("Kamera", ex); }
                 try { core.Reload(); } catch (Exception ex) { Log.Error("WebView", ex); }
+            }
+            // Der ganze Browser ist weg: die Ansicht lässt sich nicht neu laden, nur mit dem Programm neu starten
+            else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                _ready = false;
+                _webGone = true;
+                try { _host.Printers.StopAllCameras(); } catch (Exception ex) { Log.Error("Kamera", ex); }
+                if (Visible) BeginInvoke(AskRestart);
             }
         };
         // Nur lesend (Datei gesperrt oder nicht zu sichern): nichts anfangen, was aufräumt oder schreibt.

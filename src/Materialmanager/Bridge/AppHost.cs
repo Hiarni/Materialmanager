@@ -1037,6 +1037,7 @@ public sealed class AppHost : IAsyncDisposable
                 try { File.Delete(part); } catch { }
                 throw;
             }
+            if (Library.LocationOf(local) == "queue") Store.Write(d => Library.AddToQueue(d.Settings, [local]));
             return local;
         });
         On("printer.print", async p =>
