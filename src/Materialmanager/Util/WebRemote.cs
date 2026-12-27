@@ -518,6 +518,8 @@ public sealed class WebRemote : IDisposable
     public static void SpoolActionIn(AppData d, string action, string id, double? gross, double? tare, string location)
     {
         if (action != "stocktake" && d.Spools.All(x => x.Id != id)) throw new InvalidOperationException("Diese Spule gibt es nicht mehr.");
+        // Die Ansicht am Handy kann älter sein; „Ist da“ holt eine Spule dagegen bewusst aus dem Archiv
+        if (action is "weigh" or "move" or "empty" && d.Spools.Any(x => x.Id == id && x.Status == "archived")) throw new InvalidOperationException("Diese Spule liegt inzwischen im Archiv.");
         if (gross is < 0 or > 20_000 || tare is < 0 or > 5_000 || gross is { } g && !double.IsFinite(g)) throw new InvalidOperationException("Dieses Gewicht kann nicht stimmen.");
         location = string.Concat(location.Where(c => !char.IsControl(c))).Trim();
         if (location.Length > 60) location = location[..60];

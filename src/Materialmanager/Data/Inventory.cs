@@ -20,7 +20,12 @@ public sealed class Inventory
             input.Remaining = existing.Remaining;
             input.LastUsedAt = existing.LastUsedAt;
         }
-        if (existing != null && opened != null) KeepAppChanges(input, opened, existing);
+        if (existing != null && opened != null)
+        {
+            KeepAppChanges(input, opened, existing);
+            // Am Handy mit anderem Leergewicht gewogen, während der Editor offen war (im Editor gewogen gilt dessen Gewicht)
+            if (!weighed && input.SpoolWeight == opened.SpoolWeight) input.SpoolWeight = existing.SpoolWeight;
+        }
         Normalize(input, existing?.Remaining ?? 0);
         input.UpdatedAt = Now.Iso();
         // Schon leer angelegt (z. B. aus einer Liste eingelesen): nicht als knappe Spule im Bestand führen
@@ -34,6 +39,7 @@ public sealed class Inventory
         input.Dryings = existing.Dryings;
         input.Log = existing.Log;
         input.KeptIn = existing.KeptIn;
+        input.CheckedAt = existing.CheckedAt;
         // Auf welcher Mehrwegspule ein Refill sitzt, weiß nur das Programm (leer gezählt, während der Editor offen war)
         if (input.Mount == "refill") input.EmptyFrom = existing.EmptyFrom;
         if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
@@ -175,6 +181,7 @@ public sealed class Inventory
                 c.RfidUuid = null;
                 c.EmptyFrom = null;
                 c.KeptIn = null;
+                c.CheckedAt = null;
                 if (asEntered)
                 {
                     // Sitzt die Kopie auf einer anderen Mehrwegspule, gilt deren Gewicht; das der ersten steht im Editor

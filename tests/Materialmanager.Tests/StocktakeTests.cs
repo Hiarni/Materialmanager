@@ -66,6 +66,36 @@ public class StocktakeTests
         Assert.Equal("a", Assert.Single(d.Stocktake.Items).SpoolId);
     }
 
+    [Fact]
+    public void ThePhoneDoesNotChangeArchivedSpools()
+    {
+        var d = Shelf();
+        d.Spools[0].Status = "archived";
+        foreach (var action in new[] { "weigh", "move", "empty" })
+            Assert.Throws<InvalidOperationException>(() => WebRemote.SpoolActionIn(d, action, "a", 700, null, "Keller"));
+        Assert.Equal((500d, "Regal", 0), (d.Spools[0].Remaining, d.Spools[0].Location, d.Usage.Count));
+    }
+
+    [Fact]
+    public void AnOpenEditorKeepsWhatThePhoneDid()
+    {
+        var d = Shelf();
+        Spool Copy() => JsonSerializer.Deserialize<Spool>(JsonSerializer.Serialize(d.Spools[0]))!;
+        var (opened, input) = (Copy(), Copy());
+        Stocktakes.StartIn(d, "Regal");
+        Stocktakes.CheckIn(d, "a", 630, 230);
+        var at = d.Spools[0].CheckedAt;
+        input.Notes = "neu";
+        var s = Inventory.SaveIn(d, input, 500, opened);
+        Assert.Equal((400d, 230d, at, "neu"), (s.Remaining, s.SpoolWeight, s.CheckedAt, s.Notes));
+        // Im Editor selbst geändert: das gilt
+        (opened, input) = (Copy(), Copy());
+        input.SpoolWeight = 210;
+        Assert.Equal(210, Inventory.SaveIn(d, input, 400, opened).SpoolWeight);
+        // Eine Kopie wurde nie bei einer Inventur gesehen
+        Assert.All(Inventory.DuplicateIn(d, "a", 1).Concat(Inventory.DuplicateIn(d, "a", 1, asEntered: true)), c => Assert.Null(c.CheckedAt));
+    }
+
     [Theory]
     [InlineData(400)]
     [InlineData(0)]

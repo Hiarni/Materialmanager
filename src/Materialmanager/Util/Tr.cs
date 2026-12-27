@@ -140,6 +140,7 @@ public static class Tr
         ["Die Daten ließen sich gerade nicht speichern. Bitte gleich noch einmal versuchen."] = "The data could not be saved just now. Please try again in a moment.",
         ["Diese Marke gibt es nicht mehr."] = "This brand no longer exists.",
         ["Diese Spule gibt es nicht mehr."] = "This spool no longer exists.",
+        ["Diese Spule liegt inzwischen im Archiv."] = "This spool has been archived in the meantime.",
         ["Diesen Eintrag gibt es nicht mehr."] = "This entry no longer exists.",
         ["Dieser Eintrag ist schon in den Bestand übernommen."] = "This entry has already been added to the inventory.",
         ["Unbekannter Zustand."] = "Unknown state.",
