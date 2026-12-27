@@ -899,6 +899,16 @@ public sealed class AfterGapTests
     }
 
     [Fact]
+    public void APauseIsStoredAtOnce()
+    {
+        var at = Now.AddMinutes(-1);
+        Assert.True(PrinterManager.SightingStale((at, false), true, Now));
+        Assert.True(PrinterManager.SightingStale((at, true), false, Now));
+        Assert.False(PrinterManager.SightingStale((at, true), true, Now));
+        Assert.True(PrinterManager.SightingStale((Now.AddMinutes(-6), true), true, Now));
+    }
+
+    [Fact]
     public void StopAtThePrinterStaysAsReported() =>
         Assert.Equal(("cancelled", false), PrinterManager.AfterGap("cancelled", "FAILED", 50, new PrinterManager.Sighting(Now.AddMinutes(-1), 120), gapOurs: true, Now));
 

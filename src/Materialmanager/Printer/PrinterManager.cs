@@ -55,7 +55,7 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _starting = new();
     /// <summary>Fremdes Druckende, zuerst gesehen um: erst nach 30 Sekunden gleichem Stand gilt es.</summary>
     private readonly ConcurrentDictionary<string, (string Key, DateTime At)> _endCandidate = new();
-    private readonly ConcurrentDictionary<string, DateTime> _seenStored = new();
+    private readonly ConcurrentDictionary<string, (DateTime At, bool Paused)> _seenStored = new();
     /// <summary>Je Druck: Versuche, seine Datei vom Drucker zu holen, und wann der letzte war.</summary>
     private readonly ConcurrentDictionary<string, (int Count, DateTime At)> _fetchTries = new();
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
@@ -403,11 +403,11 @@ public sealed class PrinterManager : IAsyncDisposable
                 // In der Vorbereitung nie: dort steht noch 0 % oder, bei Druckern mit Teilmeldungen (P1/A1), der Wert des
                 // vorigen Drucks. Beides würde den Neustart derselben Datei verdecken oder vortäuschen.
                 var beforeRunning = st.Stage is "PREPARE" or "SLICING";
-                // Fortschritt geändert, oder seit 5 Minuten nicht gesichert: die letzte Meldung soll einen Neustart überstehen
-                var stale = DateTime.Now - _seenStored.GetValueOrDefault(running) > TimeSpan.FromMinutes(5);
+                // Fortschritt oder Pause geändert, oder seit 5 Minuten nicht gesichert: die letzte Meldung soll einen Neustart überstehen
+                var stale = SightingStale(_seenStored.GetValueOrDefault(running), st.Stage == "PAUSE", DateTime.Now);
                 if (!beforeRunning && (_lastPercent.GetValueOrDefault(running, -1) != st.Percent || stale))
                 {
-                    _seenStored[running] = DateTime.Now;
+                    _seenStored[running] = (DateTime.Now, st.Stage == "PAUSE");
                     _lastPercent[running] = st.Percent;
                     var (jid, pct, at, rem, paused) = (running, st.Percent, (p.LastSeen ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm:ss"), st.RemainingMin, st.Stage == "PAUSE");
                     _store.WriteQuiet(d =>
@@ -548,6 +548,11 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool Provisional(PrintJob j) => !j.StartedByApp && !j.FileFetched && j.Filaments.Any(f => f.Grams > 0);
 
     /// <summary>Am Druck gesicherte letzte Meldung (übersteht einen Programmneustart).</summary>
+    /// <summary>Muss die letzte Meldung neu am Druck gesichert werden? Eine Pause sofort: endet das Programm gleich danach,
+    /// gälte ein in der Pause abgebrochener Druck sonst nach der Restzeit als fertig.</summary>
+    public static bool SightingStale((DateTime At, bool Paused) stored, bool paused, DateTime now) =>
+        stored.Paused != paused || now - stored.At > TimeSpan.FromMinutes(5);
+
     public static Sighting? StoredSighting(string? seenAt, int? remainingMin, bool paused = false) =>
         DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0, paused) : null;
 
