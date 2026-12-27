@@ -496,7 +496,7 @@ public sealed class WebRemote : IDisposable
 
     public static bool SpoolPath(string path) => path.StartsWith("/s/", StringComparison.Ordinal) && path.Length is > 3 and < 12 && path[3..].All(char.IsAsciiDigit);
 
-    /// <summary>Bestand fürs Handy: nur, was am Regal gebraucht wird, ohne Preise und Archiv.</summary>
+    /// <summary>Bestand fürs Handy: nur, was am Regal gebraucht wird, ohne Preise.</summary>
     public static object Spools(AppData d)
     {
         var slots = d.SlotLinks.Select(l => l.SpoolId).ToHashSet();
@@ -506,7 +506,8 @@ public sealed class WebRemote : IDisposable
             low = d.Settings.LowStockGrams,
             locations = d.Settings.Locations.Concat(d.Spools.Select(x => x.Location)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             stocktake = d.Stocktake is { } st ? new { st.Location, found = st.Items.Select(i => i.SpoolId).ToList() } : null,
-            spools = d.Spools.Where(x => x.Status != "archived").OrderBy(x => x.Number).Select(x => new
+            // Bei einer Inventur kann auch Archiviertes auftauchen; die Seite zeigt es nur, wenn man genau diese Nummer öffnet
+            spools = d.Spools.Where(x => x.Status != "archived" || d.Stocktake != null).OrderBy(x => x.Number).Select(x => new
             {
                 x.Id, x.Number, x.Brand, x.Material, x.Variant, x.ColorName, colors = x.Colors.ToList(), x.Remaining, x.NetWeight, x.SpoolWeight, x.Location, x.Status, x.LowStock, x.Mount,
                 loaded = slots.Contains(x.Id),

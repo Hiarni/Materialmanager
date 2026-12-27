@@ -75,6 +75,7 @@ public static class WebRemotePage
                 ["isEmpty"] = T("Spule ist leer", "Spool is empty"),
                 ["emptyAsk"] = T("Spule wirklich als leer eintragen?", "Really mark the spool as empty?"),
                 ["saved"] = T("Gespeichert", "Saved"),
+                ["archived"] = T("Liegt laut Bestand im Archiv.", "Archived according to your stock."),
                 ["readOnly"] = T("Ändern ist in den Einstellungen am PC ausgeschaltet.", "Changes are turned off in the settings on the PC."),
                 ["stock"] = T("Inventur", "Stocktake"),
                 ["stockAll"] = T("Inventur: ganzer Bestand", "Stocktake: all spools"),
@@ -319,7 +320,9 @@ async function loadSpools(){
 }
 // Am PC oder an einem zweiten Handy geändert: nachladen, aber nie unter einer Eingabe weg
 async function refresh(){
-  if(document.hidden||tab!=='spools'||!stock||$('#gr')?.value||/^(INPUT|SELECT)$/.test(document.activeElement?.tagName))return;
+  if(document.hidden||tab!=='spools')return;
+  if(!stock)return loadSpools();
+  if($('#gr')?.value||/^(INPUT|SELECT)$/.test(document.activeElement?.tagName))return;
   const was=JSON.stringify(stock);
   try{const n=await api('/api/spools');if(tab==='spools'&&JSON.stringify(stock)===was&&JSON.stringify(n)!==was&&!$('#gr')?.value){stock=n;renderSpools()}}catch{}
 }
@@ -338,15 +341,16 @@ function renderList(){
   $('#places').querySelectorAll('button').forEach(b=>b.onclick=()=>{place=b.dataset.l;renderList()});
   const words=$('#q').value.toLowerCase().split(/\s+/).filter(Boolean);
   const num=/^#?\d+$/.test($('#q').value.trim())?+$('#q').value.trim().replace('#',''):null;
-  const at=stock.spools.filter(s=>!place||same(s.location,place)||(st&&st.found.includes(s.id)));
+  const shelf=stock.spools.filter(s=>s.status!=='archived');
+  const at=shelf.filter(s=>!place||same(s.location,place)||(st&&st.found.includes(s.id)));
   // Eine eingetippte Nummer gilt überall, auch wenn die Spule laut Bestand woanders liegt
-  const hits=(num!=null?stock.spools:at).filter(s=>num!=null?String(s.number).startsWith(num):words.every(w=>`#${s.number} ${s.brand} ${kind(s)} ${s.colorName} ${s.location}`.toLowerCase().includes(w)))
+  const hits=(num!=null?stock.spools.filter(s=>s.status!=='archived'||s.number===num):at).filter(s=>num!=null?String(s.number).startsWith(num):words.every(w=>`#${s.number} ${s.brand} ${kind(s)} ${s.colorName} ${s.location}`.toLowerCase().includes(w)))
     .filter(s=>st&&num==null?s.status==='active'&&!s.loaded||st.found.includes(s.id):true)
     .sort((a,b)=>num!=null?(b.number===num)-(a.number===num)||a.number-b.number:st?st.found.includes(a.id)-st.found.includes(b.id)||a.number-b.number:(a.status==='empty')-(b.status==='empty')||a.number-b.number);
   const box=$('#stock');
   if(st){
     // Ganzer Bestand: gezählt wird alles, auch wenn gerade nur ein Ort gezeigt wird
-    const want=(st.location?at:stock.spools).filter(s=>s.status==='active'&&!s.loaded||st.found.includes(s.id)),have=want.filter(s=>st.found.includes(s.id)).length;
+    const want=(st.location?at:shelf).filter(s=>s.status==='active'&&!s.loaded||st.found.includes(s.id)),have=want.filter(s=>st.found.includes(s.id)).length;
     box.innerHTML=`<div class="card"><div class="top"><h2>${esc(st.location?S.stockAt.replace('{l}',st.location):S.stockAll)}</h2><span class="state">${S.stockCount.replace('{a}',have).replace('{b}',want.length)}</span></div><div class="bar" style="margin-top:10px"><i style="width:${want.length?have/want.length*100:0}%;background:var(--ok)"></i></div>${have===want.length&&have?`<p class="file" style="white-space:normal;margin:10px 0 0">${S.stockEnd}</p>`:''}</div>`;
   }else box.innerHTML=stock.can&&!$('#q').value?`<div class="btns" style="margin:0 0 8px"><button id="sst">${place?S.stockAt.replace('{l}',esc(place)):S.stockAll}</button></div>`:'';
   const sst=$('#sst');if(sst)sst.onclick=()=>{if(confirm(S.stockAsk.replace('{l}',place||S.all)))act({action:'stocktake',location:place})};
@@ -368,13 +372,13 @@ function renderOne(s){
     <div class="big"><b class="${isLow(s)?'low':''}">${g(s.remaining)}</b><span>${S.of.replace('{g}',g(s.netWeight))}</span></div>
     <div class="bar"><i style="width:${pct}%;background:${isLow(s)?'var(--warn)':'var(--amber)'}"></i></div>
     ${st&&stock.can?`<div class="btns"><button id="fnd" class="${f?'':'primary'}">${f?'✓ '+S.found:S.here}</button></div>`:''}</div>
-  ${stock.can?`<form class="card" id="wf"><h3>${S.weigh}</h3><div class="two"><label>${S.gross}<input class="f" id="gr" type="text" inputmode="decimal" autocomplete="off"></label><label>${S.tare}<input class="f" id="ta" type="text" inputmode="decimal" autocomplete="off" value="${Math.round(s.spoolWeight*10)/10}"></label></div>
+  ${!stock.can?`<p class="foot">${S.readOnly}</p>`:s.status==='archived'?`<p class="foot">${S.archived}</p>`:`<form class="card" id="wf"><h3>${S.weigh}</h3><div class="two"><label>${S.gross}<input class="f" id="gr" type="text" inputmode="decimal" autocomplete="off"></label><label>${S.tare}<input class="f" id="ta" type="text" inputmode="decimal" autocomplete="off" value="${Math.round(s.spoolWeight*10)/10}"></label></div>
     <div class="res" id="res"></div><button class="primary wide" id="sv" disabled>${S.saveRest}</button></form>
   <div class="card"><h3>${S.place}</h3><div class="chips wrap" id="mv">${stock.locations.map(l=>`<button aria-pressed="${same(l,s.location)}" data-l="${esc(l)}">${esc(l)}</button>`).join('')}<button id="ot">${S.otherPlace} …</button></div></div>
-  ${s.status==='active'?`<button class="danger wide" id="em">${S.isEmpty}</button>`:''}`:`<p class="foot">${S.readOnly}</p>`}`;
+  ${s.status==='active'?`<button class="danger wide" id="em">${S.isEmpty}</button>`:''}`}`;
   $('#bk').onclick=()=>go('/#spulen');
   if($('#fnd'))$('#fnd').onclick=e=>act({action:f?'uncheck':'check',id:s.id},e.target);
-  if(!stock.can)return;
+  if(!stock.can||s.status==='archived')return;
   const val=i=>{const v=$(i).value.trim().replace(',','.');return v&&isFinite(v)?+v:null};
   const calc=()=>{
     const a=val('#gr'),t=val('#ta')??s.spoolWeight,ok=a!=null&&a>=0&&t>=0;$('#sv').disabled=!ok;
@@ -390,8 +394,7 @@ function renderOne(s){
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden||$('#app').hidden)return;
-  // Gerade getippt: nichts unter den Fingern neu zeichnen
-  if(tab==='printers')load();else if(!['INPUT'].includes(document.activeElement?.tagName))loadSpools();
+  if(tab==='printers')load();else refresh();
 });
 fetch('/api/status').then(r=>show(r.ok)).catch(()=>show(false));
 </script>

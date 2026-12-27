@@ -67,6 +67,19 @@ public class StocktakeTests
     }
 
     [Fact]
+    public void ArchivedSpoolsReachThePhoneOnlyDuringAStocktake()
+    {
+        var d = Shelf();
+        d.Spools[0].Status = "archived";
+        int Sent() => JsonNode.Parse(JsonSerializer.Serialize(WebRemote.Spools(d)))!["spools"]!.AsArray().Count;
+        Assert.Equal(2, Sent());
+        Stocktakes.StartIn(d, "Regal");
+        Assert.Equal(3, Sent());
+        WebRemote.SpoolActionIn(d, "check", "a", null, null, "");
+        Assert.Equal("active", d.Spools[0].Status);
+    }
+
+    [Fact]
     public void ThePhoneDoesNotChangeArchivedSpools()
     {
         var d = Shelf();
