@@ -18,7 +18,10 @@
     // Ohne Eingabefeld und Hauptknopf (z. B. Löschen bestätigen) den Dialog selbst: sonst bleibt der Fokus
     // auf dem Knopf dahinter, Esc schließt nichts und Enter öffnet die Nachfrage ein zweites Mal
     const first = box?.querySelector<HTMLElement>('[autofocus], input, select, textarea, button.primary')
+    // Ein Dialog über einem anderen gibt den Fokus an diesen zurück, sonst bliebe Esc dort ohne Wirkung
+    const before = document.activeElement as HTMLElement | null
     ;(first ?? box)?.focus()
+    return () => { if (before?.isConnected && before.closest('.modal')) before.focus() }
   })
 
   function key(e: KeyboardEvent) {

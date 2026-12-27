@@ -20,6 +20,8 @@
   let gross = $state<number | null>(null)
   let typedWeight: number | null = null   // Leergewicht von Hand eingetippt: gilt für die Marke, auch wenn es der Standardwert ist
   let prefilled: number | null = null   // vom Programm eingesetzt: erst ein anderer Wert ist gewogen
+  let restBefore = 0   // Restmenge, aus der es vorbelegt wurde
+  let ownWeight: number | null = null   // Leergewicht vor dem Wechsel auf Refill
   let tags = $state(ed.spool.tags.join(', '))
   let activeColor = $state(0)
   let saving = $state(false)
@@ -42,7 +44,7 @@
     if (s.mount === 'refill') setRefill()
     // Gewogen: der Rest folgt der Waage (bei gleichem Leergewicht meldet sich der Effekt unten nicht).
     // Nur vorbelegt: das Brutto folgt dem neuen Filament
-    if (weighMode && gross === prefilled) gross = prefilled = grossNow()
+    if (weighMode && gross === prefilled) prefill()
     else fromGross()
     nameTouched = true
     activeColor = 0
@@ -51,7 +53,8 @@
 
   const catalog = $derived(app.info?.catalog)
   const mat = $derived(catalog?.materials.find((m) => m.name.toLowerCase() === s.material.trim().toLowerCase())
-    ?? catalog?.materials.find((m) => s.material.toUpperCase().replace(/[\s-]/g, '').startsWith(m.name.toUpperCase().replace(/[\s-]/g, ''))))
+    // Der längste passende Name: „PETG-CF Pro“ ist PETG-CF, nicht PETG
+    ?? catalog?.materials.filter((m) => s.material.toUpperCase().replace(/[\s-]/g, '').startsWith(m.name.toUpperCase().replace(/[\s-]/g, ''))).sort((a, b) => b.name.length - a.name.length)[0])
   const brands = $derived([...new Set([...BRAND_NAMES, ...app.data.brands.map((b) => b.name), ...app.data.spools.map((x) => x.brand).filter(Boolean)])].sort((a, b) => a.localeCompare(b)))
   const variants = $derived([...new Set([...VARIANTS, ...app.data.spools.map((x) => x.variant).filter(Boolean)])])
   const locations = $derived([...new Set([...app.data.settings.locations, ...app.data.spools.map((x) => x.location).filter(Boolean)])])
@@ -61,15 +64,25 @@
   })
 
   const grossNow = () => Math.round((s.remaining + s.spoolWeight) * 10) / 10
-  /** Gewogen: der Rest folgt aus Brutto minus Leergewicht. */
+  function prefill() {
+    restBefore = s.remaining
+    gross = prefilled = grossNow()
+  }
+  /** Gewogen: der Rest folgt aus Brutto minus Leergewicht. Nur vorbelegt: der Rest bleibt, das Brutto folgt dem Leergewicht. */
   function fromGross() {
-    if (weighMode && gross != null) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
+    if (!weighMode || gross == null) return
+    if (gross !== prefilled) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
+    else {
+      s.remaining = restBefore
+      gross = prefilled = grossNow()
+    }
   }
   $effect(fromGross)
 
   function toggleWeigh() {
     weighMode = !weighMode
-    gross = prefilled = weighMode ? grossNow() : null
+    if (weighMode) prefill()
+    else gross = prefilled = null
   }
 
   // Neue Spule: solange sie voll ist, geht die Restmenge mit
@@ -104,12 +117,20 @@
   // Ein geleertes Zahlenfeld ist null: so ließe sich nicht speichern
   // Refill: das Leergewicht ist das der Mehrwegspule, auf die es kommt (erste passende leere Spule, sonst bleibt es)
   function setRefill() {
+    if (s.mount !== 'refill') ownWeight = s.spoolWeight
     s.mount = 'refill'
     // Wie Shopping.TakeEmpty: vorhandene zuerst, darunter die eigene Marke
     const all = (app.data.emptySpools ?? []).filter((e) => e.reusable)
     const own = (e: { brand: string }) => e.brand.trim().toLowerCase() === s.brand.trim().toLowerCase()
     const reuse = all.find((e) => e.count > 0 && own(e)) ?? all.find((e) => e.count > 0) ?? all.find(own) ?? all[0]
     if (reuse && ed.isNew) s.spoolWeight = reuse.weight
+  }
+
+  /** Doch mit Spule: wieder das Gewicht der Marke oder das von vorher, nicht das der Mehrwegspule. */
+  function setSpool() {
+    if (s.mount === 'refill' && ed.isNew && ownWeight != null && typedWeight !== s.spoolWeight) s.spoolWeight = brandWeight(s.brand) ?? ownWeight
+    ownWeight = null
+    s.mount = 'spool'
   }
 
   // Wie Inventory.TakeEmptyFor: nur ein volles Refill, das neu ist oder eben erst eines wird, nimmt eine leere Mehrwegspule
@@ -252,7 +273,7 @@
           <div class="field span2">
             <span>{t('Gekauft als')}</span>
             <div class="seg mount-seg" role="group" aria-label={t('Gekauft als')}>
-              <button type="button" class:on={(s.mount ?? 'spool') === 'spool'} onclick={() => (s.mount = 'spool')}><Icon name="spool" size={15} /> {t('Mit Spule')}</button>
+              <button type="button" class:on={(s.mount ?? 'spool') === 'spool'} onclick={setSpool}><Icon name="spool" size={15} /> {t('Mit Spule')}</button>
               <button type="button" class="refill-opt" class:on={s.mount === 'refill'} onclick={setRefill}><Icon name="refill" size={15} /> {t('Refill ohne Spule')}</button>
             </div>
             {#if s.mount === 'refill'}<small>{t('Sitzt auf einer Mehrwegspule; als Leergewicht gilt deren Gewicht.')}{takesEmpty ? ' ' + t('Eine leere Mehrwegspule wird dabei abgezogen.') : ''}</small>{/if}
