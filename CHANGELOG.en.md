@@ -8,6 +8,73 @@
 
 </div>
 
+## 1.1.0
+
+- Brands: favourites always come first, the brand field lists all brands and adds a new one right there with “Add manufacturer”
+- Empty refill spools: their own tab in stock, counted per brand; spools that run empty count on their own, a new refill takes one away again
+- Nozzles have their own place in the sidebar, downloads are in the folder list of the print files
+- Power cut: a resumed print stays one print; if the printer was off in between, the app asks whether the print finished
+- Queue: sent plans can be removed, waiting ones show the reason
+- ffmpeg only comes in a checked version with a fixed checksum
+- 47 bug fixes
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-47.svg" alt="47 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | “Weigh instead” without entering a value no longer changes the remaining amount |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Switching from refill back to “With spool” restores the previous empty weight |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Materials with longer names (such as PETG-CF Pro) get the right temperatures |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | An emptied scale field no longer sets the rest to 0 |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | A zeroed scale and a too small net weight no longer distort amounts |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Deleting a drying entry restores the previous date |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | If the print file arrives exactly when the print ends, usage is no longer booked and asked for as well |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A paused print that was cancelled at the printer while the PC was off no longer counts as finished |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If the printed share is unknown, the app asks instead of silently booking 0 g |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A new print no longer takes over progress and remaining time of the previous one (P1 and A1) |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Carbon and glass fibre count as different materials, support material gets its own slot first |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A manually chosen slot stays, a failed print only counts the printed time |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A print resumed after a power cut stays one print and is not booked twice |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A scheduled print survives closing the program while uploading and its start |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A guessed slot is no longer booked automatically, a manual K value stays |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Prints started from storage without a name are detected |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Time without power does not count as printing time, a spool swap meanwhile is noticed |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If the printer was off in between, the app asks whether the print finished |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | A sleeping NAS no longer holds up printer messages when a print starts |
+| <picture><img src="https://img.shields.io/badge/Schedule-14B8A6?style=flat-square" alt="Schedule"></picture> | If the same file had finished before, a rejected scheduled print no longer counts as started |
+| <picture><img src="https://img.shields.io/badge/Schedule-14B8A6?style=flat-square" alt="Schedule"></picture> | If another print is just being started, the scheduled one waits instead of failing |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | Tidying the queue on a NAS no longer holds up printer messages |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | Support material is not confused with regular filament, fast reordering stays in order |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | Sent plans can be removed, waiting ones show the reason |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | The insert line is right when dragging down, rows wrap cleanly in a small window |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Typing quickly in search no longer starts a full scan for every letter |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | An interrupted copy no longer leaves half a file |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | The same folder under two paths is no duplicate, the list is right after the NAS returns |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | Recordings and timelapses stay linked when moved |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | When moving to another drive the original is only removed once everything is copied |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | A download folder on the NAS refreshes once it is back |
+| <picture><img src="https://img.shields.io/badge/Camera-EC4899?style=flat-square" alt="Camera"></picture> | A silent camera is reported instead of waiting forever |
+| <picture><img src="https://img.shields.io/badge/Recording-EC4899?style=flat-square" alt="Recording"></picture> | Recordings of a printer that no longer exists are cleaned up |
+| <picture><img src="https://img.shields.io/badge/Statistics-10B981?style=flat-square" alt="Statistics"></picture> | A running file no longer appears twice in the timeline, reversals no longer distort usage |
+| <picture><img src="https://img.shields.io/badge/Maintenance-F97316?style=flat-square" alt="Maintenance"></picture> | Deleted prints keep their operating hours |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | After closing a window on top of another, Esc also works in the window below |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Shift+click no longer loses the selection when the first row is hidden |
+| <picture><img src="https://img.shields.io/badge/Interface-8B5CF6?style=flat-square" alt="Interface"></picture> | Esc and Tab work in every dialog, dialogs stay open on errors |
+| <picture><img src="https://img.shields.io/badge/Settings-64748B?style=flat-square" alt="Settings"></picture> | “Start with Windows” shows when it is disabled in Task Manager |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | ffmpeg: clear message without a connection, no wrong state while downloading |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | ffmpeg only comes in an approved version with a fixed checksum |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | “Back up now” after a restored state saves the good data instead of the damaged file |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | “Back up now” now reports when the data could not be saved just then |
+| <picture><img src="https://img.shields.io/badge/Data-64748B?style=flat-square" alt="Data"></picture> | Numbers with three decimals in the English CSV export are no longer read back as thousands |
+| <picture><img src="https://img.shields.io/badge/Data-64748B?style=flat-square" alt="Data"></picture> | Notice when saving keeps failing |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | If WebView2 is missing, the app really exits instead of running on invisibly |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | A crashed display offers to restart |
+
+</details>
+
 ## 1.0.1
 
 - 71 bug fixes, no new features

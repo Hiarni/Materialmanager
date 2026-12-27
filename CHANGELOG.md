@@ -8,6 +8,73 @@
 
 </div>
 
+## 1.1.0
+
+- Marken: Favoriten stehen immer oben, das Markenfeld zeigt alle Marken und legt mit „Hersteller anlegen“ gleich eine neue an
+- Leere Refill-Spulen: eigener Reiter im Bestand, je Marke gezählt; leer gewordene Spulen zählen von selbst mit, ein neues Refill nimmt eine wieder weg
+- Düsen haben einen eigenen Platz in der Seitenleiste, die Downloads stehen in der Ordnerliste der Druckdateien
+- Stromausfall: Ein fortgesetzter Druck bleibt ein Druck; war der Drucker zwischendurch aus, fragt das Programm, ob der Druck fertig wurde
+- Warteschlange: Geschickte Pläne lassen sich entfernen, bei wartenden steht der Grund dabei
+- ffmpeg kommt nur noch in einer geprüften Fassung mit fester Prüfsumme
+- 47 Fehlerbehebungen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-47.svg" alt="47 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | „Lieber wiegen“ ohne Eingabe verändert die Restmenge nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Von Refill zurück auf „Mit Spule“ gilt wieder das Leergewicht von vorher |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Materialien mit längerem Namen (z. B. PETG-CF Pro) bekommen die richtigen Temperaturen |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Geleertes Waagenfeld setzt den Rest nicht auf 0 |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Genullte Waage und zu kleines Nettogewicht verfälschen keine Mengen mehr |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Gelöschte Trocknung holt das Datum davor zurück |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Kommt die Druckdatei genau beim Druckende an, wird nicht gebucht und zusätzlich nachgefragt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein pausierter Druck, der bei ausgeschaltetem PC am Drucker abgebrochen wurde, gilt nicht mehr als fertig |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ist der gedruckte Anteil unbekannt, fragt das Programm nach, statt still 0 g zu buchen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein neuer Druck übernimmt nicht mehr Fortschritt und Restzeit des vorigen (P1 und A1) |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Kohle- und Glasfaser gelten als verschiedene Materialien, Stützmaterial bekommt zuerst sein eigenes Fach |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Von Hand gewähltes Fach bleibt stehen, Fehldruck zählt nur die gedruckte Zeit |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Nach einem Stromausfall fortgesetzter Druck bleibt ein Druck und wird nicht doppelt gebucht |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Geplanter Druck übersteht das Programmende beim Hochladen und den Programmstart |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Geratenes Fach wird nicht mehr von selbst gebucht, K-Wert von Hand bleibt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Vom Speicher gestartete Drucke ohne Namen werden erkannt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ausfallzeit zählt nicht als Druckzeit, Spulentausch während des Ausfalls fällt auf |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | War der Drucker zwischendurch aus, fragt das Programm, ob der Druck fertig wurde |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Ein schlafendes NAS hält beim Druckstart die Druckermeldungen nicht mehr auf |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | War dieselbe Datei schon einmal fertig, gilt ein abgelehnter geplanter Druck nicht mehr als gestartet |
+| <picture><img src="https://img.shields.io/badge/Zeitplan-14B8A6?style=flat-square" alt="Zeitplan"></picture> | Startet gerade ein anderer Druck, wartet der geplante, statt zu scheitern |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Aufräumen der Warteschlange auf einem NAS hält die Meldungen des Druckers nicht mehr auf |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Stützmaterial wird nicht mit normalem verwechselt, schnelles Umsortieren überholt sich nicht |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Geschickte Pläne lassen sich entfernen, bei wartenden steht der Grund |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Einfügelinie stimmt auch beim Ziehen nach unten, Zeilen brechen im kleinen Fenster sauber um |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Schnelles Tippen in der Suche startet nicht mehr für jeden Buchstaben einen vollen Durchlauf |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Abgebrochenes Kopieren lässt keine halbe Datei stehen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Derselbe Ordner über zwei Pfade gilt nicht als doppelt, Liste stimmt nach der Rückkehr des NAS |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Aufnahmen und Zeitraffer bleiben beim Verschieben verknüpft |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Beim Verschieben auf ein anderes Laufwerk geht das Original erst weg, wenn alles kopiert ist |
+| <picture><img src="https://img.shields.io/badge/Downloads-0EA5E9?style=flat-square" alt="Downloads"></picture> | Download-Ordner auf dem NAS aktualisiert sich nach der Rückkehr |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | Eine stumme Kamera wird gemeldet statt ewig zu warten |
+| <picture><img src="https://img.shields.io/badge/Aufnahme-EC4899?style=flat-square" alt="Aufnahme"></picture> | Aufnahmen eines nicht mehr vorhandenen Druckers werden aufgeräumt |
+| <picture><img src="https://img.shields.io/badge/Statistik-10B981?style=flat-square" alt="Statistik"></picture> | Laufende Datei steht nicht mehr doppelt im Zeitplan, Rückbuchungen verfälschen den Verbrauch nicht |
+| <picture><img src="https://img.shields.io/badge/Wartung-F97316?style=flat-square" alt="Wartung"></picture> | Gelöschte Drucke behalten ihre Betriebsstunden |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Nach dem Schließen eines Fensters über einem anderen wirkt Esc auch im Fenster darunter |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Umschalt+Klick verliert die Markierung nicht mehr, wenn die erste Zeile ausgeblendet ist |
+| <picture><img src="https://img.shields.io/badge/Oberfl%C3%A4che-8B5CF6?style=flat-square" alt="Oberfläche"></picture> | Esc und Tab wirken in jedem Dialog, Dialoge bleiben bei einem Fehler offen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-64748B?style=flat-square" alt="Einstellungen"></picture> | „Mit Windows starten“ zeigt, wenn es im Task-Manager abgeschaltet ist |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | ffmpeg: verständliche Meldung ohne Verbindung, kein falscher Zustand während des Ladens |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | ffmpeg kommt nur noch in einer freigegebenen Fassung mit fester Prüfsumme |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | „Jetzt sichern“ nach einem wiederhergestellten Stand sichert die guten Daten statt der kaputten Datei |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | „Jetzt sichern“ meldet jetzt, wenn die Daten gerade nicht gespeichert werden konnten |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Zahlen mit drei Nachkommastellen im englischen CSV-Export werden beim Einlesen nicht mehr zu Tausendern |
+| <picture><img src="https://img.shields.io/badge/Daten-64748B?style=flat-square" alt="Daten"></picture> | Hinweis, wenn das Speichern dauerhaft scheitert |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Fehlt WebView2, beendet sich das Programm wirklich, statt unsichtbar weiterzulaufen |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Abgestürzte Anzeige bietet den Neustart an |
+
+</details>
+
 ## 1.0.1
 
 - 71 Fehlerbehebungen, keine neuen Funktionen

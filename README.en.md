@@ -37,23 +37,23 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | Area | What it does |
 |---|---|
 | **Spools** | Sorted by brand and type (Bambu Lab → PLA Basic → spools) or all at once, as shelf or table. Remaining grams and metres, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
-| **Brands** | Create your own with shop link, notes and types; a new brand also appears on its own with its first spool. Missing types from the filament list are one click away |
+| **Brands** | Create your own with shop link, notes and types; a new brand also appears on its own with its first spool. Favourites always come first, also when picking a brand. Missing types from the filament list are one click away |
 | **Filament list** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from. One shop link per spool, “Reorder” opens it |
 | **Running low** | Warning limit for all or per spool, forecast of when a sort runs out, low spools onto the shopping list with one click |
 | **Shopping list** | What to buy next: brand, type, colour, quantity, price, shop link and priority, grouped by shop, brand or material, open, ordered and bought; bought items become spools in stock |
 | **Refill or spool** | Every spool and entry is either on a spool or a refill without one; refills stand out at once by colour and shape. Warning when more refills are coming than empty reusable spools are at hand |
-| **Empty spools** | Count empty spools with kind, empty weight and location, reusable spools for refills; keep spools printed empty with one click |
+| **Empty refill spools** | Their own tab in stock, counted per brand: a spool that runs empty counts on its own, a new refill takes one away again. Can be added by hand with kind, empty weight and location |
 | **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
-| **Print files** | One section with three tabs: archive, queue and downloads |
+| **Print files** | One section with two tabs: archive and queue; the downloads are in the folder list next to it |
 | **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, projects and tags, cost per file, duplicate files detected by content, list with selectable columns |
-| **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive |
+| **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive; waiting prints show the reason |
 | **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
 | **Printer** | Live status, temperatures, AMS slots linked to spools and K-value, pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check, printer errors (HMS) as plain text |
 | **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
 | **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; notifications to your phone via ntfy or Telegram |
-| **Nozzles** | Installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
-| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; after a spool change or with an unclear amount the app asks; without a printer via “Printed” |
+| **Nozzles** | Own section in the sidebar: installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
+| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; after a spool change or with an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
@@ -68,7 +68,7 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 </tr>
 <tr>
 <td><img src="docs/screenshots/shopping.png" alt="Shopping list with refills"></td>
-<td><img src="docs/screenshots/emptyspools.png" alt="Empty spools"></td>
+<td><img src="docs/screenshots/emptyspools.png" alt="Empty refill spools by brand"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/nozzles.png" alt="Nozzles and hotends"></td>
@@ -96,7 +96,7 @@ Turn on **LAN mode** and **developer mode** on the printer, then enter IP addres
 - Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
 - Without a connection everything works except live status, camera, recordings and printing directly. Usage is then booked via “Printed” in the queue.
 
-For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Settings → Programs**.
+For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev, a checked version with a fixed checksum) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Settings → Programs**.
 
 ## What works and what doesn't
 
@@ -111,7 +111,7 @@ GNU General Public License v3.0, see [LICENSE](LICENSE). ffmpeg (GPL-3.0, build 
 
 ## Building
 
-Requirements: .NET 10 SDK, Node.js. For the bundled ffmpeg create `ffmpeg\ffmpeg-bundle.zip` with `ffmpeg.exe` and `version.txt` (the workflow builds it from the gyan.dev essentials build); without it the app uses an installed ffmpeg. The setup is built by Inno Setup 6 from `installer\Materialmanager.iss`.
+Requirements: .NET 10 SDK, Node.js. For the bundled ffmpeg create `ffmpeg\ffmpeg-bundle.zip` with `ffmpeg.exe` and `version.txt` (the workflow builds it from the gyan.dev essentials build, version and checksum are in `ffmpeg-version.json`); without it the app uses an installed ffmpeg. The setup is built by Inno Setup 6 from `installer\Materialmanager.iss`.
 
 ```powershell
 cd web

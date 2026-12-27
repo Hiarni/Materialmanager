@@ -37,23 +37,23 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 | Bereich | Was es tut |
 |---|---|
 | **Spulen** | Nach Marke und Sorte geordnet (Bambu Lab → PLA Basic → Spulen) oder alle auf einmal, als Regal oder Tabelle. Rest in Gramm und Metern, Wiegen mit Leergewicht je Marke, Orte, Preise, Etiketten mit QR-Code, CSV-Export und -Import |
-| **Marken** | Selbst anlegen mit Shop-Link, Notizen und eigenen Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule. Fehlende Sorten aus der Filament-Liste mit einem Klick anlegen |
+| **Marken** | Selbst anlegen mit Shop-Link, Notizen und eigenen Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule. Favoriten stehen immer oben, auch in der Markenauswahl. Fehlende Sorten aus der Filament-Liste mit einem Klick anlegen |
 | **Filament-Liste** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen. Je Spule ein Shop-Link, „Nachkaufen“ öffnet ihn |
 | **Wird knapp** | Warngrenze für alle oder je Spule, Prognose, wann eine Sorte leer ist, knappe Spulen mit einem Klick auf die Einkaufsliste |
 | **Einkaufsliste** | Was als Nächstes gekauft wird: Marke, Sorte, Farbe, Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material, offen, bestellt und gekauft; Gekauftes wird zur Spule im Bestand |
 | **Refill und Spule** | Jede Spule und jeder Eintrag ist entweder mit Spule oder Refill ohne Spule; Refills fallen sofort durch Farbe und Form auf. Warnung, wenn mehr Refills kommen, als leere Mehrwegspulen da sind |
-| **Leere Spulen** | Leere Spulen mit Art, Leergewicht und Lagerort zählen, Mehrwegspulen für Refills; leer gedruckte Spulen mit einem Klick aufheben |
+| **Leere Refill-Spulen** | Eigener Reiter im Bestand, je Marke gezählt: Wird eine Spule leer, zählt sie von selbst mit, ein neues Refill nimmt eine wieder weg. Von Hand mit Art, Leergewicht und Lagerort ergänzbar |
 | **Trocknen** | Protokoll je Spule, Erinnerung nach offenen Tagen je nach Material, Feuchte im AMS |
-| **Druckdateien** | Ein Bereich mit drei Reitern: Archiv, Warteschlange und Downloads |
+| **Druckdateien** | Ein Bereich mit zwei Reitern: Archiv und Warteschlange; die Downloads stehen in der Ordnerliste daneben |
 | **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen, Liste mit wählbaren Spalten |
-| **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv |
+| **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv; bei wartenden Drucken steht der Grund |
 | **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis |
 | **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert, Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse, Fehlermeldungen (HMS) als verständlicher Text |
 | **Zeitplan** | Eine Datei zu einer Uhrzeit starten; vorher wird geprüft, ob der Drucker frei ist und nichts mehr auf der Platte liegt |
 | **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
 | **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Hinweise aufs Handy über ntfy oder Telegram |
-| **Düsen** | Eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
-| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt; ohne Drucker über „Gedruckt“ |
+| **Düsen** | Eigener Bereich in der Seitenleiste: eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
+| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
 | **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
 | **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
@@ -68,7 +68,7 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 </tr>
 <tr>
 <td><img src="docs/screenshots/shopping.png" alt="Einkaufsliste mit Refills"></td>
-<td><img src="docs/screenshots/emptyspools.png" alt="Leere Spulen"></td>
+<td><img src="docs/screenshots/emptyspools.png" alt="Leere Refill-Spulen nach Marke"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/nozzles.png" alt="Düsen und Hotends"></td>
@@ -96,7 +96,7 @@ Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in de
 - Ob die **H3C** den Entwicklermodus wie H2D und H2C anbietet, ist noch nicht bestätigt.
 - Ohne Verbindung geht alles außer Live-Status, Kamera, Aufnahmen und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
 
-Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build von gyan.dev) und hält es über das Programm-Update aktuell. Wer schon ein ffmpeg installiert hat, kann es unter **Einstellungen → Programme** wählen.
+Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build von gyan.dev, geprüfte Fassung mit fester Prüfsumme) und hält es über das Programm-Update aktuell. Wer schon ein ffmpeg installiert hat, kann es unter **Einstellungen → Programme** wählen.
 
 ## Was geht und was nicht
 
@@ -111,7 +111,7 @@ GNU General Public License v3.0, siehe [LICENSE](LICENSE). Mitgeliefert wird ffm
 
 ## Bauen
 
-Voraussetzungen: .NET 10 SDK, Node.js. Für das mitgelieferte ffmpeg `ffmpeg\ffmpeg-bundle.zip` mit `ffmpeg.exe` und `version.txt` anlegen (so baut es der Workflow aus dem essentials-Build von gyan.dev); ohne die Datei läuft die App mit einem installierten ffmpeg. Das Setup baut Inno Setup 6 aus `installer\Materialmanager.iss`.
+Voraussetzungen: .NET 10 SDK, Node.js. Für das mitgelieferte ffmpeg `ffmpeg\ffmpeg-bundle.zip` mit `ffmpeg.exe` und `version.txt` anlegen (so baut es der Workflow aus dem essentials-Build von gyan.dev, Version und Prüfsumme stehen in `ffmpeg-version.json`); ohne die Datei läuft die App mit einem installierten ffmpeg. Das Setup baut Inno Setup 6 aus `installer\Materialmanager.iss`.
 
 ```powershell
 cd web
