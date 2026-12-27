@@ -100,6 +100,8 @@ export default {
   'Platte als frei gemerkt': 'Plate marked as clear',
   'Seit dem Planen ist auf diesem Drucker ein Druck fertig geworden. Liegt nichts mehr auf der Platte, bestätige das, sonst startet der Plan nicht.': 'A print has finished on this printer since this was planned. If the plate is clear, confirm it, otherwise the plan will not start.',
   'Plan abgebrochen': 'Schedule cancelled',
+  'Entfernt nur den Eintrag. Einen schon gesendeten Druck hältst du am Drucker an.': 'Removes only the entry. Stop a print that was already sent on the printer.',
+  'Wartet noch: {grund}': 'Still waiting: {grund}',
   'Nicht starten': "Don't start",
   'Für die ganze Warteschlange fehlt Material': 'Not enough material for the whole print queue',
   ', da: {g}': ', available: {g}',
@@ -321,4 +323,5 @@ export default {
   'Gitternetz': 'Wireframe',
   'Das Modell konnte nicht geladen werden.': 'The model could not be loaded.',
   'Das Modell enthält keine Dreiecke.': 'The model contains no triangles.',
+  'Neue Druckdateien aus dem Download-Ordner': 'New print files from the download folder',
 } satisfies Record<string, string>

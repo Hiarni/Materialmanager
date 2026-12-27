@@ -296,11 +296,14 @@
             <span class="grow ellipsis"><strong>{fileName(sp.path)}</strong> <span class="muted">{t('auf {printer}', { printer: printerName(sp.printerId) })}</span></span>
             {#if sp.state === 'failed'}<span class="badge bad" title={sp.error ?? ''}><Icon name="alert" size={12} /> {t('nicht gestartet')}</span>{/if}
             {#if plateBusy(sp)}<button class="btn sm" onclick={() => app.run('schedule.plateClear', { id: sp.id }, t('Platte als frei gemerkt'))}><Icon name="check" size={14} /> {t('Platte ist frei')}</button>{/if}
-            <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf -->
+            <!-- Schon an den Drucker geschickt: „Nicht starten“ hielte ihn nicht mehr auf, nur der Eintrag kann weg -->
             {#if sp.state === 'started'}<span class="badge accent"><Icon name="send" size={12} /> {t('an den Drucker geschickt')}</span>
+              <button class="btn ghost sm" title={t('Entfernt nur den Eintrag. Einen schon gesendeten Druck hältst du am Drucker an.')} onclick={() => app.run('schedule.remove', { id: sp.id }, t('Entfernt'))}>{t('Entfernen')}</button>
             {:else}<button class="btn ghost sm" onclick={() => app.run('schedule.remove', { id: sp.id }, sp.state === 'failed' ? t('Entfernt') : t('Plan abgebrochen'))}>{sp.state === 'failed' ? t('Entfernen') : t('Nicht starten')}</button>{/if}
           </div>
           {#if sp.state === 'failed' && sp.error}<p class="plan-err small">{sp.error}</p>{/if}
+          <!-- Warum er noch wartet (Drucker belegt, Hochladen fehlgeschlagen); die Platte hat ihren eigenen Hinweis -->
+          {#if sp.state === 'waiting' && sp.error && !plateBusy(sp)}<p class="plan-warn small"><Icon name="alert" size={13} /> {t('Wartet noch: {grund}', { grund: sp.error })}</p>{/if}
           {#if plateBusy(sp)}<p class="plan-warn small"><Icon name="alert" size={13} /> {t('Seit dem Planen ist auf diesem Drucker ein Druck fertig geworden. Liegt nichts mehr auf der Platte, bestätige das, sonst startet der Plan nicht.')}</p>{/if}
         {/each}
       </div>
@@ -358,6 +361,7 @@
             class="item"
             class:dragging={dragIdx === i}
             class:over={overIdx === i && dragIdx !== i}
+            class:below={dragIdx != null && dragIdx < i}
             draggable="true"
             ondragstart={(ev) => dragStart(ev, i)}
             ondragend={() => (dragIdx = overIdx = null)}
@@ -606,6 +610,11 @@
     border-color: var(--accent);
     box-shadow: 0 -3px 0 0 var(--accent);
   }
+
+  /* Nach unten gezogen: die Zeile landet unter dem Ziel */
+  .item.over.below {
+    box-shadow: 0 3px 0 0 var(--accent);
+  }
   .grip {
     color: var(--faint);
     cursor: grab;
@@ -651,10 +660,12 @@
   }
   .meta {
     display: flex;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 3px 14px;
   }
   .meta span {
     display: inline-flex;
+    white-space: nowrap;
     align-items: center;
     gap: 4px;
   }
