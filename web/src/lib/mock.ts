@@ -496,6 +496,12 @@ export function createMock(dispatch: Dispatch) {
       setTimeout(() => dispatch('store.changed', null), 10)
       return s
     },
+    'jobs.ended': (p) => {
+      const j = state.jobs.find((x) => x.id === p.id)
+      if (j) Object.assign(j, { endOpen: false, result: p.finished ? 'finished' : 'cancelled' })
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
     'jobs.rate': (p) => {
       const j = state.jobs.find((x) => x.id === p.id)
       if (j) j.rating = p.rating

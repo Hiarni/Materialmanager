@@ -951,8 +951,8 @@ public sealed class AfterGapTests
     private static PrinterManager.Sighting Seen(int hoursAgo, int remainingMin) => new(Now.AddHours(-hoursAgo), remainingMin);
 
     [Fact]
-    public void PcAsleepAndTimeUpMeansFinished() =>
-        Assert.Equal(("finished", false), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120), gapOurs: true, Now));
+    public void PcAsleepAndTimeUpMeansFinishedButAsks() =>
+        Assert.Equal(("finished", true), PrinterManager.AfterGap("cancelled", "IDLE", 50, Seen(3, 120), gapOurs: true, Now));
 
     [Fact]
     public void PrinterSwitchedOffStaysCancelledButAsks() =>

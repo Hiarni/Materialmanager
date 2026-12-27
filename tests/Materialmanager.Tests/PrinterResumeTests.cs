@@ -146,6 +146,63 @@ public class PrinterResumeTests
     }
 
     [Fact]
+    public void ASlowSearchDoesNotHoldUpThePrinterMessages()
+    {
+        var look = new Materialmanager.Util.SlowLookup(TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(60));
+        using var awake = new ManualResetEventSlim();
+        var runs = 0;
+        string? Nas() { Interlocked.Increment(ref runs); awake.Wait(TimeSpan.FromSeconds(30)); return "nas"; }
+        Assert.False(look.Ready("p", "Vase", Nas, Noon, out _));
+        Assert.False(look.Ready("p", "Vase", Nas, Noon.AddSeconds(5), out _));
+        Assert.True(look.Ready("q", "Vase", () => "pc", Noon, out var other));                       // ein anderer Drucker wartet nicht mit
+        Assert.Equal("pc", other);
+        Assert.True(look.Ready("p", "Vase", Nas, Noon.AddSeconds(61), out var gaveUp));              // NAS weg: ohne Datei weiter
+        Assert.Null(gaveUp);
+        awake.Set();
+        Assert.True(SpinWait.SpinUntil(() => look.Ready("p", "Vase", Nas, Noon, out var f) && f == "nas", 10000));
+        Assert.True(look.Ready("p", "Kaputt", () => throw new IOException("weg"), Noon, out var none));
+        Assert.Null(none);
+        Assert.Equal(2, runs);
+    }
+
+    [Fact]
+    public void AnUnseenEndIsAskedForAndTheAnswerCounts()
+    {
+        PrinterManager.Sighting? seen = new PrinterManager.Sighting(Noon.AddHours(-5), 60);
+        Assert.True(PrinterManager.EndUnseen("cancelled", "IDLE", seen, Noon, false));
+        Assert.False(PrinterManager.EndUnseen("cancelled", "IDLE", seen, Noon, true));              // schon eine andere Datei
+        Assert.False(PrinterManager.EndUnseen("finished", "FINISH", seen, Noon, false));            // der Drucker sagt es selbst
+        Assert.False(PrinterManager.EndUnseen("cancelled", "IDLE", new PrinterManager.Sighting(Noon.AddHours(-5), 900), Noon, false)); // Restzeit nicht um
+
+        AppData Open()
+        {
+            var d = Cut(40);
+            var j = d.Jobs[0];
+            (j.Result, j.EndOpen, j.FilePath, j.StartedAt) = ("finished", true, @"C:\W\Vase.3mf", "2026-12-27T06:00:00");
+            (j.SeenAt, j.SeenRemainingMin, j.EndSeenAt) = ("2026-12-27T07:00:00", 60, "2026-12-27T12:00:00");
+            return d;
+        }
+        var yes = Open();
+        PrinterManager.AnswerEndIn(yes, yes.Jobs[0], true);
+        Assert.Equal(("finished", false, 60.0, 7200), (yes.Jobs[0].Result, yes.Jobs[0].EndOpen, yes.Jobs[0].Filaments[0].Grams, yes.Jobs[0].DurationSec));
+        Assert.Equal(1, yes.FileNotes.Single().Printed);
+        PrinterManager.AnswerEndIn(yes, yes.Jobs[0], false);                                        // Doppelklick ändert nichts mehr
+        Assert.Equal("finished", yes.Jobs[0].Result);
+
+        var no = Open();
+        PrinterManager.AnswerEndIn(no, no.Jobs[0], false);
+        Assert.Equal(("cancelled", 24.0, 3600), (no.Jobs[0].Result, no.Jobs[0].Filaments[0].Grams, no.Jobs[0].DurationSec));
+        Assert.Empty(no.FileNotes);
+
+        // Läuft doch weiter: die Frage ist hinfällig
+        var on = Open();
+        on.FileNotes.Add(new FileNote { Path = @"C:\W\Vase.3mf", Printed = 3 });
+        PrinterManager.Reopen(on, on.Jobs[0], Noon, 40);
+        Assert.Equal((null, 3), (on.Jobs[0].EndOpen, on.FileNotes[0].Printed));
+        Assert.Throws<InvalidOperationException>(() => PrinterManager.AnswerEndIn(on, on.Jobs[0], true));
+    }
+
+    [Fact]
     public void AfterAGuessedEndTheTimeWithoutPowerCountsFromTheLastReport()
     {
         PrintJob Job() => new() { Result = "finished", Percent = 60, SeenAt = "2026-12-27T07:00:00", EndedAt = "2026-12-27T09:00:00" };

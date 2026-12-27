@@ -111,6 +111,12 @@ export interface PrintJob {
   startedByApp?: boolean
   /** Verbrauchsliste stammt aus der wirklich gedruckten Datei */
   fileFetched?: boolean
+  /** Ende nicht gesehen (Drucker war aus): true = der Nutzer muss sagen, ob er fertig wurde */
+  endOpen?: boolean | null
+  /** Letzte Meldung des Druckers zu diesem Druck */
+  seenAt?: string | null
+  seenRemainingMin?: number | null
+  percent?: number | null
   /** Druckdatei nicht zu bekommen: Verbrauch von Hand eintragen */
   usageUnknown?: boolean
   note: string

@@ -289,6 +289,15 @@ export default {
   'Datei wird gelesen …': 'Reading file …',
   'Die gedruckte Datei ließ sich nicht vom Drucker laden. Die Mengen stammen aus der gleichnamigen Datei auf dem PC, bitte prüfen.':
     'The printed file could not be loaded from the printer. The amounts come from the file with the same name on the PC, please check them.',
+  'Wurde der Druck fertig?': 'Did the print finish?',
+  'Der Drucker war zwischendurch aus, das Ende hat das Programm nicht gesehen. Zuletzt stand der Druck am {at} bei {pct} %, noch {rest}.':
+    'The printer was off in between, so the app did not see the end. The print was last seen on {at} at {pct} %, {rest} left.',
+  'Der Drucker war zwischendurch aus, das Ende hat das Programm nicht gesehen.': 'The printer was off in between, so the app did not see the end.',
+  'Ja, fertig': 'Yes, finished',
+  'Nein, abgebrochen': 'No, cancelled',
+  'Wurde „{name}“ fertig?': 'Did “{name}” finish?',
+  'Ende offen': 'End unknown',
+  'Klären': 'Clarify',
   'Während des Drucks wurde die Spule gewechselt. Teile die Menge auf die Spulen auf.':
     'The spool was changed during the print. Split the amount between the spools.',
   'Für diesen Druck sind keine Filamentmengen bekannt (Datei nicht geslict oder nicht gefunden). Trage die Menge selbst ein.':

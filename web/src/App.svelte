@@ -25,6 +25,7 @@
   import SpoolDrawer from './dialogs/SpoolDrawer.svelte'
   import PrintDialog from './dialogs/PrintDialog.svelte'
   import BookDialog from './dialogs/BookDialog.svelte'
+  import EndDialog from './dialogs/EndDialog.svelte'
   import WeighDialog from './dialogs/WeighDialog.svelte'
   import DryDialog from './dialogs/DryDialog.svelte'
   import LabelPrint from './dialogs/LabelPrint.svelte'
@@ -292,7 +293,7 @@
     <BrandEditor brand={bd.brand} name={bd.name} onclose={() => (app.brandDialog = null)} onsaved={bd.onsaved} />
   {/if}
   {#if app.printDialog}<PrintDialog />{/if}
-  {#if app.bookDialog}{#key app.bookDialog}<BookDialog />{/key}{/if}
+  {#if app.bookDialog}{#key app.bookDialog}{#if app.data.jobs.find((j) => j.id === app.bookDialog?.jobId)?.endOpen}<EndDialog />{:else}<BookDialog />{/if}{/key}{/if}
   {#if app.weighDialog}<WeighDialog id={app.weighDialog} />{/if}
   {#if app.dryDialog}<DryDialog id={app.dryDialog} />{/if}
   {#if app.labelSpools}<LabelPrint ids={app.labelSpools} />{/if}

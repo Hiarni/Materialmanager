@@ -168,7 +168,9 @@ class AppStore {
       if (!this.bookDialog || (this.bookDialog.jobId === d.id && j?.fileFetched && !j.booked)) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
-    on('job.ended', (d: { name: string; result: string; printer: string }) => {
+    on('job.ended', (d: { name: string; result: string; printer: string; open?: boolean }) => {
+      // Ende nicht gesehen: dazu öffnet sich die Nachfrage
+      if (d.open) return
       const text = d.result === 'finished' ? t('„{name}“ ist fertig', { name: d.name }) : d.result === 'failed' ? t('„{name}“ ist fehlgeschlagen', { name: d.name }) : t('„{name}“ wurde abgebrochen', { name: d.name })
       // Die Meldung von Windows kommt vom Programm selbst (Symbol im Infobereich)
       this.toast(text, d.result === 'finished' ? 'ok' : 'warn')
@@ -403,7 +405,7 @@ class AppStore {
 /** Leergewicht einer Marke, Groß/klein egal (wie im Programm selbst): „bambu lab“ findet „Bambu Lab“. */
 /** Beendet und noch nicht gebucht, mit bekannten Mengen oder ausdrücklich zum Eintragen von Hand. */
 export function waitsForBooking(j: PrintJob): boolean {
-  return !j.booked && j.result !== 'running' && (j.filaments.some((f) => f.grams > 0) || (!!j.usageUnknown && !j.filaments.length))
+  return !j.booked && j.result !== 'running' && (j.endOpen === true || j.filaments.some((f) => f.grams > 0) || (!!j.usageUnknown && !j.filaments.length))
 }
 
 export function brandWeight(brand: string | null | undefined): number | null {

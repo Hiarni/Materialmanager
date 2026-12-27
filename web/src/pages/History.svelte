@@ -231,7 +231,7 @@
                   {#if media.length > 3}<button class="mmore" onclick={() => showMedia(j, 3)}>+{media.length - 3}</button>{/if}
                 {/if}
               </div>
-              {#if j.result === 'finished'}
+              {#if j.result === 'finished' && !j.endOpen}
                 <div class="rate" role="group" aria-label={t('Ergebnis bewerten')}>
                   <button class:on={j.rating === 'good'} class="good" title={t('Gut geworden')} onclick={() => rate(j, 'good')}><Icon name="check" size={14} /></button>
                   <button class:on={j.rating === 'bad'} class="bad" title={t('Ausschuss (zählt in der Statistik als Fehldruck)')} onclick={() => rate(j, 'bad')}><Icon name="close" size={14} /></button>
@@ -239,10 +239,10 @@
               {:else}
                 <span class="rate"></span>
               {/if}
-              <span class="badge" class:ok={j.result === 'finished' && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.rating === 'bad' && j.result === 'finished' ? t('Ausschuss') : t(resultLabel[j.result])}</span>
+              <span class="badge" class:ok={j.result === 'finished' && !j.endOpen && j.rating !== 'bad'} class:bad={j.result === 'failed' || j.rating === 'bad'} class:accent={j.result === 'running'}>{j.endOpen ? t('Ende offen') : j.rating === 'bad' && j.result === 'finished' ? t('Ausschuss') : t(resultLabel[j.result])}</span>
               <span class="num g">{grams(jobGrams(j), 1)}{#if jobCost(j) > 0}<br /><span class="muted small">{money(jobCost(j), app.data.settings.currency)}</span>{/if}</span>
-              {#if !j.booked && j.result !== 'running' && (jobGrams(j) > 0 || !j.filaments.length)}
-                <button class={['btn sm', waitsForBooking(j) && 'primary']} onclick={() => (app.bookDialog = { jobId: j.id })}>{t('Buchen')}</button>
+              {#if !j.booked && j.result !== 'running' && (j.endOpen || jobGrams(j) > 0 || !j.filaments.length)}
+                <button class={['btn sm', waitsForBooking(j) && 'primary']} onclick={() => (app.bookDialog = { jobId: j.id })}>{j.endOpen ? t('Klären') : t('Buchen')}</button>
               {:else if j.booked}
                 <span class="faint small booked"><Icon name="check" size={14} /> {t('gebucht')}</span>
               {:else}

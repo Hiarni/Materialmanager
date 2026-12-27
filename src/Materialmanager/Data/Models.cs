@@ -180,6 +180,9 @@ public sealed class PrintJob
     public bool SpoolSwitched { get; set; }
     /// <summary>Zeit ohne Strom bei einem fortgesetzten Druck: zählt nicht zur Dauer.</summary>
     public int? OffSec { get; set; }
+    /// <summary>Das Ende hat niemand gesehen (der Drucker war zwischendurch aus): der Nutzer wird gefragt.
+    /// true = noch offen, false = beantwortet, null = nie fraglich. Bis zur Antwort ist <see cref="Result"/> nur vermutet.</summary>
+    public bool? EndOpen { get; set; }
     /// <summary>Die Druckdatei war nicht zu bekommen: der Verbrauch ist von Hand einzutragen.</summary>
     public bool UsageUnknown { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>

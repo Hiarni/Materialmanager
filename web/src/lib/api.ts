@@ -42,7 +42,8 @@ let mock: ((method: string, params: any) => Promise<any>) | null = null
 async function mockCall(method: string, params: any) {
   if (!mock) {
     const mod = await import('./mock')
-    mock = mod.createMock(dispatch)
+    // Gleichzeitige erste Aufrufe: nur eine Attrappe, jede hätte sonst eigene Nummern
+    mock ??= mod.createMock(dispatch)
   }
   return mock(method, params)
 }

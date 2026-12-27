@@ -342,7 +342,8 @@ public sealed class AppHost : IAsyncDisposable
         var result = S(el, "result");
         var (done, err) = Store.Read(d => (d.Settings.NotifyPrintDone, d.Settings.NotifyPrintError));
         var where = Tr.T($"{name} auf {printer}", $"{name} on {printer}");
-        if (result == "finished" && done) NotifyUser(Tr.T("Druck fertig", "Print finished"), where, "ok", "printers");
+        if (B(el, "open")) { if (done || err) NotifyUser(Tr.T("Wurde der Druck fertig?", "Did the print finish?"), where, "info", "history"); }
+        else if (result == "finished" && done) NotifyUser(Tr.T("Druck fertig", "Print finished"), where, "ok", "printers");
         else if (result != "finished" && err) NotifyUser(result == "failed" ? Tr.T("Druck fehlgeschlagen", "Print failed") : Tr.T("Druck abgebrochen", "Print cancelled"), where, "error", "printers");
     }
 
@@ -770,6 +771,7 @@ public sealed class AppHost : IAsyncDisposable
 
         // ---- Druckaufträge
         On("jobs.book", p => { Printers.Book(S(p, "id"), O<List<JobFilament>>(p, "filaments")); return null; });
+        On("jobs.ended", p => { Printers.AnswerEnd(S(p, "id"), B(p, "finished")); return null; });
         On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) { PrinterManager.NotRunning(j); j.Booked = true; } }); return null; });
         On("jobs.rate", p =>
         {

@@ -149,8 +149,8 @@
     {#if app.pendingReviews.length}
       <button class="review panel" onclick={() => (app.bookDialog = { jobId: app.pendingReviews[0].id })}>
         <Icon name="check" size={18} />
-        <span class="grow"><strong>{tn(app.pendingReviews.length, 'Ein Druck wartet auf die Verbrauchsbuchung', '{n} Drucke warten auf die Verbrauchsbuchung')}</strong><br /><span class="muted small">{t('„{name}“ zuerst', { name: app.pendingReviews[0].name })}</span></span>
-        <span class="btn sm primary">{t('Jetzt buchen')}</span>
+        <span class="grow"><strong>{tn(app.pendingReviews.length, 'Ein Druck wartet auf die Verbrauchsbuchung', '{n} Drucke warten auf die Verbrauchsbuchung')}</strong><br /><span class="muted small">{app.pendingReviews[0].endOpen ? t('Wurde „{name}“ fertig?', { name: app.pendingReviews[0].name }) : t('„{name}“ zuerst', { name: app.pendingReviews[0].name })}</span></span>
+        <span class="btn sm primary">{app.pendingReviews[0].endOpen ? t('Klären') : t('Jetzt buchen')}</span>
       </button>
     {/if}
 
