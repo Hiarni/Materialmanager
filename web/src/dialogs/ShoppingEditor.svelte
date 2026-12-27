@@ -5,6 +5,7 @@
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import FilamentPicker from '../lib/components/FilamentPicker.svelte'
   import type { ShoppingItem } from '../lib/types'
+  import PriceHint from '../lib/components/PriceHint.svelte'
   import BrandPicker from '../lib/components/BrandPicker.svelte'
   import { ownSpelling } from '../lib/brands'
   import { VARIANTS, shopUrlFor, type CatalogEntry } from '../lib/filaments'
@@ -129,6 +130,7 @@
           <span>{t('Artikelnummer')}</span>
           <input class="input" bind:value={x.article} />
         </label>
+        <PriceHint want={x} price={x.price} netWeight={x.netWeight} />
         <label class="field span2">
           <span>{t('Shop-Link')}</span>
           <div class="row gap">

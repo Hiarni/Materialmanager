@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { judgePrice, priceHistory } from '../lib/prices'
   import { app } from '../lib/state.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import PageTabs from '../lib/components/PageTabs.svelte'
@@ -27,6 +28,8 @@
 
   const name = (x: ShoppingItem) => [x.brand, x.material, x.variant].filter(Boolean).join(' ')
   const label = (x: ShoppingItem) => `${name(x)}${x.colorName ? ', ' + t(x.colorName) : ''}`
+  // Angebot einordnen: günstiger oder teurer als bisher für diese Sorte bezahlt
+  const judge = (x: ShoppingItem) => (x.status === 'bought' ? null : judgePrice(x.price, x.netWeight, priceHistory(x, app.data.spools)))
   const total = (x: ShoppingItem) => (x.price != null ? x.price * x.quantity : null)
   const PRIO: Record<ShoppingItem['priority'], number> = { high: 0, normal: 1, low: 2 }
   const prioLabel = (p: ShoppingItem['priority']) => (p === 'high' ? t('Hoch') : p === 'low' ? t('Niedrig') : t('Normal'))
@@ -167,6 +170,13 @@
   ]
 </script>
 
+{#snippet verdict(x: ShoppingItem)}
+  {@const j = judge(x)}
+  {#if j && j.verdict !== 'usual'}
+    <span class="vd small" class:high={j.verdict === 'high'} title={j.verdict === 'best' ? t('Günstiger als je zuvor') : j.verdict === 'high' ? t('{p} % teurer als sonst', { p: j.pct }) : t('{p} % günstiger als sonst', { p: -j.pct })}>{j.verdict === 'best' ? t('Bestpreis') : `${j.pct > 0 ? '+' : '−'}${Math.abs(j.pct)} %`}</span>
+  {/if}
+{/snippet}
+
 <section class="page">
   <header class="page-head">
     <PageTabs group="spools" />
@@ -279,7 +289,7 @@
           {:else if c === 'mount'}<MountBadge mount={x.mount} always />
           {:else if c === 'weight'}<span class="num muted">{grams(x.netWeight)}</span>
           {:else if c === 'qty'}<span class="num">{x.quantity}×</span>
-          {:else if c === 'price'}<span class="num">{x.price != null ? money(x.price, cur) : '–'}</span>
+          {:else if c === 'price'}<span class="num">{x.price != null ? money(x.price, cur) : '–'}</span> {@render verdict(x)}
           {:else if c === 'total'}<span class="num">{total(x) != null ? money(total(x), cur) : '–'}</span>
           {:else if c === 'shop'}<span class="muted">{x.shop || '–'}</span>
           {:else if c === 'priority'}<span class="prio {x.priority}">{prioLabel(x.priority)}</span>
@@ -323,6 +333,7 @@
               <div class="price">
                 <span class="num">{total(x) != null ? money(total(x), cur) : '–'}</span>
                 {#if x.price != null && x.quantity > 1}<span class="faint small num">{t('je {p}', { p: money(x.price, cur) })}</span>{/if}
+                {@render verdict(x)}
               </div>
               {@render actions(x)}
             </li>
@@ -540,6 +551,14 @@
     min-width: 30px;
     text-align: center;
     font-weight: 650;
+  }
+  .vd {
+    color: var(--ok);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .vd.high {
+    color: var(--warn);
   }
   .price {
     display: flex;

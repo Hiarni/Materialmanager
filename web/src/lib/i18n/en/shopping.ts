@@ -152,4 +152,9 @@ export default {
   'gezählt': 'counted', 'Mitzählen': 'Count', 'Zählt unter „Leere Refill-Spulen“ mit': 'Counted under “Empty refill spools”',
   'Leere Spulen selbst zählen': 'Count empty spools automatically',
   'Wird eine Spule leer, zählt sie unter „Leere Refill-Spulen“ bei ihrer Marke mit. Eine zurückgenommene Buchung nimmt das zurück.': 'When a spool runs empty it is counted under “Empty refill spools” for its brand. Undoing the booking undoes that too.',
+
+  // Preisverlauf
+  'Günstiger als je zuvor': 'Cheaper than ever', 'Bestpreis': 'Best price', '{p} % günstiger als sonst': '{p} % cheaper than usual', '{p} % teurer als sonst': '{p} % more than usual',
+  'Üblicher Preis': 'Usual price', 'Zuletzt {p}/kg': 'Last {p}/kg', ', am günstigsten {p}/kg': ', cheapest {p}/kg', 'zuletzt {p}/kg': 'last {p}/kg',
+  '{n} Einkauf ansehen': 'Show {n} purchase', '{n} Einkäufe ansehen': 'Show {n} purchases', 'Preise ausblenden': 'Hide prices',
 }

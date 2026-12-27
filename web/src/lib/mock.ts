@@ -66,7 +66,7 @@ function makeSpools(): Spool[] {
     spoolWeight: brand === 'Bambu Lab' ? 250 : brand === 'SUNLU' ? 165 : 220, remaining: rem,
     // Ein paar Bambu-Spulen als Refill auf Mehrwegspule
     mount: (brand === 'Bambu Lab' && (i === 1 || i === 4) ? 'refill' : 'spool') as 'spool' | 'refill',
-    price: brand === 'Prusament' ? 29.99 : brand === 'Bambu Lab' ? (material.includes('CF') ? 34.99 : 19.99) : 17.49,
+    price: brand === 'Prusament' ? 29.99 : brand === 'Bambu Lab' ? (material.includes('CF') ? 34.99 : i === 21 ? 16.99 : i === 20 ? 18.49 : 19.99) : 17.49,
     purchaseDate: iso((40 + i * 9) * DAY).slice(0, 10), shop: brand === 'Bambu Lab' ? 'Bambu Lab Store' : 'Amazon', shopUrl: '',
     location: loc, lot: '', nozzleMin: null, nozzleMax: null, bedTemp: null, density: null,
     notes: i === 2 ? 'Für die Ziegelhäuser. Leicht spröde, trocknen!' : '', status: rem > 0 ? 'active' : loc === 'Archiv' ? 'archived' : 'empty', keptIn: rem <= 0 && loc !== 'Archiv' && brand === 'Bambu Lab' ? 'es1' : null,

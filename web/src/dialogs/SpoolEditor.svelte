@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PriceHint from '../lib/components/PriceHint.svelte'
   import { app, brandWeight } from '../lib/state.svelte'
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
@@ -338,6 +339,7 @@
             <span>{t('Shop')}</span>
             <input class="input" bind:value={s.shop} />
           </label>
+          <PriceHint want={s} price={s.price} netWeight={s.netWeight} except={s.id} />
           <label class="field span2">
             <span>{t('Shop-Link zum Nachkaufen')}</span>
             <input class="input" type="url" bind:value={s.shopUrl} placeholder={shopUrlFor({ ...s, shopUrl: '' }).url} />
