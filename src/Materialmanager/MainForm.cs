@@ -402,7 +402,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(this, Tr.T("Für die Oberfläche wird die Microsoft Edge WebView2 Runtime gebraucht. Unter Windows 11 ist sie normalerweise vorhanden; bitte über Windows Update nachinstallieren.", "The interface needs the Microsoft Edge WebView2 Runtime. It is normally present on Windows 11; please install it via Windows Update."),
                 Program.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            Close();
+            ExitApp();   // Close() ließe das Programm mit eingeschaltetem Infobereich unsichtbar weiterlaufen
             return;
         }
 

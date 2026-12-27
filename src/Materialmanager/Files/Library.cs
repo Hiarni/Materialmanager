@@ -393,7 +393,8 @@ public sealed class Library : IDisposable
         return new { path = Full(path), folders, files = entries, crumbs, location = LocationOf(path) };
     }
 
-    public List<FileEntry> Search(string query, string? kind, int max = 400)
+    /// <summary>Bibliotheken durchsuchen. Abgebrochen (<paramref name="stop"/>): leere Liste, die Antwort wird verworfen.</summary>
+    public List<FileEntry> Search(string query, string? kind, int max = 400, CancellationToken stop = default)
     {
         var words = (query ?? "").ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var found = new List<FileInfo>();
@@ -407,6 +408,7 @@ public sealed class Library : IDisposable
             var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
             foreach (var f in new DirectoryInfo(r).EnumerateFiles("*", opt))
             {
+                if (stop.IsCancellationRequested) return [];
                 if (!ModelReader.IsModelFile(f.Name)) continue;
                 if (kind is { Length: > 0 } && ModelReader.KindOf(f.Name) != kind) continue;
                 // Nur der Teil unterhalb des Bibliotheksordners: „druck“ träfe sonst bei „…\3D-Druck“ jede Datei

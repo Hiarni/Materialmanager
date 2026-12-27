@@ -424,6 +424,8 @@ public sealed class AppHost : IAsyncDisposable
     // Auch asynchrone im Hintergrund: was vor dem ersten Warten läuft (ffmpeg entpacken, 3MF lesen), hielte sonst das Fenster an.
     // Im eigenen Dateidialog gewählte Dateien: dürfen einmal von außerhalb der Bibliothek übernommen werden
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _picked = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Laufende Dateisuche je Suchfeld (Dateien-Seite, Strg+K).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _searches = new();
     private bool TakePicked(string path)
     {
         string full;
@@ -850,7 +852,7 @@ public sealed class AppHost : IAsyncDisposable
             job.Timelapse = null;   // setzt nur das Programm selbst (Abholung vom Drucker)
             // Ein erfasster Druck ist vorbei: „läuft“ hielte das Programm sonst für den Druck am Drucker
             if (job.Result is not ("finished" or "failed" or "cancelled")) job.Result = "finished";
-            (job.StartedByApp, job.SeenAt, job.SeenRemainingMin, job.AlmostSent) = (false, null, null, false);
+            (job.StartedByApp, job.SeenAt, job.SeenRemainingMin, job.SeenPaused, job.AlmostSent) = (false, null, null, false, false);
             var book = job.Filaments.Where(f => f.SpoolId != null && f.Grams > 0).ToList();
             // Bewusst ohne Spule erfasst: nichts offen, sonst wartete der Druck gleich danach auf eine Buchung
             job.Booked = book.Count == 0;
@@ -1098,7 +1100,13 @@ public sealed class AppHost : IAsyncDisposable
         // ---- Dateien
         On("files.roots", _ => Library.Roots());
         On("files.list", p => Library.List(S(p, "path")));
-        On("files.search", p => Library.Search(S(p, "query"), SN(p, "kind")));
+        // Weitertippen bricht die vorige Suche desselben Feldes ab: auf dem NAS liefe sonst je Buchstabe ein voller Durchlauf
+        On("files.search", p =>
+        {
+            var own = new CancellationTokenSource();
+            _searches.AddOrUpdate(SN(p, "from") ?? "files", own, (_, old) => { old.Cancel(); return own; });
+            return Library.Search(S(p, "query"), SN(p, "kind"), stop: own.Token);
+        });
         On("files.details", p => Library.Details(S(p, "path")));
         On("files.rename", p => Library.Rename(S(p, "path"), S(p, "name")));
         On("files.move", p => Library.Move(L(p, "paths"), S(p, "target")));

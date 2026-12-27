@@ -140,7 +140,7 @@
   const searchFiles = debounce(async (text: string) => {
     if (text.trim().length < 2) { files = []; return }
     try {
-      const r = await call<FileEntry[]>('files.search', { query: text.trim(), kind: null })
+      const r = await call<FileEntry[]>('files.search', { query: text.trim(), kind: null, from: 'palette' })
       if (text === q) files = r.slice(0, 8)
     } catch { if (text === q) files = [] }
   }, 200)

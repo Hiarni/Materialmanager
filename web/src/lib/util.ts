@@ -246,7 +246,8 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const comma = i18n.lang === 'de'
   return rows
     .map((r) => r.map((c) => {
-      const s = c == null ? '' : typeof c === 'number' && comma ? String(c).replace('.', ',') : String(c)
+      // Genau drei Nachkommastellen mit Punkt läse das Einlesen als Tausender („1.234“): eine Null dahinter
+      const s = c == null ? '' : typeof c !== 'number' ? String(c) : comma ? String(c).replace('.', ',') : String(c).replace(/(\.\d{3})$/, '$10')
       return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
     }).join(';'))
     .join('\r\n')

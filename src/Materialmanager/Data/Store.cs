@@ -341,7 +341,13 @@ public sealed class Store : IDisposable
         var prune = LoadProblem == null;
         if (!_fileReadable && !force) return written;   // die kaputte Datei selbst nie als Sicherung ablegen
         var (keep, extra) = Read(d => (Math.Clamp(d.Settings.BackupKeepDays, 1, 3650), d.Settings.BackupFolder.Trim()));
-        if (force) Flush();
+        if (force)
+        {
+            // Auf der Platte liegt noch die unlesbare Datei: erst den geladenen Stand schreiben, sonst würde sie gesichert
+            if (!_fileReadable) lock (_gate) _dirty = true;
+            Flush();
+            if (!_fileReadable) throw new IOException("Die Daten ließen sich gerade nicht speichern. Bitte gleich noch einmal versuchen.");
+        }
         if (!File.Exists(_file)) return written;
         var dirs = new List<string> { AppPaths.Backups };
         if (extra.Length > 0 && extraFolder) dirs.Add(extra);

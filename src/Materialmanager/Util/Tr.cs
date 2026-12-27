@@ -134,6 +134,7 @@ public static class Tr
         ["Ein Ordner lässt sich nicht in sich selbst kopieren oder verschieben."] = "A folder cannot be copied or moved into itself.",
         ["Die Marke braucht einen Namen."] = "The brand needs a name.",
         ["Dieses Update hat keine gültige Signatur und wird darum nicht installiert."] = "This update has no valid signature and will therefore not be installed.",
+        ["Die Daten ließen sich gerade nicht speichern. Bitte gleich noch einmal versuchen."] = "The data could not be saved just now. Please try again in a moment.",
         ["Diese Spule gibt es nicht mehr."] = "This spool no longer exists.",
         ["Diesen Eintrag gibt es nicht mehr."] = "This entry no longer exists.",
         ["Dieser Eintrag ist schon in den Bestand übernommen."] = "This entry has already been added to the inventory.",
