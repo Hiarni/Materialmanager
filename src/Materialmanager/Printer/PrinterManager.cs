@@ -93,7 +93,7 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         _store = store;
         _lib = lib;
-        _scheduleTimer = new System.Threading.Timer(_ => _ = RunScheduled(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+        _scheduleTimer = new System.Threading.Timer(_ => { CloseFinishedLogs(); _ = RunScheduled(); }, null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
     }
 
@@ -126,6 +126,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 _ = gone.DisposeAsync();
                 StopRecording(id);
                 StopCamera(id);
+                StopLog(id);
                 DropEmitTimer(id);
             }
         foreach (var cfg in cfgs)
@@ -149,6 +150,7 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             var np = new BambuPrinter(cfg);
             np.Updated += x => Emit(x, false);
+            np.Received += Record;
             _printers[cfg.Id] = np;
             np.Start();
             Emit(np, true);
@@ -166,6 +168,71 @@ public sealed class PrinterManager : IAsyncDisposable
 
     public BambuPrinter Get(string id) =>
         _printers.TryGetValue(id, out var p) ? p : throw new InvalidOperationException("Diesen Drucker gibt es nicht.");
+
+    // ---------------------------------------------------------------- Druckertest und Mitschnitt
+
+    private readonly ConcurrentDictionary<string, MessageRecorder> _logs = new();
+    private readonly ConcurrentDictionary<string, List<CheckStep>> _checks = new();
+
+    public static string LogPath(string printerId) =>
+        Path.Combine(AppPaths.Local, "mitschnitt", string.Concat(printerId.Where(char.IsAsciiLetterOrDigit)) + ".jsonl.gz");
+
+    /// <summary>Druckertest: jeder Schritt kommt gleich über <paramref name="report"/>, der Bericht nimmt den letzten Lauf.</summary>
+    public async Task<List<CheckStep>> Check(string id, Action<CheckStep> report)
+    {
+        var p = Get(id);
+        var steps = await PrinterCheck.Run(p, () => Snapshot(id), ResolveFfmpeg() != null, report);
+        _checks[id] = steps;
+        return steps;
+    }
+
+    public void SaveCheck(string id, string file, string version)
+    {
+        var p = Get(id);
+        if (!_checks.TryGetValue(id, out var steps)) throw new InvalidOperationException("Zuerst den Druckertest laufen lassen.");
+        if (_logs.TryGetValue(id, out var log)) log.Flush();
+        using var f = File.Create(file);
+        PrinterCheck.WriteReport(f, p.Config, steps, p.RawSnapshot(), p.Status(), version, DateTime.Now, LogPath(id));
+    }
+
+    /// <summary>Meldungen ab jetzt mitschreiben, bis kurz nach dem nächsten Druck. Ersetzt den vorigen Mitschnitt.</summary>
+    public void StartLog(string id)
+    {
+        var p = Get(id);
+        if (_logs.ContainsKey(id)) return;
+        var log = new MessageRecorder(LogPath(id), p.Config, p.RawSnapshot(), DateTime.Now);
+        if (!_logs.TryAdd(id, log)) { log.Dispose(); return; }
+        Emit(p, true);
+        // Einmal den vollen Stand dazu: P1/A1 schicken sonst nur Änderungen
+        if (p.Link == "online") _ = p.PushAll().ContinueWith(t => Log.Error("Mitschnitt", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    public void StopLog(string id)
+    {
+        if (!_logs.TryRemove(id, out var log)) return;
+        log.Dispose();
+        if (_printers.TryGetValue(id, out var p)) Emit(p, true);
+    }
+
+    public object LogInfo(string id)
+    {
+        var f = new FileInfo(LogPath(id));
+        return new { active = _logs.ContainsKey(id), exists = f.Exists, size = f.Exists ? f.Length : 0, at = f.Exists ? f.LastWriteTime.ToString("s") : null };
+    }
+
+    private void Record(BambuPrinter p, string text)
+    {
+        if (_logs.TryGetValue(p.Config.Id, out var log) && !log.Add(text, p.Status().Stage, DateTime.Now)) StopLog(p.Config.Id);
+    }
+
+    private void CloseFinishedLogs()
+    {
+        try
+        {
+            foreach (var (id, log) in _logs) if (log.Done(DateTime.Now)) StopLog(id);
+        }
+        catch (Exception ex) { Log.Error("Mitschnitt", ex); }
+    }
 
     // ---------------------------------------------------------------- Statusmeldungen
 
@@ -220,6 +287,7 @@ public sealed class PrinterManager : IAsyncDisposable
             st.RecordingSince = rec.Stream.StartedAt.ToString("s");
             st.RecordingManual = rec.Manual;
         }
+        if (_logs.TryGetValue(st.Id, out var log)) (st.Logging, st.LoggingSince) = (true, log.Since.ToString("s"));
         // Läuft aus dem Druckerempfang und aus der Statusabfrage; nie gleichzeitig, sonst entstehen RFID-Spulen doppelt.
         lock (_enrichGate) return EnrichLocked(st);
     }
@@ -2375,5 +2443,6 @@ public sealed class PrinterManager : IAsyncDisposable
         foreach (var id in recording) StopRecording(id);
         foreach (var t in _emitTimers.Values) t.Dispose();
         foreach (var p in _printers.Values) await p.DisposeAsync();
+        foreach (var l in _logs.Values) l.Dispose();
     }
 }

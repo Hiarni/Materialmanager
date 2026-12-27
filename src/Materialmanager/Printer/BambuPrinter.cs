@@ -116,6 +116,9 @@ public sealed class PrinterStatus
     public bool Recording { get; set; }
     public string? RecordingSince { get; set; }
     public bool RecordingManual { get; set; }
+    /// <summary>Schreibt das Programm gerade die Meldungen dieses Druckers mit (Druckertest)?</summary>
+    public bool Logging { get; set; }
+    public string? LoggingSince { get; set; }
     public string CameraKind { get; set; } = "none";
     public bool CameraEnabled { get; set; }
 }
@@ -142,6 +145,8 @@ public sealed class BambuPrinter : IAsyncDisposable
     public string? LinkError { get; private set; }
     public DateTime? LastSeen { get; private set; }
     public event Action<BambuPrinter>? Updated;
+    /// <summary>Jede Meldung im Wortlaut (Druckertest, Mitschnitt).</summary>
+    public event Action<BambuPrinter, string>? Received;
 
     public BambuPrinter(PrinterConfig cfg)
     {
@@ -276,6 +281,8 @@ public sealed class BambuPrinter : IAsyncDisposable
         }
         LastSeen = DateTime.Now;
         if (Link != "online") SetLink("online", null);
+        try { Received?.Invoke(this, text); }
+        catch (Exception ex) { Log.Error("Mitschnitt", ex); }
         if (askAll) _ = PushAll().ContinueWith(t => Log.Error("Drucker", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
         Updated?.Invoke(this);
     }

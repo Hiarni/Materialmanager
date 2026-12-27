@@ -604,8 +604,19 @@ export interface PrinterStatus {
   recording?: boolean
   recordingSince?: string | null
   recordingManual?: boolean
+  /** Schreibt das Programm gerade die Meldungen mit (Druckertest)? */
+  logging?: boolean
+  loggingSince?: string | null
   cameraKind: string
   cameraEnabled: boolean
+}
+
+/** Ein Schritt des Druckertests. */
+export interface CheckStep {
+  id: string
+  title: string
+  state: 'ok' | 'warn' | 'bad' | 'skip'
+  text: string
 }
 
 export interface RemoteFile {

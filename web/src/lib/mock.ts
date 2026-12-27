@@ -344,7 +344,30 @@ export function createMock(dispatch: Dispatch) {
     return { path: p, crumbs, location: 'library', folders: [], files: MODELS.filter((m) => m[1] === rel).map((m) => entry(m[0], p, 'library')) }
   }
 
+  const CHECK: [string, string, 'ok' | 'warn' | 'bad' | 'skip', string][] = [
+    ['net', 'Netzwerk', 'ok', 'Status (8883) offen, Speicher (990) offen, Kamera (322) offen'],
+    ['mqtt', 'Statusmeldungen', 'ok', 'Der Drucker meldet sich.'],
+    ['fields', 'Angaben zum Druck', 'ok', 'Zustand RUNNING, Firmware 01.00.02.00'],
+    ['cmd', 'Befehle', 'ok', 'Der Drucker nimmt Befehle an.'],
+    ['ams', 'AMS', 'ok', 'AMS 3H: 9 Fächer, 9 belegt, 9 mit RFID'],
+    ['nozzles', 'Düsen', 'warn', 'Düse 1: 0.4 mm, hardened_steel; Düse 2: Größe unbekannt'],
+    ['ftp', 'Speicher', 'ok', 'Lesbar, 14 Einträge, Ordner für Zeitraffer vorhanden'],
+    ['cam', 'Kamera', 'ok', 'Bild empfangen (212 KB)'],
+  ]
+  let logging = false
   const handlers: Record<string, (p: any) => any> = {
+    'printer.check': async (p) => {
+      const all = CHECK.map(([id, title, state, text]) => ({ id, title, state, text }))
+      for (const step of all) {
+        await new Promise((r) => setTimeout(r, 350))
+        dispatch('check.step', { id: p.id, step })
+      }
+      return all
+    },
+    'printer.checkSave': () => 'C:\\Users\\Benutzer\\Desktop\\Druckertest.zip',
+    'printer.checkReveal': () => null,
+    'printer.log': (p) => ({ active: (logging = !!p.on), exists: true, size: 1_840_000, at: iso(0) }),
+    'printer.logInfo': () => ({ active: logging, exists: logging, size: 1_840_000, at: iso(0) }),
     'state.get': () => structuredClone(state),
     'app.info': () => info,
     'printers.status': () => [printer(pct)],

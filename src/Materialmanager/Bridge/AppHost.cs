@@ -912,7 +912,37 @@ public sealed class AppHost : IAsyncDisposable
             }
             return null;
         });
-        On("printer.raw", p => Printers.Get(S(p, "id")).RawSnapshot().ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        // Druckertest: Schritte kommen einzeln, der Bericht ist zum Weitergeben gedacht und nennt weder Zugangscode noch Nummern
+        On("printer.check", async p =>
+        {
+            var id = S(p, "id");
+            return await Printers.Check(id, step => Emit("check.step", new { id, step }));
+        });
+        On("printer.checkSave", p =>
+        {
+            var file = _form.Ui(() =>
+            {
+                using var dlg = new SaveFileDialog { Title = Tr.T("Prüfbericht speichern", "Save test report"), Filter = "ZIP|*.zip", DefaultExt = "zip", FileName = $"Druckertest {DateTime.Now:yyyy-MM-dd HH-mm}.zip" };
+                return dlg.ShowDialog(_form) == DialogResult.OK ? dlg.FileName : null;
+            });
+            if (file == null) return null;
+            if (!Path.GetExtension(file).Equals(".zip", StringComparison.OrdinalIgnoreCase)) file += ".zip";
+            Printers.SaveCheck(S(p, "id"), file, typeof(AppHost).Assembly.GetName().Version?.ToString(3) ?? "");
+            _savedReport = file;
+            return file;
+        });
+        On("printer.checkReveal", _ =>
+        {
+            if (_savedReport is { } f && File.Exists(f)) System.Diagnostics.Process.Start(Library.Explorer, $"/select,\"{f}\"");
+            return null;
+        });
+        On("printer.log", p =>
+        {
+            var id = S(p, "id");
+            if (B(p, "on")) Printers.StartLog(id); else Printers.StopLog(id);
+            return Printers.LogInfo(id);
+        });
+        On("printer.logInfo", p => Printers.LogInfo(S(p, "id")));
         On("printer.linkTray", async p =>
         {
             var printerId = S(p, "id");
@@ -1309,6 +1339,8 @@ public sealed class AppHost : IAsyncDisposable
 
     /// <summary>Materialname, wie ihn das AMS erwartet: „PLA Matte“ → „PLA“, „PETG-CF“ bleibt.</summary>
     private static string AmsType(Spool s) => s.Material.Trim().ToUpperInvariant().Split(' ')[0].TrimEnd('+');
+
+    private string? _savedReport;
 
     private async Task<object> TestPrinter(PrinterConfig cfg)
     {

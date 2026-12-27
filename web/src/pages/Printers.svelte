@@ -7,6 +7,7 @@
   import PrinterSetup from '../dialogs/PrinterSetup.svelte'
   import TrayAssign from '../dialogs/TrayAssign.svelte'
   import SkipObjects from '../dialogs/SkipObjects.svelte'
+  import PrinterCheck from '../dialogs/PrinterCheck.svelte'
   import { nozzleOf, savedK } from '../lib/insights'
   import MaintPanel from '../lib/components/MaintPanel.svelte'
   import type { PrinterConfig, RemoteFile, TrayState } from '../lib/types'
@@ -16,6 +17,7 @@
   let setup = $state<{ config: PrinterConfig | null } | null>(null)
   let assign = $state<TrayState | null>(null)
   let skipOpen = $state(false)
+  let check = $state<PrinterConfig | null>(null)
   let camOn = $state(false)
   let frame = $state<string | null>(null)
   let camError = $state('')
@@ -211,6 +213,7 @@
       </div>
     {/if}
     {#if cfg}
+      <button class="btn" onclick={() => (check = cfg)}><Icon name="gauge" size={16} /> {t('Testen')}{#if st?.logging}<span class="logdot" title={t('Mitschnitt läuft')}></span>{/if}</button>
       <button class="btn" onclick={() => (setup = { config: cfg })}><Icon name="settings" size={16} /> {t('Verbindung')}</button>
     {/if}
     <button class="btn" class:primary={!cfg} onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> {t('Drucker verbinden')}</button>
@@ -239,6 +242,7 @@
             <strong>{st.link === 'connecting' ? t('Verbinde mit {name} …', { name: cfg.name }) : st.link === 'error' ? t('Keine Verbindung zu {name}', { name: cfg.name }) : t('{name} ist nicht verbunden', { name: cfg.name })}</strong>
             <div class="muted small">{st.linkError ?? (st.link === 'off' ? t('Die Verbindung ist ausgeschaltet oder es fehlen Zugangsdaten.') : t('{host}, wird automatisch erneut versucht.', { host: cfg.host }))}</div>
           </div>
+          <button class="btn" onclick={() => (check = cfg)}>{t('Testen')}</button>
           <button class="btn" onclick={() => (setup = { config: cfg })}>{t('Einstellungen prüfen')}</button>
         </div>
       {/if}
@@ -445,7 +449,7 @@
 
       <p class="foot faint small">
         {cfg.model}, {cfg.host}{st.firmware ? ', ' + t('Firmware {v}', { v: st.firmware }) : ''}{st.wifi ? ', ' + t('WLAN {v}', { v: st.wifi }) : ''}
-        <button class="lnk small" onclick={async () => { const raw = await app.run<string>('printer.raw', { id }); if (raw) await app.run('data.saveText', { title: t('Rohdaten speichern'), filter: 'JSON|*.json', name: t('drucker-status.json'), content: raw }) }}>{t('Rohdaten speichern')}</button>
+        <button class="lnk small" onclick={() => (check = cfg)}>{t('Drucker testen')}</button>
       </p>
     {/if}
   </div>
@@ -453,6 +457,7 @@
 
 {#if setup}<PrinterSetup config={setup.config} onclose={() => (setup = null)} />{/if}
 {#if assign && id}<TrayAssign printerId={id} tray={assign} onclose={() => (assign = null)} />{/if}
+{#if check}<PrinterCheck config={check} onclose={() => (check = null)} />{/if}
 {#if skipOpen && id}<SkipObjects printerId={id} onclose={() => (skipOpen = false)} />{/if}
 
 <style>
@@ -470,6 +475,12 @@
   }
   .dot.connecting {
     background: var(--warn);
+  }
+  .logdot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--bad);
   }
   .intro {
     display: grid;
