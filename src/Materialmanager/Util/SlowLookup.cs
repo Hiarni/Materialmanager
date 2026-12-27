@@ -10,16 +10,14 @@ public sealed class SlowLookup(TimeSpan patience, TimeSpan giveUp)
 {
     private readonly ConcurrentDictionary<string, (string What, Task<string?> Look, DateTime At)> _running = new();
 
-    /// <summary>false = läuft noch, später wieder fragen. true = <paramref name="found"/> gilt. <paramref name="gaveUp"/>: dort, wo gesucht wurde, geht gerade nichts,
-    /// also auch selbst nicht darauf zugreifen.</summary>
-    public bool Ready(string key, string what, Func<string?> look, DateTime now, out string? found, out bool gaveUp)
+    /// <summary>false = läuft noch, später wieder fragen. true = <paramref name="found"/> gilt (null: nichts gefunden oder aufgegeben).</summary>
+    public bool Ready(string key, string what, Func<string?> look, DateTime now, out string? found)
     {
-        (found, gaveUp) = (null, false);
+        found = null;
         if (!_running.TryGetValue(key, out var r) || r.What != what)
             _running[key] = r = (what, Task.Run(() => { try { return look(); } catch (Exception ex) { Log.Info("Suche", ex.Message); return null; } }), now);
         if (r.Look.Wait(patience)) found = r.Look.Result;
         else if (now - r.At < giveUp) return false;
-        else gaveUp = true;
         _running.TryRemove(key, out _);
         return true;
     }

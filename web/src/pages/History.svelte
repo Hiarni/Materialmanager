@@ -151,7 +151,7 @@
   async function exportCsv() {
     const rows = [
       [t('Start'), t('Ende'), t('Name'), t('Ergebnis'), t('Bewertung'), t('Dauer (min)'), t('Filament (g)'), t('Kosten'), t('Gebucht'), t('Spulen')],
-      ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, t(resultLabel[j.result]), j.rating === 'good' ? t('gut') : j.rating === 'bad' ? t('Ausschuss') : '',
+      ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, (j.endOpen ? t('Ende offen') : t(resultLabel[j.result])), j.rating === 'good' ? t('gut') : j.rating === 'bad' ? t('Ausschuss') : '',
         j.durationSec ? Math.round(j.durationSec / 60) : '', Math.round(jobGrams(j) * 10) / 10, Math.round(jobCost(j) * 100) / 100, j.booked ? t('ja') : t('nein'),
         j.filaments.map((f) => (f.spoolId ? `#${app.spoolsById.get(f.spoolId)?.number ?? '?'}` : '-') + ` ${f.grams}g`).join(', ')]),
     ]

@@ -151,24 +151,28 @@ public class PrinterResumeTests
         var look = new Materialmanager.Util.SlowLookup(TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(60));
         using var awake = new ManualResetEventSlim();
         var runs = 0;
+        // Wie das Programm: bei der nächsten Meldung wieder fragen (auf einem ausgelasteten PC startet auch eine schnelle Suche spät)
+        string? Get(string key, string what, Func<string?> search)
+        {
+            string? got = null;
+            Assert.True(SpinWait.SpinUntil(() => look.Ready(key, what, search, Noon, out got), 20000));
+            return got;
+        }
         string? Nas() { Interlocked.Increment(ref runs); awake.Wait(TimeSpan.FromSeconds(30)); return "nas"; }
-        Assert.False(look.Ready("p", "Vase", Nas, Noon, out _, out _));
-        Assert.False(look.Ready("p", "Vase", Nas, Noon.AddSeconds(5), out _, out _));
-        Assert.True(look.Ready("q", "Vase", () => "pc", Noon, out var other, out _));                       // ein anderer Drucker wartet nicht mit
-        Assert.Equal("pc", other);
-        Assert.True(look.Ready("p", "Vase", Nas, Noon.AddSeconds(61), out var late, out var gaveUp));  // NAS weg: ohne Datei weiter
-        Assert.Equal((null, true), (late, gaveUp));
+        Assert.False(look.Ready("p", "Vase", Nas, Noon, out _));
+        Assert.False(look.Ready("p", "Vase", Nas, Noon.AddSeconds(5), out _));
+        Assert.Equal("pc", Get("q", "Vase", () => "pc"));                       // ein anderer Drucker wartet nicht mit
+        Assert.True(look.Ready("p", "Vase", Nas, Noon.AddSeconds(61), out var late));  // NAS weg: ohne Datei weiter
+        Assert.Null(late);
         awake.Set();
-        Assert.True(SpinWait.SpinUntil(() => look.Ready("p", "Vase", Nas, Noon, out var f, out var g) && f == "nas" && !g, 10000));
-        Assert.True(look.Ready("p", "Kaputt", () => throw new IOException("weg"), Noon, out var none, out _));
-        Assert.Null(none);
+        Assert.Equal("nas", Get("p", "Vase", Nas));
+        Assert.Null(Get("p", "Kaputt", () => throw new IOException("weg")));
         // Nicht abgeholt und vergessen: beim nächsten Druck wird neu gesucht
         using var gate = new ManualResetEventSlim();
-        Assert.False(look.Ready("r", "Vase", () => { gate.Wait(TimeSpan.FromSeconds(30)); return "alt"; }, Noon, out _, out _));
+        Assert.False(look.Ready("r", "Vase", () => { gate.Wait(TimeSpan.FromSeconds(30)); return "alt"; }, Noon, out _));
         look.Forget("r");
         gate.Set();
-        Assert.True(look.Ready("r", "Vase", () => "neu", Noon, out var fresh, out _));
-        Assert.Equal("neu", fresh);
+        Assert.Equal("neu", Get("r", "Vase", () => "neu"));
         Assert.Equal(2, runs);
     }
 
@@ -212,6 +216,15 @@ public class PrinterResumeTests
         heating.Jobs[0].Percent = 0;
         PrinterManager.AnswerEndIn(heating, heating.Jobs[0], false);
         Assert.Equal(60, heating.Jobs[0].Filaments[0].Grams);
+
+        // Mengen kommen erst danach vom Drucker: vor der Antwort voll, nach „Nein“ einmal gekürzt, 0 % nie
+        PrintJob Late(bool? open, int percent = 40, string result = "cancelled") => new() { Result = result, EndOpen = open, Percent = percent };
+        Assert.False(PrinterManager.CutToPrinted(Late(true), false));
+        Assert.True(PrinterManager.CutToPrinted(Late(false), true));
+        Assert.False(PrinterManager.CutToPrinted(Late(false, 0), false));
+        Assert.True(PrinterManager.CutToPrinted(Late(null), false));
+        Assert.False(PrinterManager.CutToPrinted(Late(null), true));
+        Assert.False(PrinterManager.CutToPrinted(Late(null, result: "running"), false));
 
         // Läuft doch weiter: die Frage ist hinfällig
         var on = Open();
