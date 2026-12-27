@@ -88,6 +88,15 @@ export function matchStock(needs: FilamentUse[], spools: Spool[], tight = false)
   })
 }
 
+/** Reicht der Rest? Mit etwas Reserve, weil Restmengen selten aufs Gramm stimmen. */
+export const lasts = (left: number, grams: number) => left >= grams * 1.05 + 5
+
+/** Zwei gleich passende Fächer: das knappere, das noch reicht; reicht keines, das vollere. */
+export function byRest(a: number, b: number, grams: number): number {
+  const x = lasts(a, grams), y = lasts(b, grams)
+  return x !== y ? (x ? -1 : 1) : x ? a - b : b - a
+}
+
 /**
  * Angebrochene Spule, die für diesen Druck gerade noch reicht: so werden Reste aufgebraucht statt gesammelt.
  * Gleiche Sorte und praktisch gleiche Farbe; etwas Reserve, weil Restmengen selten aufs Gramm stimmen.
@@ -95,11 +104,10 @@ export function matchStock(needs: FilamentUse[], spools: Spool[], tight = false)
  */
 export function leftoverFor(need: { type: string; color: string; grams: number }, spools: Spool[], current: Spool | null, exclude: ReadonlySet<string> = new Set()): Spool | null {
   if (need.grams <= 0) return null
-  const enough = (s: Spool) => s.remaining >= need.grams * 1.05 + 5
   const short = !!current && current.remaining < need.grams
   const color = current?.colors[0] ?? need.color
   return spools
-    .filter((s) => s.status === 'active' && s.id !== current?.id && !exclude.has(s.id) && enough(s))
+    .filter((s) => s.status === 'active' && s.id !== current?.id && !exclude.has(s.id) && lasts(s.remaining, need.grams))
     .filter((s) => sameType(s.material, need.type) && isSupport(s.material, s.variant) === isSupport(need.type))
     .filter((s) => !current || (sameType(s.material, current.material) && s.variant.trim().toLowerCase() === current.variant.trim().toLowerCase()))
     .filter((s) => s.colors.length === (current?.colors.length ?? 1) && colorDistance(s.colors[0], color) < 12)

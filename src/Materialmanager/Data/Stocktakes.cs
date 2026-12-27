@@ -20,6 +20,9 @@ public sealed class StocktakeItem
     /// <summary>Lag laut Bestand woanders und wurde hierher umgetragen.</summary>
     public string? From { get; set; }
     public string? CheckedBefore { get; set; }
+    /// <summary>Lag im Archiv und kam durch den Haken zurück in den Bestand.</summary>
+    public bool WasArchived { get; set; }
+    public bool WasKept { get; set; }
 }
 
 public static class Stocktakes
@@ -47,7 +50,12 @@ public static class Stocktakes
         item.After = s.Remaining;
         item.At = Now.Iso();
         // Aus dem Archiv aufgetaucht: sie ist ja da
-        if (s.Status == "archived") Inventory.SetStatusIn(d, [s.Id], "active");
+        if (s.Status == "archived")
+        {
+            item.WasArchived = true;
+            item.WasKept = s.KeptIn != null;
+            Inventory.SetStatusIn(d, [s.Id], "active");
+        }
         // Eine Spule im Drucker bleibt dort eingetragen
         if (st.Location.Length > 0 && !Same(s.Location, st.Location) && !d.SlotLinks.Any(l => l.SpoolId == s.Id))
         {
@@ -58,6 +66,14 @@ public static class Stocktakes
         return item;
     }
 
+    /// <summary>Wiegen außerhalb der Inventur-Ansicht: hakt nur ab, was an diesen Ort gehört, und trägt nichts um.</summary>
+    public static void WeighIn(AppData d, string spoolId, double gross, double? tare)
+    {
+        var at = d.Spools.FirstOrDefault(x => x.Id == spoolId)?.Location ?? "";
+        if (d.Stocktake is { } st && (st.Location.Length == 0 || Same(at, st.Location) || st.Items.Any(i => i.SpoolId == spoolId))) CheckIn(d, spoolId, gross, tare);
+        else Inventory.WeighIn(d, spoolId, gross, tare);
+    }
+
     /// <summary>Haken zurück. Eine gewogene Restmenge bleibt, sie ist gemessen.</summary>
     public static void UncheckIn(AppData d, string spoolId)
     {
@@ -66,6 +82,10 @@ public static class Stocktakes
         if (d.Spools.FirstOrDefault(x => x.Id == spoolId) is not { } s) return;
         s.CheckedAt = item.CheckedBefore;
         if (item.From != null && Same(s.Location, d.Stocktake.Location)) Inventory.SetLocationIn(d, [s.Id], item.From);
+        if (!item.WasArchived) return;
+        // Falsche Nummer getippt: zurück ins Archiv, und die leere Spule zählt nicht doppelt
+        if (s.Status == "empty" && !item.WasKept) Shopping.UnkeepIn(d, s);
+        Inventory.SetStatusIn(d, [s.Id], "archived");
     }
 
     /// <param name="archive">Nicht gefundene Spulen, die ins Archiv sollen.</param>

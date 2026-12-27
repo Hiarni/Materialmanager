@@ -1,5 +1,5 @@
 import type { FilamentUse, PrinterStatus } from './types'
-import { sameType } from './match'
+import { sameType, supportGap } from './match'
 import { colorDistance } from './util'
 
 /** Ein Filament, wie es von Hand in ein Fach kommt. */
@@ -21,7 +21,7 @@ export interface SwapPlan {
   count: number
 }
 
-const same = (a: Fila, b: Fila) => sameType(a.type, b.type) && colorDistance(a.color, b.color) < 40
+const same = (a: Fila, b: Fila) => sameType(a.type, b.type) && supportGap(a.type, b.type) === 0 && colorDistance(a.color, b.color) < 40
 
 function trays(printer: PrinterStatus | null | undefined): { slots: number; loaded: Fila[] } {
   const ams = printer?.ams.flatMap((a) => a.trays) ?? []

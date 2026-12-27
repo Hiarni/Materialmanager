@@ -99,7 +99,9 @@
       scanBuf = ''
       if (n == null || !fast) return false
       const s = app.data.spools.find((x) => x.number === n)
-      if (s) app.openSpool(s.id)
+      // Bei offener Inventur hakt der Scan ab, auch wenn das Nummernfeld gerade nicht dran ist
+      if (s && app.stocktakeOpen && app.data.stocktake) app.run('stocktake.check', { id: s.id, gross: null }, t('#{n} abgehakt', { n }))
+      else if (s) app.openSpool(s.id)
       else app.toast(t('Spule #{n} gibt es nicht (mehr)', { n }), 'warn')
       e.preventDefault()
       return true

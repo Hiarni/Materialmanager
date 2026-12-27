@@ -6,7 +6,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import type { FileEntry, ModelInfo, Spool, TrayState } from '../lib/types'
   import { duration, grams, fileStem, colorDistance, spoolTitle } from '../lib/util'
-  import { leftoverFor, sameType, supportGap } from '../lib/match'
+  import { byRest, leftoverFor, sameType, supportGap } from '../lib/match'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money, stageLabel } from '../lib/util'
@@ -92,8 +92,7 @@
       const best = trays
         .filter((t) => !used.has(t.slot))
         .map((t) => ({ t, d: (sameType(t.type, f.type) ? 0 : 1000) + supportGap(t.type, f.type) + colorDistance(t.color, f.color) }))
-        // Zwei gleich passende Fächer: das knappere, das noch reicht
-        .sort((a, b) => a.d - b.d || (leftIn(a.t) < f.grams ? 1 : 0) - (leftIn(b.t) < f.grams ? 1 : 0) || leftIn(a.t) - leftIn(b.t))[0]
+        .sort((a, b) => a.d - b.d || byRest(leftIn(a.t), leftIn(b.t), f.grams))[0]
       if (best && best.d < 1100) {
         next[f.id - 1] = best.t.slot
         used.add(best.t.slot)

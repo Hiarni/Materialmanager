@@ -56,6 +56,32 @@ public class StocktakeTests
     }
 
     [Fact]
+    public void WeighingElsewhereDuringAPausedStocktakeMovesNothing()
+    {
+        var d = Shelf();
+        Stocktakes.StartIn(d, "Regal");
+        WebRemote.SpoolActionIn(d, "weigh", "c", 700, null, "");
+        Assert.Equal(("Keller", 450d, 0), (d.Spools[2].Location, d.Spools[2].Remaining, d.Stocktake!.Items.Count));
+        WebRemote.SpoolActionIn(d, "weigh", "a", 700, null, "");
+        Assert.Equal("a", Assert.Single(d.Stocktake.Items).SpoolId);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(0)]
+    public void UndoingATickReturnsASpoolToTheArchive(double rest)
+    {
+        var d = Shelf();
+        d.Settings.CountEmptySpools = true;
+        (d.Spools[2].Status, d.Spools[2].Remaining) = ("archived", rest);
+        Stocktakes.StartIn(d, "Regal");
+        Stocktakes.CheckIn(d, "c", null, null);
+        Assert.NotEqual("archived", d.Spools[2].Status);
+        Stocktakes.UncheckIn(d, "c");
+        Assert.Equal(("archived", "Keller", 0), (d.Spools[2].Status, d.Spools[2].Location, d.EmptySpools.Sum(e => e.Count)));
+    }
+
+    [Fact]
     public void FinishingArchivesOnlyWhatWasNotFound()
     {
         var d = Shelf();

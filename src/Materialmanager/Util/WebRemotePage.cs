@@ -146,7 +146,7 @@ h3{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 6px}
 #login input{width:100%;font:inherit;font-size:24px;letter-spacing:.35em;text-align:center;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--p1);color:var(--text);margin:14px 0 10px}
 #login p{color:var(--muted);font-size:13px}
 .err{color:var(--bad);min-height:20px;font-size:13px}
-.ghost{flex:0;background:none;border:0;color:var(--muted);padding:6px;min-height:0}
+.ghost{flex:none;white-space:nowrap;background:none;border:0;color:var(--muted);padding:6px;min-height:0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:6px}
 .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;background:var(--bg);border-top:1px solid var(--line);padding:8px 14px calc(8px + env(safe-area-inset-bottom));z-index:5}
 .tabs button{flex:1;max-width:270px;background:none;border-color:transparent;color:var(--muted);font-weight:600}
@@ -226,7 +226,7 @@ async function api(path,body){
   if(!r.ok)throw new Error(j&&j.error||r.status);
   return j;
 }
-function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){route();load();clearInterval(timer);timer=setInterval(load,3000)}else{clearInterval(timer);clearInterval(camTimer);camTimer=null;$('#pin').focus()}}
+function show(app){$('#login').hidden=app;$('#app').hidden=!app;if(app){route();load();clearInterval(timer);timer=setInterval(()=>{load();refresh()},3000)}else{clearInterval(timer);clearInterval(camTimer);camTimer=null;$('#pin').focus()}}
 $('#lf').onsubmit=async e=>{
   e.preventDefault();$('#lerr').textContent='';
   const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});
@@ -317,6 +317,12 @@ async function loadSpools(){
   if(stock)renderSpools();
   try{stock=await api('/api/spools');renderSpools()}catch(e){if(e.message!=='login')say(S.lost,true)}
 }
+// Am PC oder an einem zweiten Handy geändert: nachladen, aber nie unter einer Eingabe weg
+async function refresh(){
+  if(document.hidden||tab!=='spools'||!stock||$('#gr')?.value||/^(INPUT|SELECT)$/.test(document.activeElement?.tagName))return;
+  const was=JSON.stringify(stock);
+  try{const n=await api('/api/spools');if(tab==='spools'&&JSON.stringify(stock)===was&&JSON.stringify(n)!==was&&!$('#gr')?.value){stock=n;renderSpools()}}catch{}
+}
 function renderSpools(){
   const s=open&&stock.spools.find(x=>x.number===open);
   if(open&&!s)say(S.gone.replace('{n}',open),true);
@@ -339,7 +345,8 @@ function renderList(){
     .sort((a,b)=>num!=null?(b.number===num)-(a.number===num)||a.number-b.number:st?st.found.includes(a.id)-st.found.includes(b.id)||a.number-b.number:(a.status==='empty')-(b.status==='empty')||a.number-b.number);
   const box=$('#stock');
   if(st){
-    const want=at.filter(s=>s.status==='active'&&!s.loaded||st.found.includes(s.id)),have=want.filter(s=>st.found.includes(s.id)).length;
+    // Ganzer Bestand: gezählt wird alles, auch wenn gerade nur ein Ort gezeigt wird
+    const want=(st.location?at:stock.spools).filter(s=>s.status==='active'&&!s.loaded||st.found.includes(s.id)),have=want.filter(s=>st.found.includes(s.id)).length;
     box.innerHTML=`<div class="card"><div class="top"><h2>${esc(st.location?S.stockAt.replace('{l}',st.location):S.stockAll)}</h2><span class="state">${S.stockCount.replace('{a}',have).replace('{b}',want.length)}</span></div><div class="bar" style="margin-top:10px"><i style="width:${want.length?have/want.length*100:0}%;background:var(--ok)"></i></div>${have===want.length&&have?`<p class="file" style="white-space:normal;margin:10px 0 0">${S.stockEnd}</p>`:''}</div>`;
   }else box.innerHTML=stock.can&&!$('#q').value?`<div class="btns" style="margin:0 0 8px"><button id="sst">${place?S.stockAt.replace('{l}',esc(place)):S.stockAll}</button></div>`:'';
   const sst=$('#sst');if(sst)sst.onclick=()=>{if(confirm(S.stockAsk.replace('{l}',place||S.all)))act({action:'stocktake',location:place})};
@@ -351,7 +358,7 @@ $('#q').oninput=()=>stock&&renderList();
 async function act(body,b){
   if(b)b.disabled=true;
   try{stock=await api('/api/spool',body);renderSpools();if(body.action!=='check'&&body.action!=='uncheck')say(S.saved);return true}
-  catch(e){if(e.message!=='login')say(e.message,true);return false}
+  catch(e){if(e.message!=='login'){say(e.message,true);refresh()}return false}
   finally{if(b)b.disabled=false}
 }
 function renderOne(s){

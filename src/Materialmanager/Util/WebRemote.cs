@@ -525,9 +525,7 @@ public sealed class WebRemote : IDisposable
         {
             case "weigh":
                 if (gross == null) throw new InvalidOperationException("Dieses Gewicht kann nicht stimmen.");
-                // Während der Inventur gewogen heißt auch gefunden
-                if (d.Stocktake != null) Stocktakes.CheckIn(d, id, gross, tare);
-                else Inventory.WeighIn(d, id, gross.Value, tare);
+                Stocktakes.WeighIn(d, id, gross.Value, tare);
                 break;
             case "move": Inventory.SetLocationIn(d, [id], location); break;
             case "empty": Inventory.EmptyIn(d, id); break;

@@ -101,7 +101,7 @@
           <form class="input-group g" onsubmit={(e) => { e.preventDefault(); weigh(s) }}>
             <input class="input num" type="number" min="0" step="any" placeholder={t('Waage')} title={t('Gewicht mit Spule; Enter speichert und hakt ab')} bind:value={gross[s.id]} /><span class="unit">g</span>
           </form>
-          <button class="btn icon" title={t('Ist da')} aria-label={t('Ist da')} onclick={() => (gross[s.id] != null ? weigh(s) : check(s.id))}><Icon name="check" size={17} /></button>
+          <button class="btn icon" title={t('Ist da')} aria-label={t('Ist da')} onclick={async () => { await (gross[s.id] != null ? weigh(s) : check(s.id)); field?.focus() }}><Icon name="check" size={17} /></button>
         </li>
       {:else}
         <li class="all"><Icon name="check" size={18} /> {t('Alles gefunden.')}</li>
@@ -115,7 +115,7 @@
             {@render name(f.spool)}
             <span class="muted small">{[f.item.weighed ? t('gewogen') : '', f.item.from != null ? t('lag bei {p}', { p: f.item.from || t('ohne Ort') }) : ''].filter(Boolean).join(', ')}</span>
             <span class="num soll">{grams(f.spool.remaining)}</span>
-            <button class="btn ghost icon" title={t('Haken zurücknehmen')} aria-label={t('Haken zurücknehmen')} onclick={() => app.run('stocktake.uncheck', { id: f.spool.id })}><Icon name="close" size={15} /></button>
+            <button class="btn ghost icon" title={t('Haken zurücknehmen')} aria-label={t('Haken zurücknehmen')} onclick={async () => { await app.run('stocktake.uncheck', { id: f.spool.id }); field?.focus() }}><Icon name="close" size={15} /></button>
           </li>
         {/each}
       </ul>
