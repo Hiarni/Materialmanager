@@ -12,7 +12,7 @@
   import { duration, shortDuration, grams, money } from '../lib/util'
   import { mm } from '../lib/nozzles'
   import { averagePrices, checkSlots, fileCost, planQueue, inQuiet, plateOf, fileSec, fileGrams } from '../lib/insights'
-  import { fewerSwaps, planSwaps, type SwapItem } from '../lib/swaps'
+  import { fewerSwaps, planSwaps, reorder, type SwapItem } from '../lib/swaps'
   import { slotName } from '../lib/state.svelte'
   import { canPrint, startPrint, fileMenu, picker, displayName, reportDuplicates } from '../lib/fileActions.svelte'
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
@@ -168,7 +168,7 @@
   let orderBefore = $state<string[] | null>(null)
   async function applyOrder(paths: string[]) {
     const byPath = new Map(items.map((e) => [e.path, e]))
-    const list = [...paths.map((p) => byPath.get(p)).filter((e): e is FileEntry => !!e), ...items.filter((e) => !paths.includes(e.path))]
+    const list = reorder(items.map((e) => e.path), paths).map((p) => byPath.get(p)!)
     loadSeq++
     items = list
     await sendOrder(list)

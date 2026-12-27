@@ -23,22 +23,25 @@ export interface SwapPlan {
 
 const same = (a: Fila, b: Fila) => sameType(a.type, b.type) && supportGap(a.type, b.type) === 0 && colorDistance(a.color, b.color) < 40
 
-function trays(printer: PrinterStatus | null | undefined): { slots: number; loaded: Fila[] } {
+function trays(printer: PrinterStatus | null | undefined): { slots: number; loaded: Fila[]; outside: Fila[] } {
   const ams = printer?.ams.flatMap((a) => a.trays) ?? []
   // Ohne AMS zählt die Spule außen; ohne Meldung vom Drucker ein AMS mit vier Fächern annehmen
   const all = ams.length ? ams : (printer?.external ?? [])
-  return { slots: all.length || 4, loaded: all.filter((t) => !t.empty).map((t) => ({ type: t.type, color: t.color })) }
+  const filled = (list: typeof all) => list.filter((t) => !t.empty).map((t) => ({ type: t.type, color: t.color }))
+  // Neben einem AMS steckt die Spule außen einfach dauernd: nie nachzuladen, belegt kein Fach
+  return { slots: all.length || 4, loaded: filled(all), outside: ams.length ? filled(printer?.external ?? []) : [] }
 }
 
 /** Jedes Filament als Nummer: gleiche Sorte und Farbe ist dieselbe Spule. */
-function index(items: SwapItem[], loaded: Fila[]) {
+function index(items: SwapItem[], loaded: Fila[], outside: Fila[]) {
   const all: Fila[] = []
   const id = (f: Fila) => {
     const i = all.findIndex((x) => same(x, f))
     return i >= 0 ? i : all.push({ type: f.type, color: f.color }) - 1
   }
   const start = [...new Set(loaded.map(id))]
-  return { all, start, needs: items.map((x) => [...new Set(x.needs.filter((n) => n.grams > 0).map(id))]) }
+  const always = new Set(outside.map(id))
+  return { all, start, needs: items.map((x) => [...new Set(x.needs.filter((n) => n.grams > 0).map(id))].filter((f) => !always.has(f))) }
 }
 
 /** Einlegen in dieser Reihenfolge; heraus kommt immer, was am längsten nicht mehr gebraucht wird. */
@@ -64,10 +67,17 @@ function simulate(order: number[], needs: number[][], start: number[], slots: nu
   return { count, loads }
 }
 
+/** Bringt die genannten Dateien in diese Reihenfolge; was inzwischen dazukam, behält seinen Platz. */
+export function reorder(now: string[], wanted: string[]): string[] {
+  const known = wanted.filter((p) => now.includes(p))
+  let k = 0
+  return now.map((p) => (known.includes(p) ? known[k++] : p))
+}
+
 /** Was in der jetzigen Reihenfolge vor welchem Druck einzulegen ist. */
 export function planSwaps(items: SwapItem[], printer: PrinterStatus | null | undefined): SwapPlan {
-  const { slots, loaded } = trays(printer)
-  const { all, start, needs } = index(items, loaded)
+  const { slots, loaded, outside } = trays(printer)
+  const { all, start, needs } = index(items, loaded, outside)
   const r = simulate(items.map((_, i) => i), needs, start, slots)
   return { count: r.count, loads: new Map(items.map((x, i) => [x.path, r.loads[i].map((f) => all[f])])) }
 }
@@ -79,8 +89,8 @@ export function planSwaps(items: SwapItem[], printer: PrinterStatus | null | und
 export function fewerSwaps(items: SwapItem[], printer: PrinterStatus | null | undefined): { paths: string[]; count: number } | null {
   const free = items.map((x, i) => (x.fixed ? -1 : i)).filter((i) => i >= 0)
   if (free.length < 2 || free.length > 80) return null
-  const { slots, loaded } = trays(printer)
-  const { start, needs } = index(items, loaded)
+  const { slots, loaded, outside } = trays(printer)
+  const { start, needs } = index(items, loaded, outside)
   // Feste Dateien behalten ihren Platz, die anderen füllen die Lücken der Reihe nach
   const full = (part: number[]) => {
     let k = 0
