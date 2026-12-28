@@ -254,7 +254,10 @@ public class OtherPrinterTests
         {
             await File.WriteAllTextAsync(file, "G28\n");
             using var form = FileUpload.Form(file, "Lüfter groß.gcode", null, null, ("print", "false"));
-            var body = Encoding.UTF8.GetString(await form.ReadAsByteArrayAsync());
+            var length = form.Headers.ContentLength;   // vor dem Lesen: so geht sie an den Drucker
+            var bytes = await form.ReadAsByteArrayAsync();
+            Assert.Equal(bytes.Length, length);
+            var body = Encoding.UTF8.GetString(bytes);
             Assert.Contains("Content-Disposition: form-data; name=\"file\"; filename=\"Lüfter groß.gcode\"\r\n", body);
         }
         finally { File.Delete(file); }
