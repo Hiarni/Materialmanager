@@ -8,6 +8,29 @@
 
 </div>
 
+## 1.2.0
+
+- Inventur: Spulen je Ort oder im ganzen Bestand abhaken und auf Wunsch gleich wiegen, am PC oder am Handy; am Ende siehst du, was fehlt oder abweicht
+- Spulen am Handy: Etikett scannen, dann wiegen, umräumen oder als leer eintragen
+- Druckertest: prüft Verbindung, Befehle, AMS, Düsen, Speicher und Kamera der Reihe nach, mit Bericht ohne Zugangsdaten und auf Wunsch einem Mitschnitt der Druckermeldungen während eines ganzen Drucks
+- Druckstart: schlägt die angebrochene Spule vor, die für den Druck gerade noch reicht
+- Warteschlange: zeigt, welches Filament vor welchem Druck einzulegen ist, und sortiert auf Wunsch so um, dass du seltener wechselst
+- Fehldrucke: Grund festhalten; die Statistik zeigt, bei welcher Sorte, Marke oder Düse er sich häuft
+- Preisverlauf: Einkaufsliste und Spule zeigen, ob ein Preis im Vergleich zu deinen bisherigen Einkäufen gut ist
+- 2 Fehlerbehebungen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Drucker mit zwei Düsen: K-Werte für links und rechts überschreiben sich nicht mehr, sobald der Drucker die Seite meldet |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Steckt im AMS eine Spule mit unbekanntem Filament, bleibt nicht mehr die vorige Spule eingetragen |
+
+</details>
+
 ## 1.1.0
 
 - Marken: Favoriten stehen immer oben, das Markenfeld zeigt alle Marken und legt mit „Hersteller anlegen“ gleich eine neue an

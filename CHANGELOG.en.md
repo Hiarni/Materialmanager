@@ -8,6 +8,29 @@
 
 </div>
 
+## 1.2.0
+
+- Stocktake: tick off spools per location or across the whole stock and weigh them right away if you like, on the PC or on your phone; at the end you see what is missing or off
+- Spools on your phone: scan the label, then weigh, move or mark as empty
+- Printer test: checks connection, commands, AMS, nozzles, storage and camera one after another, with a report without access data and, if you like, a recording of the messages of a whole print
+- Starting a print: suggests the opened spool that is just enough for it
+- Queue: shows which filament to load before which print and, if you like, reorders it so you swap less often
+- Failed prints: note the reason; the statistics show with which type, brand or nozzle it piles up
+- Price history: shopping list and spool show whether a price is good compared with what you paid before
+- 2 bug fixes
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Printers with two nozzles: K-values for left and right no longer overwrite each other once the printer reports the side |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If the AMS holds a spool with unknown filament, the previous spool no longer stays assigned |
+
+</details>
+
 ## 1.1.0
 
 - Brands: favourites always come first, the brand field lists all brands and adds a new one right there with “Add manufacturer”

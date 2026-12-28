@@ -40,21 +40,23 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 | **Marken** | Selbst anlegen mit Shop-Link, Notizen und eigenen Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule. Favoriten stehen immer oben, auch in der Markenauswahl. Fehlende Sorten aus der Filament-Liste mit einem Klick anlegen |
 | **Filament-Liste** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen. Je Spule ein Shop-Link, „Nachkaufen“ öffnet ihn |
 | **Wird knapp** | Warngrenze für alle oder je Spule, Prognose, wann eine Sorte leer ist, knappe Spulen mit einem Klick auf die Einkaufsliste |
-| **Einkaufsliste** | Was als Nächstes gekauft wird: Marke, Sorte, Farbe, Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material, offen, bestellt und gekauft; Gekauftes wird zur Spule im Bestand |
+| **Einkaufsliste** | Was als Nächstes gekauft wird: Marke, Sorte, Farbe, Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material, offen, bestellt und gekauft; Gekauftes wird zur Spule im Bestand. Zeigt, ob ein Preis im Vergleich zu den eigenen Einkäufen gut ist |
 | **Refill und Spule** | Jede Spule und jeder Eintrag ist entweder mit Spule oder Refill ohne Spule; Refills fallen sofort durch Farbe und Form auf. Warnung, wenn mehr Refills kommen, als leere Mehrwegspulen da sind |
 | **Leere Refill-Spulen** | Eigener Reiter im Bestand, je Marke gezählt: Wird eine Spule leer, zählt sie von selbst mit, ein neues Refill nimmt eine wieder weg. Von Hand mit Art, Leergewicht und Lagerort ergänzbar |
+| **Inventur** | Je Ort oder im ganzen Bestand abhaken und gleich wiegen, am PC oder mit dem Handy am Regal; am Ende steht, was fehlt oder abweicht, Fehlendes wandert auf Wunsch ins Archiv |
 | **Trocknen** | Protokoll je Spule, Erinnerung nach offenen Tagen je nach Material, Feuchte im AMS |
 | **Druckdateien** | Ein Bereich mit zwei Reitern: Archiv und Warteschlange; die Downloads stehen in der Ordnerliste daneben |
 | **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen, Liste mit wählbaren Spalten |
-| **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv; bei wartenden Drucken steht der Grund |
+| **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv; bei wartenden Drucken steht der Grund. Zeigt, welches Filament vor welchem Druck einzulegen ist, und sortiert auf Wunsch auf weniger Wechsel um |
 | **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis |
-| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert, Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse, Fehlermeldungen (HMS) als verständlicher Text |
+| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert, Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse und Vorschlag für die angebrochene Spule, die noch reicht, Fehlermeldungen (HMS) als verständlicher Text |
+| **Druckertest** | Prüft Verbindung, Befehle, AMS, Düsen, Speicher und Kamera der Reihe nach. Bericht ohne Zugangsdaten zum Weitergeben, auf Wunsch mit Mitschnitt der Meldungen eines ganzen Drucks |
 | **Zeitplan** | Eine Datei zu einer Uhrzeit starten; vorher wird geprüft, ob der Drucker frei ist und nichts mehr auf der Platte liegt |
 | **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
-| **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Hinweise aufs Handy über ntfy oder Telegram |
+| **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Etikett einer Spule scannen, dann wiegen, umräumen oder als leer eintragen; Hinweise aufs Handy über ntfy oder Telegram |
 | **Düsen** | Eigener Bereich in der Seitenleiste: eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
 | **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
-| **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule |
+| **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule. Fehldrucke mit Grund; die Statistik zeigt, bei welcher Sorte, Marke oder Düse er sich häuft |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
 | **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
 | **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, „Teil kann runter“, knappen Spulen, Wartung und Updates, mit Ruhezeit |
@@ -81,6 +83,10 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 <tr>
 <td><img src="docs/screenshots/downloads.png" alt="Downloads"></td>
 <td><img src="docs/screenshots/history.png" alt="Verlauf mit Bewertung und Kosten"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/stocktake.png" alt="Inventur eines Regals"></td>
+<td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Spule am Handy wiegen und umräumen"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/settings.png" alt="Einstellungen"></td>

@@ -40,21 +40,23 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | **Brands** | Create your own with shop link, notes and types; a new brand also appears on its own with its first spool. Favourites always come first, also when picking a brand. Missing types from the filament list are one click away |
 | **Filament list** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from. One shop link per spool, “Reorder” opens it |
 | **Running low** | Warning limit for all or per spool, forecast of when a sort runs out, low spools onto the shopping list with one click |
-| **Shopping list** | What to buy next: brand, type, colour, quantity, price, shop link and priority, grouped by shop, brand or material, open, ordered and bought; bought items become spools in stock |
+| **Shopping list** | What to buy next: brand, type, colour, quantity, price, shop link and priority, grouped by shop, brand or material, open, ordered and bought; bought items become spools in stock. Shows whether a price is good compared with your own purchases |
 | **Refill or spool** | Every spool and entry is either on a spool or a refill without one; refills stand out at once by colour and shape. Warning when more refills are coming than empty reusable spools are at hand |
 | **Empty refill spools** | Their own tab in stock, counted per brand: a spool that runs empty counts on its own, a new refill takes one away again. Can be added by hand with kind, empty weight and location |
+| **Stocktake** | Tick off and weigh spools per location or across the whole stock, on the PC or with your phone at the shelf; at the end you see what is missing or off, and missing spools can go to the archive |
 | **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
 | **Print files** | One section with two tabs: archive and queue; the downloads are in the folder list next to it |
 | **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, projects and tags, cost per file, duplicate files detected by content, list with selectable columns |
-| **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive; waiting prints show the reason |
+| **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive; waiting prints show the reason. Shows which filament to load before which print and reorders for fewer swaps if you like |
 | **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
-| **Printer** | Live status, temperatures, AMS slots linked to spools and K-value, pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check, printer errors (HMS) as plain text |
+| **Printer** | Live status, temperatures, AMS slots linked to spools and K-value, pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check and a suggestion for the opened spool that is still enough, printer errors (HMS) as plain text |
+| **Printer test** | Checks connection, commands, AMS, nozzles, storage and camera one after another. Report without access data to pass on, optionally with a recording of the messages of a whole print |
 | **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
-| **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; notifications to your phone via ntfy or Telegram |
+| **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; scan the label of a spool, then weigh, move or mark it as empty; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Own section in the sidebar: installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
 | **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; after a spool change or with an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
-| **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool |
+| **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool. Failed prints with a reason; the statistics show with which type, brand or nozzle it piles up |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
 | **Notifications** | Cards at the bottom right for finished or failed prints, “part can come off”, low spools, maintenance and updates, with quiet hours |
@@ -81,6 +83,10 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 <tr>
 <td><img src="docs/screenshots/downloads.png" alt="Downloads"></td>
 <td><img src="docs/screenshots/history.png" alt="History with rating and costs"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/stocktake.png" alt="Stocktake of a shelf"></td>
+<td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Weighing and moving a spool on the phone"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/settings.png" alt="Settings"></td>

@@ -398,6 +398,14 @@ public sealed class MainForm : Form
             await done.Task;
             core.NavigationCompleted -= Handler;
             await Task.Delay(3500);
+#if DEBUG
+            // Dialog öffnen oder Ansicht vorbereiten
+            if (Environment.GetEnvironmentVariable("MM_SHOTS_JS") is { Length: > 0 } js)
+            {
+                await core.ExecuteScriptAsync(js);
+                await Task.Delay(3000);
+            }
+#endif
             await using var fs = File.Create(Path.Combine(dir, name + ".png"));
             await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
         }
