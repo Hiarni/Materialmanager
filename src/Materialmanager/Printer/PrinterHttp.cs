@@ -378,7 +378,7 @@ public abstract class HttpPrinter : PrinterLink
 
     /// <summary>Alle Angaben auf einmal. first = eben verbunden: auch das holen, was sich kaum ändert.</summary>
     protected abstract Task<JsonObject> Poll(bool first, CancellationToken ct);
-    protected abstract PrinterStatus Read(JsonObject raw);
+    protected abstract PrinterStatus Read(JsonObject raw, PrinterConfig cfg);
     protected virtual bool NeedsKey => false;
 
     public override void Start()
@@ -434,13 +434,17 @@ public abstract class HttpPrinter : PrinterLink
 
     public override PrinterStatus Status()
     {
-        var st = Read(RawSnapshot());
+        var st = Read(RawSnapshot(), Config);
         (st.Id, st.Name, st.Model, st.Kind, st.Link, st.LinkError, st.LastSeen) = (Config.Id, Config.Name, Config.Model, Config.Kind, Link, LinkError, LastSeen?.ToString("s"));
         st.CameraKind = CameraKind;
         st.CameraEnabled = Config.Camera != "off" && CameraKind != "none";
         foreach (var t in st.External) t.Active = t.Slot == st.ActiveSlot && st.Stage is "RUNNING" or "PREPARE" or "PAUSE";
         return st;
     }
+
+    /// <summary>Wie viele Spulenplätze hätte dieser Drucker mit den Angaben <paramref name="cfg"/>? 0, wenn er es gerade nicht sagen kann.</summary>
+    public int PlacesWith(PrinterConfig cfg) =>
+        Link == "online" && Config.Kind == cfg.Kind && Read(RawSnapshot(), cfg) is { Stage: not ("OFFLINE" or "UNKNOWN" or "INIT" or "") } st ? st.External.Count : 0;
 
     /// <summary>Spulenplätze: so viele, wie der Drucker Düsen hat, oder wie eingestellt (z. B. MMU mit 5).</summary>
     public static List<TrayState> SpoolSlots(PrinterConfig cfg, int tools) =>

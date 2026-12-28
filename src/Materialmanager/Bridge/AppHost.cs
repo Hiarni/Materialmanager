@@ -884,11 +884,12 @@ public sealed class AppHost : IAsyncDisposable
         On("printers.save", p =>
         {
             var cfg = R(p.Deserialize<PrinterConfig>(Store.Json)!);
+            var places = Printers.PlacesWith(cfg);
             Store.Write(d =>
             {
                 var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
                 if (i >= 0) cfg.TrimmedHours = d.Printers[i].TrimmedHours;   // zählt nur das Programm
-                if (i >= 0) PrinterManager.DropGonePlaces(d, d.Printers[i], cfg, Printers.All().FirstOrDefault(x => x.Id == cfg.Id)?.Nozzles.Count ?? 0);
+                if (i >= 0) PrinterManager.DropGonePlaces(d, d.Printers[i], cfg, places);
                 if (i >= 0) d.Printers[i] = cfg; else d.Printers.Add(cfg);
             });
             Printers.ApplyConfigs();

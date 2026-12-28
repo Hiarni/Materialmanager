@@ -124,7 +124,7 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
         return null;
     }
 
-    protected override PrinterStatus Read(JsonObject raw) => Parse(raw, Config);
+    protected override PrinterStatus Read(JsonObject raw, PrinterConfig cfg) => Parse(raw, cfg);
 
     public static PrinterStatus Parse(JsonObject raw, PrinterConfig cfg)
     {

@@ -161,6 +161,10 @@ public sealed class PrinterManager : IAsyncDisposable
         }
     }
 
+    /// <summary>Spulenplätze des Druckers mit neuen Angaben. Nie in <see cref="Store.Write"/> aufrufen, was den Druckerstand liest:
+    /// die Meldungen nehmen erst ihre Sperre, dann die des Speichers.</summary>
+    public int PlacesWith(PrinterConfig cfg) => _printers.TryGetValue(cfg.Id, out var p) && p is HttpPrinter h ? h.PlacesWith(cfg) : 0;
+
     public List<PrinterStatus> All() => _printers.Values.Select(p => Enrich(StatusOf(p))).ToList();
 
     /// <summary>Stand eines Druckers; wo er keine Fächer meldet, mit den Spulen, die der Nutzer dort zugeordnet hat.</summary>
@@ -866,12 +870,13 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Druckerdaten geändert: Zuordnungen zu Plätzen, die es nicht mehr gibt, lösen. Sonst gälten die Spulen für immer
     /// als eingelegt.</summary>
-    public static void DropGonePlaces(AppData d, PrinterConfig before, PrinterConfig after, int nozzles)
+    /// <param name="places">Plätze, die der Drucker mit den neuen Angaben hat (0 = gerade nicht bekannt).</param>
+    public static void DropGonePlaces(AppData d, PrinterConfig before, PrinterConfig after, int places)
     {
         if (IsBambu(before) != IsBambu(after)) d.SlotLinks.RemoveAll(l => l.PrinterId == after.Id);
-        // 0 heißt „automatisch“: wie viele es dann sind, sagt erst der Drucker
-        else if (!IsBambu(after) && after.Slots > 0 && after.Slots < before.Slots)
-            d.SlotLinks.RemoveAll(l => l.PrinterId == after.Id && IsManual(l.Slot) && int.Parse(l.Slot[4..]) >= Math.Max(after.Slots, nozzles));
+        // 0 heißt „automatisch“: wie viele es dann sind, sagt nur der Drucker
+        else if (!IsBambu(after) && after.Slots < before.Slots && Math.Max(after.Slots, places) is > 0 and var left)
+            d.SlotLinks.RemoveAll(l => l.PrinterId == after.Id && IsManual(l.Slot) && int.Parse(l.Slot[4..]) >= left);
     }
 
     /// <summary>Läuft noch der Druck, für den gefragt wurde? Die Rückfrage kann offen bleiben, bis schon der nächste druckt.</summary>

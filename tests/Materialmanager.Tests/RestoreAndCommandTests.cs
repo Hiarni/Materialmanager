@@ -68,13 +68,15 @@ public sealed class RestoreAndCommandTests
     [Theory]
     [InlineData("moonraker", 5, "moonraker", 1, 0, "ext:0")]
     [InlineData("moonraker", 5, "moonraker", 1, 2, "ext:0,ext:1")]     // zwei Düsen bleiben zwei Plätze
-    [InlineData("moonraker", 5, "moonraker", 0, 0, "ext:0,ext:1,ext:4")]   // automatisch: sagt erst der Drucker
+    [InlineData("moonraker", 5, "moonraker", 0, 0, "ext:0,ext:1,ext:4")]   // automatisch, Drucker aus: unbekannt
+    [InlineData("moonraker", 5, "moonraker", 0, 1, "ext:0")]
+    [InlineData("prusalink", 5, "prusalink", 1, 5, "ext:0,ext:1,ext:4")]   // MMU bleibt erkannt
     [InlineData("moonraker", 5, "octoprint", 5, 0, "ext:0,ext:1,ext:4")]
     [InlineData("moonraker", 5, "bambu", 0, 0, "")]
-    public void PlacesThatAreGoneReleaseTheirSpools(string kind, int slots, string newKind, int newSlots, int nozzles, string left)
+    public void PlacesThatAreGoneReleaseTheirSpools(string kind, int slots, string newKind, int newSlots, int places, string left)
     {
         var d = new AppData { SlotLinks = [.. new[] { "ext:0", "ext:1", "ext:4" }.Select(s => new SlotLink { PrinterId = "p", Slot = s, SpoolId = s }), new SlotLink { PrinterId = "x", Slot = "ext:4" }] };
-        PrinterManager.DropGonePlaces(d, new PrinterConfig { Id = "p", Kind = kind, Slots = slots }, new PrinterConfig { Id = "p", Kind = newKind, Slots = newSlots }, nozzles);
+        PrinterManager.DropGonePlaces(d, new PrinterConfig { Id = "p", Kind = kind, Slots = slots }, new PrinterConfig { Id = "p", Kind = newKind, Slots = newSlots }, places);
         Assert.Equal(left, string.Join(",", d.SlotLinks.Where(l => l.PrinterId == "p").Select(l => l.Slot)));
         Assert.Single(d.SlotLinks, l => l.PrinterId == "x");
     }
@@ -93,6 +95,78 @@ public sealed class RestoreAndCommandTests
         Assert.Equal(ok, ex == null);
     }
 
+    [Fact]
+    public async Task TheConfirmedCancelFromThePhoneSparesTheNextPrint()
+    {
+        using var k = FakeKlipper();   // druckt A.gcode
+        var dir = Directory.CreateTempSubdirectory("mm-q-").FullName;
+        var store = new Store();
+        var port = FreePort();
+        store.Write(d =>
+        {
+            d.Printers = [Klipper(k)];
+            (d.Settings.WebEnabled, d.Settings.WebPin, d.Settings.WebPort, d.Settings.WebControl) = (true, "482915", port, true);
+        });
+        try
+        {
+            using var lib = new Library(store);
+            await using var printers = new PrinterManager(store, lib);
+            printers.ApplyConfigs();
+            await Until(() => printers.All()[0] is { Link: "online", File: "A.gcode" });
+            using var web = new WebRemote(store, printers, Path.Combine(dir, "sitzungen"), IPAddress.Loopback);
+            web.Apply();
+            Assert.True(web.Running, web.Error);
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            async Task<HttpStatusCode> Post(string path, string json) => (await http.PostAsync(path, new StringContent(json, Encoding.UTF8, "application/json"))).StatusCode;
+            Assert.Equal(HttpStatusCode.NoContent, await Post("/api/login", """{"pin":"482915"}"""));
+            Assert.Equal(HttpStatusCode.BadRequest, await Post("/api/cmd", """{"id":"p","cmd":"stop","file":"Vorher.gcode"}"""));
+            Assert.DoesNotContain(k.Seen, q => q.Path == "/printer/print/cancel");
+            Assert.Equal(HttpStatusCode.OK, await Post("/api/cmd", """{"id":"p","cmd":"stop","file":"A.gcode"}"""));
+            Assert.Single(k.Seen, q => q.Path == "/printer/print/cancel");
+        }
+        finally { store.Dispose(); Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void TheProgramUsesTheseRules()
+    {
+        // Diese Aufrufe stecken in Fenster und Brücke, die sich hier nicht starten lassen
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        var host = File.ReadAllText(Path.Combine(dir!.FullName, "src", "Materialmanager", "Bridge", "AppHost.cs"));
+        foreach (var call in new[] { "if (!keep) CleanupPhotos();", "if (!keep) Library.CleanupThumbs();", "PrinterManager.KeepPlans(data, ", "PrinterManager.DropGonePlaces(d, ", """case "stop": PrinterManager.SameJob(S(p, "file"), pr.Status());""" })
+            Assert.Contains(call, host);
+    }
+
+    [Fact]
+    public void NothingReadsThePrintersWhileTheStoreIsLocked()
+    {
+        // Druckermeldungen nehmen erst ihre Sperre, dann die des Speichers: umgekehrt warten beide für immer aufeinander
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+        var calls = 0;
+        foreach (var file in Directory.GetFiles(Path.Combine(dir!.FullName, "src", "Materialmanager"), "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains(@"\obj\")))
+        {
+            var text = File.ReadAllText(file);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"[sS]tore\.(?:Write|WriteQuiet|Read|Snapshot)\("))
+            {
+                var (depth, end) = (1, m.Index + m.Length);
+                for (; end < text.Length && depth > 0; end++) depth += text[end] == '(' ? 1 : text[end] == ')' ? -1 : 0;
+                calls++;
+                Assert.DoesNotMatch(@"[pP]rinters\.All\(\)|(?<![\w.])Enrich\(|(?<![\w.])All\(\)|PlacesWith\(", text[m.Index..end]);
+            }
+        }
+        Assert.True(calls > 200, $"nur {calls} Zugriffe gefunden");
+    }
+
+    private static int FreePort()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        try { return ((IPEndPoint)l.LocalEndpoint).Port; }
+        finally { l.Stop(); }
+    }
+
     private static PrinterConfig Klipper(FakePrinter web) => new() { Id = "p", Kind = "moonraker", Host = web.Address, Camera = "off" };
 
     private static FakePrinter FakeKlipper(Func<string>? objects = null) => new(q => q.Path.Split('?')[0] switch
@@ -100,7 +174,7 @@ public sealed class RestoreAndCommandTests
         "/server/info" => (200, """{"result":{"klippy_state":"ready"}}"""),
         "/printer/objects/list" => (200, """{"result":{"objects":["webhooks","print_stats","exclude_object"]}}"""),
         "/printer/objects/query" when q.Method == "POST" => (200, """{"result":{"status":{"webhooks":{"state":"ready"},"print_stats":{"state":"printing","filename":"A.gcode","print_duration":9},"exclude_object":{"objects":[""" + (objects?.Invoke() ?? "") + """],"excluded_objects":[]}}}}"""),
-        "/printer/gcode/script" => (200, """{"result":"ok"}"""),
+        "/printer/gcode/script" or "/printer/print/cancel" => (200, """{"result":"ok"}"""),
         _ => (404, "{}"),
     });
 
@@ -190,10 +264,7 @@ public sealed class RestoreAndCommandTests
     public async Task SilentConnectionsAreLimited()
     {
         var store = new Store();
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var port = FreePort();
         store.Write(d => (d.Settings.WebEnabled, d.Settings.WebPin, d.Settings.WebPort) = (true, "482915", port));
         await using var printers = new PrinterManager(store, null!);
         using var web = new WebRemote(store, printers, Path.Combine(Path.GetTempPath(), "mm-sess-" + Guid.NewGuid().ToString("N")), IPAddress.Loopback);

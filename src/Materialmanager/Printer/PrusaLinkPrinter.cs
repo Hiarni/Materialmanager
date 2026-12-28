@@ -50,7 +50,7 @@ public sealed class PrusaLinkPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
         catch (Exception ex) when (ex is IOException or TimeoutException) { return false; }
     }
 
-    protected override PrinterStatus Read(JsonObject raw) => Parse(raw, Config);
+    protected override PrinterStatus Read(JsonObject raw, PrinterConfig cfg) => Parse(raw, cfg);
 
     public static PrinterStatus Parse(JsonObject raw, PrinterConfig cfg)
     {
