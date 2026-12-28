@@ -410,7 +410,7 @@
     text-align: left;
     cursor: pointer;
     border-color: color-mix(in oklab, var(--accent) 45%, var(--line));
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .review strong {
     color: var(--text);
@@ -446,7 +446,7 @@
   .step .n {
     font-size: 30px;
     line-height: 1;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .step.done .n {
     color: var(--ok);
@@ -596,7 +596,7 @@
   }
   .lows .buy:hover {
     background: var(--hover);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .warnc {
     color: var(--warn);

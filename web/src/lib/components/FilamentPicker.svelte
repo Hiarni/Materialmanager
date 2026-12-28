@@ -132,7 +132,7 @@
     margin-left: auto;
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     display: inline-flex;
     gap: 4px;

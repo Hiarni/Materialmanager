@@ -10,11 +10,6 @@
   --accent-ink: #1b1305;
   --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
 
-  --ok: #5fc98b;
-  --warn: #f2c94c;
-  --bad: #ef6b5b;
-  --info: #6cb4f0;
-
   --r-xs: 4px;
   --r-sm: 7px;
   --r-md: 11px;
@@ -49,10 +44,28 @@
   --flange: #343c49;
   --flange-2: #262d38;
   --hub: #161a21;
+  --ok: #5fc98b;
+  --warn: #f2c94c;
+  --bad: #ef6b5b;
+  --info: #6cb4f0;
+  /* Akzent als Schrift: auf dunklem Grund die Farbe selbst, auf hellem abgedunkelt */
+  --accent-text: var(--accent);
+}
+
+/* Beide hellen Schemata: Zustände und Akzentschrift so dunkel, dass man sie auf hellem Grund lesen kann */
+[data-theme='light'],
+[data-theme='warm'] {
+  color-scheme: light;
+  --ok: #12723f;
+  --warn: #855600;
+  --bad: #bc2b39;
+  --info: #2458b8;
+  --refill: #0a7082;
+  --refill-ink: #ffffff;
+  --accent-ink: #1b1305;
 }
 
 [data-theme='light'] {
-  color-scheme: light;
   --bg: #eceff3;
   --bg-2: #e4e8ed;
   --panel: #ffffff;
@@ -62,15 +75,33 @@
   --line-2: #c8cfd9;
   --text: #1c2027;
   --text-2: #3b434f;
-  --muted: #687282;
-  --faint: #98a1ae;
+  --muted: #606a7a;
+  --faint: #747d8b;
   --shadow: 0 12px 30px -14px rgb(30 40 60 / 0.28), 0 2px 6px -2px rgb(30 40 60 / 0.12);
-  --refill: #0b97ad;
-  --refill-ink: #ffffff;
   --flange: #c9d0da;
   --flange-2: #dfe4ea;
   --hub: #eceff3;
-  --accent-ink: #1b1305;
+  --accent-text: color-mix(in oklab, var(--accent) 52%, #1c1408);
+}
+
+/* Warm: zweites helles Schema in Leinen und Braun */
+[data-theme='warm'] {
+  --bg: #f5ecdf;
+  --bg-2: #efe3d2;
+  --panel: #fffcf6;
+  --raised: #faf3e9;
+  --hover: #f3e7d6;
+  --line: #e8d9c3;
+  --line-2: #d6c2a5;
+  --text: #2c2219;
+  --text-2: #5a4a3a;
+  --muted: #6f5d4a;
+  --faint: #857462;
+  --shadow: 0 12px 30px -14px rgb(74 48 32 / 0.3), 0 2px 6px -2px rgb(74 48 32 / 0.13);
+  --flange: #d9c8b0;
+  --flange-2: #ebdfcd;
+  --hub: #f5ecdf;
+  --accent-text: color-mix(in oklab, var(--accent) 52%, #2c1a08);
 }
 
 [data-density='compact'] {
@@ -137,7 +168,7 @@ textarea,
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -374,6 +405,11 @@ textarea.input {
   cursor: pointer;
 }
 
+/* Regler: heller Akzent auf hellem Grund ergäbe eine schwarze Spur */
+input[type='range'] {
+  accent-color: var(--accent-text);
+}
+
 .check input {
   accent-color: var(--accent);
   width: 16px;
@@ -488,7 +524,7 @@ textarea.input {
   color: var(--text-2);
 }
 .badge.accent {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: color-mix(in oklab, var(--accent) 45%, transparent);
   background: var(--accent-soft);
 }

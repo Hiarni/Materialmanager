@@ -68,7 +68,9 @@
     c.push(
       { id: 'a:spool', group: 'Aktion', label: t('Neue Spule anlegen'), icon: 'plus', run: () => app.newSpool() },
       { id: 'a:nozzle', group: 'Aktion', label: t('Neue Düse eintragen'), icon: 'nozzle', run: () => app.newNozzle() },
-      { id: 'a:theme', group: 'Aktion', label: app.data.settings.theme === 'light' ? t('Dunkles Farbschema') : t('Helles Farbschema'), icon: 'sun', run: () => app.saveSettings({ theme: app.data.settings.theme === 'light' ? 'dark' : 'light' }) },
+      ...([['dark', 'Dunkles Farbschema'], ['light', 'Helles Farbschema'], ['warm', 'Warmes Farbschema']] as const)
+        .filter(([id]) => app.data.settings.theme !== id)
+        .map(([id, label]) => ({ id: 'a:theme-' + id, group: 'Aktion', label: t(label), icon: 'sun', run: () => app.saveSettings({ theme: id }) }) as Cmd),
       { id: 'a:side', group: 'Aktion', label: t('Seitenleiste ein- oder ausklappen'), icon: 'sidebar', keys: t('Strg+B'), run: () => app.saveSettings({ sidebarCollapsed: !app.data.settings.sidebarCollapsed }) },
       { id: 'a:backup', group: 'Aktion', label: t('Jetzt sichern'), icon: 'save', run: () => app.run('backup.now', {}, t('Gesichert')) },
       { id: 'a:update', group: 'Aktion', label: t('Nach Updates suchen'), icon: 'refresh', run: () => { app.run('update.check'); settings('update') } },
@@ -284,7 +286,7 @@
     color: var(--muted);
   }
   .on .ic {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .lb {
     flex: 0 1 auto;

@@ -697,7 +697,7 @@ public sealed class AppHost : IAsyncDisposable
                 throw new InvalidOperationException(Tr.T("Gespeichert, aber der Autostart ließ sich nicht ändern: ", "Saved, but autostart could not be changed: ") + autostartError);
             return null;
         });
-        On("window.theme", p => { _form.ApplyChrome(B(p, "dark"), S(p, "bg"), S(p, "fg")); return null; });
+        On("window.theme", p => { _form.ApplyChrome(S(p, "look"), S(p, "bg"), S(p, "fg")); return null; });
         On("window.reset", _ => { _form.ResetWindow(); return null; });
         On("app.quit", _ => { _form.ExitApp(); return null; });
         On("web.status", _ => new { running = Web.Running, port = Web.Port, urls = Web.Urls(), error = Web.Error });

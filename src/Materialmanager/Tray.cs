@@ -56,9 +56,9 @@ internal sealed class Tray : IDisposable
         set => _icon.Visible = value;
     }
 
-    public void SetTheme(bool dark, Color accent)
+    public void SetTheme(Look look, Color accent)
     {
-        PopupTheme.Dark = dark;
+        PopupTheme.Look = look;
         PopupTheme.Accent = accent;
     }
 

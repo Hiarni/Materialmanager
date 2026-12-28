@@ -333,7 +333,7 @@
     flex-wrap: wrap;
   }
   .fav {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .facts {
     display: grid;
@@ -388,7 +388,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font-weight: 560;
   }

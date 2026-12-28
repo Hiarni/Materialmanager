@@ -117,7 +117,7 @@
     color: var(--text);
   }
   .place.on :global(.icon) {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .place.drop {
     border-color: var(--accent);
@@ -159,7 +159,7 @@
   }
   .tagc.on {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .places :global(.warn) {
     color: var(--warn);

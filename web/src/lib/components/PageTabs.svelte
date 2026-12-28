@@ -85,6 +85,6 @@
   }
   .on .n {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 </style>

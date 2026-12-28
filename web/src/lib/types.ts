@@ -247,7 +247,7 @@ export interface TableLayout {
 }
 
 export interface Settings {
-  theme: 'dark' | 'light' | 'system'
+  theme: 'dark' | 'light' | 'warm' | 'system'
   accent: string
   density: 'comfortable' | 'compact'
   currency: string

@@ -428,10 +428,11 @@
             </div>
           </div>
           <div class="line">
-            <div class="grow"><strong>{t('Farbschema')}</strong><span class="muted small">{t('„System“ folgt der Einstellung von Windows.')}</span></div>
+            <div class="grow"><strong>{t('Farbschema')}</strong><span class="muted small">{t('„System“ wechselt wie Windows zwischen Hell und Dunkel.')}</span></div>
             <div class="seg">
               <button class:on={s.theme === 'dark'} onclick={() => save({ theme: 'dark' })}>{t('Dunkel')}</button>
               <button class:on={s.theme === 'light'} onclick={() => save({ theme: 'light' })}>{t('Hell')}</button>
+              <button class:on={s.theme === 'warm'} onclick={() => save({ theme: 'warm' })}>{t('Warm')}</button>
               <button class:on={s.theme === 'system'} onclick={() => save({ theme: 'system' })}>{t('System')}</button>
             </div>
           </div>
@@ -1543,7 +1544,7 @@
     place-items: center;
     border-radius: 9px;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .line.sub {
     padding-left: 22px;
@@ -1708,7 +1709,7 @@
   .link-btn {
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     padding: 6px 0;
     cursor: pointer;
     font-weight: 600;
@@ -1763,7 +1764,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 13px;

@@ -107,9 +107,10 @@ export default {
   // Darstellung
   'Sprache': 'Language',
   'Farbschema': 'Color scheme',
-  '„System“ folgt der Einstellung von Windows.': '“System” follows the Windows setting.',
+  '„System“ wechselt wie Windows zwischen Hell und Dunkel.': '“System” switches between light and dark like Windows.',
   'Dunkel': 'Dark',
   'Hell': 'Light',
+  'Warm': 'Warm',
   'System': 'System',
   'Akzentfarbe': 'Accent color',
   'Für Knöpfe, Markierungen und Fortschritt.': 'For buttons, highlights and progress.',

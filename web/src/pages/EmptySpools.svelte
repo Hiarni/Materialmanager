@@ -243,7 +243,7 @@
   .fav {
     display: inline-block;
     margin-left: 6px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .missing {
     display: flex;

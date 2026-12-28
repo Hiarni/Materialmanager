@@ -316,7 +316,7 @@
     max-width: 100%;
   }
   .nm:hover {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .meta {
     display: flex;

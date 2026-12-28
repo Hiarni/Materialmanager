@@ -142,7 +142,7 @@
     cursor: pointer;
   }
   .wire.on {
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--accent);
   }
 </style>

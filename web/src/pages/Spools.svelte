@@ -696,7 +696,6 @@
   }
   .zoom {
     width: 96px;
-    accent-color: var(--accent);
   }
   .crumbs {
     display: flex;
@@ -824,7 +823,7 @@
   }
   .star.on,
   .hstar.on {
-    color: var(--accent);
+    color: var(--accent-text);
     opacity: 1;
   }
   .bname {

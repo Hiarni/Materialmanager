@@ -394,7 +394,7 @@
   }
   .badge.installed {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: transparent;
   }
   .badge.new {

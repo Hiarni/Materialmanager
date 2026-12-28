@@ -488,7 +488,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .plan-head .muted {
     color: var(--muted);
@@ -520,7 +520,7 @@
     color: var(--warn);
   }
   .planned {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .quietc {
     color: var(--warn);
@@ -599,6 +599,7 @@
   }
   .tl-b.quiet {
     background: var(--warn);
+    color: var(--panel);
   }
   .tl-b:hover {
     filter: brightness(1.12);
@@ -719,7 +720,7 @@
     white-space: nowrap;
   }
   .nm:hover {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .meta {
     display: flex;
@@ -794,7 +795,7 @@
     place-content: center;
     justify-items: center;
     gap: 8px;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
     pointer-events: none;
     background: color-mix(in oklab, var(--bg) 70%, transparent);

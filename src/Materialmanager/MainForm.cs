@@ -98,9 +98,9 @@ public sealed class MainForm : Form
         {
             if (Environment.GetEnvironmentVariable("MM_POPUP_PNG") is { Length: > 0 } shots)
             {
-                var dark = PopupTheme.Dark;
+                var look = PopupTheme.Look;
                 PopupPreview.Render(shots, Icon ?? SystemIcons.Application);
-                PopupTheme.Dark = dark;
+                PopupTheme.Look = look;
             }
             if (_startHidden) BeginInvoke(Hide);
             if (_host.Store.LoadProblem is string problem)
@@ -330,28 +330,26 @@ public sealed class MainForm : Form
     {
         if (!IsHandleCreated) return;
         if (InvokeRequired) { BeginInvoke(() => ApplyTheme(theme)); return; }
-        bool dark = theme switch
-        {
-            "light" => false,
-            "dark" => true,
-            _ => SystemUsesDark(),
-        };
-        var bg = dark ? DarkBg : Color.FromArgb(0xF3, 0xF1, 0xEC);
-        var fg = dark ? Color.FromArgb(0xE8, 0xEA, 0xEE) : Color.FromArgb(0x1E, 0x22, 0x28);
-        Native.StyleTitleBar(Handle, dark, bg, fg);
+        var look = ToLook(theme);
+        // Dieselben Werte wie --bg in app.css, damit beim Start nichts umspringt
+        var bg = look switch { Look.Dark => DarkBg, Look.Warm => Color.FromArgb(0xF5, 0xEC, 0xDF), _ => Color.FromArgb(0xEC, 0xEF, 0xF3) };
+        _tray?.SetTheme(look, AccentColor());
+        PopupTheme.Look = look;
+        Native.StyleTitleBar(Handle, look == Look.Dark, bg, PopupTheme.Text);
         BackColor = bg;
-        _tray?.SetTheme(dark, AccentColor());
     }
 
-    public void ApplyChrome(bool dark, string bgHex, string fgHex)
+    public void ApplyChrome(string theme, string bgHex, string fgHex)
     {
         Ui(() =>
         {
+            var look = ToLook(theme);
+            bool dark = look == Look.Dark;
             var bg = ParseHex(bgHex, dark ? DarkBg : Color.White);
             var fg = ParseHex(fgHex, dark ? Color.White : Color.Black);
             Native.StyleTitleBar(Handle, dark, bg, fg);
             BackColor = bg;
-            _tray.SetTheme(dark, AccentColor());
+            _tray.SetTheme(look, AccentColor());
             if (_web != null) _web.DefaultBackgroundColor = bg;
             return 0;
         });
@@ -363,6 +361,14 @@ public sealed class MainForm : Form
     {
         try { return ColorTranslator.FromHtml(hex.Trim()); } catch { return fallback; }
     }
+
+    private static Look ToLook(string theme) => theme switch
+    {
+        "light" => Look.Light,
+        "dark" => Look.Dark,
+        "warm" => Look.Warm,
+        _ => SystemUsesDark() ? Look.Dark : Look.Light,
+    };
 
     private static bool SystemUsesDark()
     {

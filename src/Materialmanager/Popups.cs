@@ -3,21 +3,31 @@ using System.Drawing.Text;
 
 namespace Materialmanager;
 
+/// <summary>Farbschema, wie es gerade gilt („System“ ist schon aufgelöst).</summary>
+internal enum Look { Dark, Light, Warm }
+
 /// <summary>Farben und Schriften für Menü und Hinweise, passend zur Oberfläche (Schiefergrau, Akzent aus den Einstellungen).</summary>
 internal static class PopupTheme
 {
-    public static bool Dark { get; set; } = true;
+    public static Look Look { get; set; } = Look.Dark;
+    public static bool Dark => Look == Look.Dark;
     public static Color Accent { get; set; } = Color.FromArgb(0xF2, 0xA3, 0x3A);
 
-    public static Color Back => Dark ? Color.FromArgb(0x1E, 0x23, 0x2C) : Color.FromArgb(0xFF, 0xFF, 0xFF);
-    public static Color Raised => Dark ? Color.FromArgb(0x27, 0x2D, 0x38) : Color.FromArgb(0xF4, 0xF2, 0xEC);
-    public static Color Hover => Dark ? Color.FromArgb(0x2C, 0x33, 0x3F) : Color.FromArgb(0xF1, 0xEE, 0xE7);
-    public static Color Line => Dark ? Color.FromArgb(0x33, 0x3A, 0x46) : Color.FromArgb(0xE3, 0xDF, 0xD6);
-    public static Color Text => Dark ? Color.FromArgb(0xE8, 0xEA, 0xEE) : Color.FromArgb(0x1E, 0x22, 0x28);
-    public static Color Muted => Dark ? Color.FromArgb(0x95, 0x9D, 0xAB) : Color.FromArgb(0x65, 0x6C, 0x78);
+    public static Color Back => Pick(0x1E232C, 0xFFFFFF, 0xFFFCF6);
+    public static Color Raised => Pick(0x272D38, 0xF6F7F9, 0xFAF3E9);
+    public static Color Hover => Pick(0x2C333F, 0xEEF1F5, 0xF3E7D6);
+    public static Color Line => Pick(0x333A46, 0xD9DEE6, 0xE8D9C3);
+    public static Color Text => Pick(0xE8EAEE, 0x1C2027, 0x2C2219);
+    public static Color Muted => Pick(0x959DAB, 0x606A7A, 0x6F5D4A);
     public static Color Ok => Color.FromArgb(0x3F, 0xB9, 0x7A);
     public static Color Bad => Color.FromArgb(0xE5, 0x5B, 0x5B);
     public static Color Warn => Color.FromArgb(0xF0, 0xB4, 0x3C);
+
+    private static Color Pick(int dark, int light, int warm) =>
+        Color.FromArgb(unchecked((int)0xFF000000) | (Look switch { Look.Dark => dark, Look.Warm => warm, _ => light }));
+
+    /// <summary>Akzent- oder Zustandsfarbe als Schrift und Symbol: auf hellem Grund abgedunkelt, sonst kaum zu lesen.</summary>
+    public static Color Readable(Color c) => Dark ? c : Mix(c, Color.FromArgb(0x1C, 0x14, 0x08), 0.48f);
 
     /// <summary>Dunkle Schrift auf hellen Akzenten, helle auf dunklen.</summary>
     public static Color OnAccent => Accent.GetBrightness() > 0.55f || (Accent.R * 0.3 + Accent.G * 0.59 + Accent.B * 0.11) > 150
@@ -257,9 +267,9 @@ internal sealed class TrayMenu : PopupBase
                 using var bar = PopupTheme.Round(new RectangleF(r.X + 2 * S, r.Y + 9 * S, 3 * S, r.Height - 18 * S), 1.5f * S);
                 g.FillPath(ab, bar);
             }
-            Glyph(g, e.Glyph, glyphs, e.Accent || idx == _hover ? PopupTheme.Accent : PopupTheme.Muted, new RectangleF(r.X + 8 * S, r.Y, 28 * S, r.Height));
+            Glyph(g, e.Glyph, glyphs, e.Accent || idx == _hover ? PopupTheme.Readable(PopupTheme.Accent) : PopupTheme.Muted, new RectangleF(r.X + 8 * S, r.Y, 28 * S, r.Height));
             TextRenderer.DrawText(g, e.Text, e.Bold ? bold : normal, new Rectangle((int)(r.X + 44 * S), (int)r.Y, (int)(r.Width - 50 * S), (int)r.Height),
-                e.Accent ? PopupTheme.Accent : PopupTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                e.Accent ? PopupTheme.Readable(PopupTheme.Accent) : PopupTheme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             y += ItemH;
         }
     }
@@ -271,10 +281,9 @@ internal static class PopupPreview
     public static void Render(string dir, Icon icon)
     {
         Directory.CreateDirectory(dir);
-        foreach (var dark in new[] { true, false })
+        foreach (var (look, suffix) in new[] { (Look.Dark, "dunkel"), (Look.Light, "hell"), (Look.Warm, "warm") })
         {
-            PopupTheme.Dark = dark;
-            var suffix = dark ? "dunkel" : "hell";
+            PopupTheme.Look = look;
             using (var m = new TrayMenu(
             [
                 new TrayMenu.Entry("\uE8A7", "Öffnen", () => { }) { Bold = true },
@@ -463,7 +472,7 @@ internal sealed class Toast : PopupBase
         using (var tp = PopupTheme.Round(tile, 9 * S))
         using (var tb = new SolidBrush(PopupTheme.Mix(PopupTheme.Back, _tone, PopupTheme.Dark ? 0.24f : 0.16f)))
             g.FillPath(tb, tp);
-        using (var gf = Glyphs(13f)) Glyph(g, _glyph, gf, _tone, tile);
+        using (var gf = Glyphs(13f)) Glyph(g, _glyph, gf, PopupTheme.Readable(_tone), tile);
 
         float x = 64 * S;
         using (var tf = UiFont(10.25f, FontStyle.Bold))

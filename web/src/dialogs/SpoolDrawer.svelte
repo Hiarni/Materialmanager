@@ -249,7 +249,7 @@
     font-size: 12px;
   }
   .dryk {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .warn-text {
     color: var(--warn);

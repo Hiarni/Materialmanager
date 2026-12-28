@@ -425,7 +425,8 @@
             </button>
             <button class="btn sm" disabled={!online || !st.cameraEnabled} onclick={toggleCam}><Icon name={camOn ? 'stop' : 'camera'} size={15} /> {camOn ? t('Stoppen') : t('Live ansehen')}</button>
           </div>
-          <div class="view" class:recording={st.recording}>
+          <!-- Schwarze Fläche: Schrift immer in den dunklen Farben -->
+          <div class="view" data-theme="dark" class:recording={st.recording}>
             {#if camOn && frame}<img src={frame} alt={t('Kamerabild')} />
             {:else if camOn}<span class="muted small">{t('Verbinde mit der Kamera …')}</span>
             {:else if camError}<span class="muted small err">{camError}</span>
@@ -593,7 +594,7 @@
     color: var(--muted);
   }
   .stage.run {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .stage.pause {
     color: var(--warn);
@@ -672,7 +673,7 @@
   }
   .light.on {
     border-color: color-mix(in oklab, var(--accent) 50%, var(--line));
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .hms {
     display: flex;
@@ -798,7 +799,7 @@
     color: var(--warn);
   }
   .env.dry {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .trays {
     display: grid;
@@ -902,7 +903,7 @@
   .lnk {
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     text-align: left;
     padding: 0;

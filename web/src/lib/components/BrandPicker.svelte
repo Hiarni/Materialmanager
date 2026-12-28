@@ -199,7 +199,7 @@
     background: var(--hover);
   }
   .opt.sel {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   /* Trennlinie zwischen Favoriten und dem Alphabet */
   .opt.last {
@@ -219,7 +219,7 @@
     flex: none;
     display: grid;
     place-items: center;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .none {
     margin: 0;
@@ -233,7 +233,7 @@
     overflow-wrap: anywhere;
     border-top: 1px solid var(--line);
     border-radius: 0;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 620;
   }
 </style>

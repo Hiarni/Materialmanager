@@ -44,14 +44,15 @@
   $effect(() => {
     const s = app.data.settings
     const root = document.documentElement
-    const dark = s.theme === 'dark' || (s.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-    root.dataset.theme = dark ? 'dark' : 'light'
+    const system = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    const look = s.theme === 'system' ? system : s.theme === 'dark' || s.theme === 'warm' ? s.theme : 'light'
+    root.dataset.theme = look
     root.dataset.density = s.density
     root.dataset.rows = s.rowHeight || 'normal'
     root.style.setProperty('--accent', s.accent || '#F2A33A')
     requestAnimationFrame(() => {
       const cs = getComputedStyle(root)
-      call('window.theme', { dark, bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--text').trim() }).catch(() => {})
+      call('window.theme', { look, bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--text').trim() }).catch(() => {})
     })
   })
 
@@ -488,7 +489,7 @@
     background: var(--accent);
   }
   .link.on :global(.icon) {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .count {
     font-size: 12px;
@@ -570,7 +571,7 @@
     justify-items: center;
     gap: 12px;
     pointer-events: none;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .dropzone strong {
     color: var(--text);

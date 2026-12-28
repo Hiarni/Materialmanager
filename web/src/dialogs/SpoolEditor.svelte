@@ -614,7 +614,7 @@
   .linkbtn {
     border: 0;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -629,7 +629,6 @@
   }
   .rest input[type='range'] {
     flex: 1;
-    accent-color: var(--accent);
   }
   .w {
     width: 120px;

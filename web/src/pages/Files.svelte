@@ -556,7 +556,6 @@
   }
   .zoom {
     width: 110px;
-    accent-color: var(--accent);
   }
   .split {
     flex: 1;
@@ -570,7 +569,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--accent);
+    color: var(--accent-text);
     cursor: pointer;
     font: inherit;
   }
@@ -663,7 +662,7 @@
     display: grid;
     place-items: center;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-text);
     flex: none;
   }
   .tiles {
@@ -711,13 +710,13 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: color-mix(in oklab, var(--accent) 70%, var(--muted));
+    color: color-mix(in oklab, var(--accent-text) 70%, var(--muted));
   }
   .fav {
     position: absolute;
     top: 6px;
     right: 6px;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .dots {
     position: absolute;
@@ -764,7 +763,7 @@
     background: var(--panel);
     display: grid;
     place-items: center;
-    color: var(--accent);
+    color: var(--accent-text);
   }
   /* Kopf der Listenansicht auf dem Hintergrund des Inhaltsbereichs */
   .content :global(.table th) {

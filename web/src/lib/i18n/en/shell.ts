@@ -240,6 +240,7 @@ export default {
   'Neue Düse eintragen': 'Add new nozzle',
   'Dunkles Farbschema': 'Dark color scheme',
   'Helles Farbschema': 'Light color scheme',
+  'Warmes Farbschema': 'Warm color scheme',
   'Seitenleiste ein- oder ausklappen': 'Collapse or expand sidebar',
   'Jetzt sichern': 'Back up now',
   'Gesichert': 'Backed up',
