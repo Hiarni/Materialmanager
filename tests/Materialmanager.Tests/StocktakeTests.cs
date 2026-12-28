@@ -67,6 +67,52 @@ public class StocktakeTests
     }
 
     [Fact]
+    public void UndoingATickKeepsAnAlreadyCountedEmptySpool()
+    {
+        var d = Shelf();
+        d.Settings.CountEmptySpools = true;
+        d.EmptySpools.Add(new EmptySpool { Id = "e", Count = 1 });
+        (d.Spools[0].Status, d.Spools[0].Remaining, d.Spools[0].KeptIn) = ("archived", 0, "e");
+        Stocktakes.StartIn(d, "Regal");
+        Stocktakes.CheckIn(d, "a", null, null);
+        Stocktakes.UncheckIn(d, "a");
+        Assert.Equal(("archived", "e", 1), (d.Spools[0].Status, d.Spools[0].KeptIn, d.EmptySpools.Sum(e => e.Count)));
+    }
+
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(20_001, null)]
+    [InlineData(700, -1.0)]
+    [InlineData(700, 6000.0)]
+    public void ImpossibleWeightsFromThePhoneChangeNothing(double gross, double? tare)
+    {
+        var d = Shelf();
+        Assert.Throws<InvalidOperationException>(() => WebRemote.SpoolActionIn(d, "weigh", "a", gross, tare, ""));
+        Assert.Equal((500d, 250d, 0), (d.Spools[0].Remaining, d.Spools[0].SpoolWeight, d.Usage.Count));
+    }
+
+    [Fact]
+    public void ThePhoneGetsNeitherPricesNorNotes()
+    {
+        var d = Shelf();
+        (d.Spools[0].Price, d.Spools[0].Shop, d.Spools[0].Notes) = (19.99, "Laden", "privat");
+        var spool = JsonNode.Parse(JsonSerializer.Serialize(WebRemote.Spools(d), Store.Json))!["spools"]![0]!.AsObject();
+        Assert.Equal(["brand", "colorName", "colors", "id", "loaded", "location", "lowStock", "material", "mount", "netWeight", "number", "remaining", "spoolWeight", "status", "variant"],
+            spool.Select(x => x.Key).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>„Wiegen“ am PC und am Handy laufen beide hier durch.</summary>
+    [Fact]
+    public void ASpoolWeighedDuringAStocktakeIsNotArchivedAsMissing()
+    {
+        var d = Shelf();
+        Stocktakes.StartIn(d, "Regal");
+        Assert.Equal(450, Stocktakes.WeighIn(d, "a", 700, null).Remaining);
+        Stocktakes.FinishIn(d, ["a", "b"]);
+        Assert.Equal(("active", "archived"), (d.Spools[0].Status, d.Spools[1].Status));
+    }
+
+    [Fact]
     public void ArchivedSpoolsReachThePhoneOnlyDuringAStocktake()
     {
         var d = Shelf();

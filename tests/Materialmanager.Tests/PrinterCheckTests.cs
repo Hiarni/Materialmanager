@@ -40,6 +40,34 @@ public class PrinterCheckTests
         Assert.Equal(expected, new Scrubber(Cfg()).Clean(new JsonObject { ["command"] = "gcode_file", ["param"] = param })!["param"]!.ToString());
 
     [Fact]
+    public void AccountNetworkAndFolderNamesAreHidden()
+    {
+        var text = new Scrubber(Cfg()).Clean(J("""
+            {"ssid":"HeimWLAN","password":"geheim1","passwd":"geheim2","token":"geheim3","access_code":"geheim4","authkey":"geheim5","user_name":"Eva","nickname":"Evi",
+             "mac":"geheim6","gateway":"geheim7","gcode_file":"/sdcard/Eva privat/x.gcode","url":"http://host/Eva","dev_id":"GERAET9","user_id":"998877"}
+            """))!.ToJsonString();
+        foreach (var secret in new[] { "HeimWLAN", "geheim", "Eva", "Evi", "privat", "host", "GERAET9", "998877" }) Assert.DoesNotContain(secret, text);
+    }
+
+    [Fact]
+    public void ARecordingSurvivesASecondPrintButNotForever()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "mm-log-" + Guid.NewGuid().ToString("N") + ".gz");
+        try
+        {
+            using var r = new MessageRecorder(file, Cfg(), [], Noon);
+            r.Add("{}", "RUNNING", Noon);
+            r.Add("{}", "FINISH", Noon.AddMinutes(10));
+            // Gleich der nächste Druck: der Nachlauf des ersten zählt nicht mehr
+            Assert.True(r.Add("{}", "RUNNING", Noon.AddMinutes(11)));
+            Assert.False(r.Done(Noon.AddMinutes(60)));
+            Assert.False(r.Done(Noon + MessageRecorder.MaxTime));
+            Assert.True(r.Done(Noon + MessageRecorder.MaxTime + TimeSpan.FromMinutes(1)));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public void ReportKeepsWhatMattersForFindingErrors()
     {
         var c = new Scrubber(Cfg()).Clean(J(Raw))!;
