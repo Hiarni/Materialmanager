@@ -99,10 +99,13 @@ public sealed class AppHost : IAsyncDisposable
         catch (Exception ex) { Log.Error("Backup", ex); }
         // Pflege wird auch ohne Druck fällig (nach Tagen); dazu nachholen, was in der Ruhezeit zurückgehalten wurde
         try { CheckMaintenance(); CheckLowStock(); CheckUpdateNotice(); } catch (Exception ex) { Log.Error("Hinweise", ex); }
-        try { CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
+        // Bestand nur ersatzweise leer oder eben durch eine Sicherung ersetzt: Bilder, die gerade zu keinem Druck gehören,
+        // braucht der richtige Stand vielleicht noch
+        var keep = Store.JustReplaced(AppPaths.Data, AppPaths.Backups, DateTime.Now);
+        try { if (!keep) CleanupPhotos(); } catch (Exception ex) { Log.Error("Foto", ex); }
         try { Library.RestartWatchers(); } catch (Exception ex) { Log.Error("Watcher", ex); }   // z. B. NAS war beim Start aus
         try { Printers.CleanupRecordings(); } catch (Exception ex) { Log.Error("Aufnahme", ex); }
-        try { Library.CleanupThumbs(); } catch (Exception ex) { Log.Error("Vorschau", ex); }
+        try { if (!keep) Library.CleanupThumbs(); } catch (Exception ex) { Log.Error("Vorschau", ex); }
         var (online, checkedAt) = Store.Read(d => (d.Settings.HmsOnline, d.Settings.HmsCheckedAt));
         if (online && (checkedAt == null || DateTime.Now - checkedAt > TimeSpan.FromDays(30)))
             _ = RefreshHms(false);
@@ -1313,6 +1316,7 @@ public sealed class AppHost : IAsyncDisposable
             // Aufnahmen gehören zu den Dateien auf diesem PC: die Liste der Sicherung kennt neuere nicht (sie blieben
             // für immer liegen) und könnte Pfade nennen, die das Aufräumen dann löschen würde
             data.Videos = Store.Read(d => d.Videos.ToList());
+            PrinterManager.KeepPlans(data, Store.Snapshot(d => new AppData { Printers = d.Printers, Scheduled = d.Scheduled, LastEndAt = d.LastEndAt, EndsSeen = d.EndsSeen }));
             var zoomBefore = Store.Read(d => d.Settings.UiZoom);
             // Bei frischer Installation gibt es die Datei noch nicht (sie entsteht erst bei der ersten Änderung).
             if (File.Exists(Store.FilePath))

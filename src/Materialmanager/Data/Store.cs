@@ -267,6 +267,18 @@ public sealed class Store : IDisposable
             $"Tägliche Sicherungen findest du in\n{AppPaths.Backups}\n\nEine davon lässt sich unter Einstellungen → Daten → Sicherung einspielen.", false, false);
     }
 
+    /// <summary>Wurde der Bestand in den letzten 14 Tagen ersetzt (unlesbare Datei beiseitegelegt, Sicherung eingespielt)?
+    /// Dann kann ein älterer oder der richtige Stand noch zurückkommen, der die jetzt scheinbar unbenutzten Bilder braucht.</summary>
+    public static bool JustReplaced(string dataDir, string backupDir, DateTime now)
+    {
+        static IEnumerable<string> Files(string dir, string pattern) => Directory.Exists(dir) ? Directory.EnumerateFiles(dir, pattern) : [];
+        // Das Datum im Namen: eine Kopie behält das der alten Datei
+        return Files(dataDir, "daten.json.defekt-*").Concat(Files(backupDir, "vor-import-*.json")).Any(f =>
+            System.Text.RegularExpressions.Regex.Match(Path.GetFileName(f), @"\d{8}(?=-\d{6})") is { Success: true } m
+            && DateTime.TryParseExact(m.Value, "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at)
+            && now.Date - at <= TimeSpan.FromDays(14));
+    }
+
     /// <summary>Fehlende Listen („"jobs": null“ in einer Sicherung) als leer: sonst stürzt danach jeder Start ab.</summary>
     public static void Repair(object? obj, int depth = 0)
     {

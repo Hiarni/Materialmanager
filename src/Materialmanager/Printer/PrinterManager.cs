@@ -849,6 +849,21 @@ public sealed class PrinterManager : IAsyncDisposable
         lastEnds != null && lastEnds.TryGetValue(printerId, out var last) && DateTime.TryParse(last, out var l) && l > at
         || jobs.Any(j => j.PrinterId == printerId && (DateTime.TryParse(j.EndedAt, out var e) && e > at || DateTime.TryParse(j.EndSeenAt, out var s) && s > at));
 
+    /// <summary>Eingespielte Sicherung: geplante Drucke und das Wissen über beendete bleiben die von jetzt. Sonst startete ein
+    /// inzwischen gelöschter Plan von selbst, oder einer auf das Teil, das seit der Sicherung auf der Platte liegt.</summary>
+    public static void KeepPlans(AppData backup, AppData here)
+    {
+        Store.Repair(backup);
+        // Leerer Bestand (Daten verloren, neuer PC): die Pläne der Sicherung zeigen, aber nicht von selbst starten
+        if (here.Printers.Count == 0)
+            foreach (var x in backup.Scheduled.Where(x => x.State != "failed"))
+                (x.State, x.Error) = ("failed", Tr.Message("Aus einer Sicherung eingespielt. Bitte die Druckplatte prüfen und neu planen."));
+        else backup.Scheduled = here.Scheduled;
+        foreach (var (id, at) in here.LastEndAt)
+            if (!DateTime.TryParse(backup.LastEndAt.GetValueOrDefault(id), out var old) || DateTime.TryParse(at, out var seen) && seen > old) backup.LastEndAt[id] = at;
+        foreach (var (id, key) in here.EndsSeen) backup.EndsSeen[id] = key;
+    }
+
     /// <summary>Der Drucker meldet „fertig“ oder „abgebrochen“ für eine Datei, die nicht sein letzter bekannter Druck ist: gedruckt,
     /// während die App nicht zusah (PC schlief, Start am Drucker oder per Handy). Sein Teil kann noch auf der Platte liegen.</summary>
     public static bool ForeignEnd(IReadOnlyList<PrintJob> jobs, IReadOnlyDictionary<string, string> endsSeen, PrinterStatus st)
