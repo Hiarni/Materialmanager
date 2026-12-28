@@ -92,9 +92,13 @@ const MODELS: [string, string, number, number, number][] = [
   ['Topfuntersetzer Hexagon.stl', '3d Druck', 2, 0, 0],
   ['Figur Ritter.3mf', '3d Druck', 3, 74, 260],
 ]
+/** Mit „?drucker=mehr“ in der Adresse: zwei Drucker anderer Hersteller und eine G-Code-Datei dazu. */
+const MORE = typeof location !== 'undefined' && location.search.includes('drucker=mehr')
+if (MORE) MODELS.push(['Lüfterhalter.gcode', '3d Druck', 4, 41, 96])
 const DOWNLOADS = ['Spiralvase Welle.3mf', 'Wandhalter Akkuschrauber.3mf', 'Figur Ritter.3mf', 'Topfuntersetzer Hexagon.stl']
 const DLDIR = 'C:\\Users\\Benutzer\\Downloads'
 const QUEUE = ['Drache v2.3mf', 'Gridfinity Box 2x3.3mf', 'Fräsen-Absaugung Schuh.3mf', 'Kabelclips 10er.3mf']
+if (MORE) QUEUE.unshift('Lüfterhalter.gcode')
 const LIB = 'C:\\Users\\Benutzer\\Documents\\3D-Druck'
 const QDIR = LIB + '\\Warteschlange'
 const ADIR = LIB + '\\Archiv'
@@ -110,7 +114,7 @@ function info(name: string, i: number): ModelInfo | null {
     grams: multi ? (k ? g * 0.3 : g * 0.7) : g, meters: g / 3, trayInfoIdx: null,
   }))
   return {
-    kind: '3mf', title: name.replace('.3mf', ''), designer: i % 2 ? 'Eigenes Modell' : 'MakerWorld', application: 'BambuStudio-02.04.00.70',
+    kind: name.endsWith('.gcode') ? 'gcode' : '3mf', title: name.replace('.3mf', ''), designer: i % 2 ? 'Eigenes Modell' : 'MakerWorld', application: 'BambuStudio-02.04.00.70',
     printerModel: 'Bambu Lab H3C', nozzle: '0.4', layerHeight: '0.2', sliced: true, printSec: min * 60, grams: g, hasThumb: true,
     plates: [
       { index: 1, name: null, thumb: true, sliced: true, printSec: min * 60, grams: g, objects: 1 + (i % 4), filaments: fil },
@@ -177,7 +181,8 @@ function trays(): TrayState[] {
 function printer(pct: number): PrinterStatus {
   const t = trays()
   return {
-    id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', link: 'online', linkError: null, lastSeen: new Date().toISOString(), stage: 'RUNNING',
+    id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', kind: 'bambu', link: 'online',
+    caps: { light: true, speed: 'levels', skip: true, ams: true, startOptions: true, files: ['.3mf'] }, linkError: null, lastSeen: new Date().toISOString(), stage: 'RUNNING',
     percent: Math.round(pct), remainingMin: Math.max(1, Math.round(395 * (1 - pct / 100))), layer: Math.round(pct * 3.1), totalLayers: 310,
     file: 'Drache v2', gcodeFile: 'Metadata/plate_1.gcode', nozzle: 219.6, nozzleTarget: 220, bed: 64.8, bedTarget: 65, chamber: 38,
     nozzles: [{ id: 0, temp: 219.6, target: 220, diameter: '0.4' }], speedLevel: 2, light: true, partFan: 80, wifi: '-48dBm',
@@ -193,6 +198,22 @@ function printer(pct: number): PrinterStatus {
     ],
     nozzleDiameter: '0.4', nozzleType: 'hardened_steel', skippedObjects: [], recording: true, recordingSince: iso(pct * 4.6 * 60000), recordingManual: false,
   }
+}
+
+const spot = (n: number, s?: Spool): TrayState => ({
+  slot: `ext:${n}`, amsId: 255, trayId: n, manual: true, empty: !s, type: s?.material ?? '', subBrand: s?.variant ?? '', color: s?.colors[0] ?? '', colors: s?.colors ?? [],
+  remain: -1, uuid: null, tagUid: null, infoIdx: null, nozzleMin: null, nozzleMax: null, weight: null, diameter: 1.75, rfid: false, active: false, spoolId: s?.id ?? null,
+})
+function others(pct: number): PrinterStatus[] {
+  if (!MORE) return []
+  const sp = makeSpools()
+  const base = { ...printer(pct), ams: [], hms: [], chamber: null, recording: false, recordingSince: null, wifi: null, nozzles: [], light: null }
+  return [
+    { ...base, id: 'pr2', name: 'Voron 2.4', model: 'Voron 2.4', kind: 'moonraker', caps: { light: true, speed: 'percent', skip: true, ams: false, startOptions: false, files: ['.gcode'] }, light: true, speedPercent: 110, speedLevel: 0,
+      file: 'Wandhalter.gcode', gcodeFile: 'Wandhalter.gcode', chamber: 47, external: [{ ...spot(0, sp[5]), active: true }], activeSlot: 'ext:0', cameraKind: 'http', firmware: 'v0.12.0-316' },
+    { ...base, id: 'pr3', name: 'Prusa XL', model: 'Prusa XL', kind: 'prusalink', caps: { light: false, speed: 'none', skip: false, ams: false, startOptions: false, files: ['.gcode', '.bgcode'] }, stage: 'IDLE', percent: 0,
+      file: '', gcodeFile: '', speedLevel: 0, external: [spot(0, sp[2]), spot(1, sp[7]), spot(2), spot(3), spot(4)], activeSlot: null, cameraKind: 'none', cameraEnabled: false, firmware: '6.4.0' },
+  ]
 }
 
 // ---------------------------------------------------------------- Aufträge und Verbrauch
@@ -283,7 +304,11 @@ export function createMock(dispatch: Dispatch) {
       id: 'v' + i, path: 'C:\\Videos\\' + j.name + '.mp4', printerId: 'pr1', jobId: j.id, manual: false, part: 1,
       startedAt: j.startedAt, endedAt: j.endedAt, size: Math.round((j.durationSec ?? 3600) * 210_000),
     })).concat([{ id: 'vrun', path: 'C:\\Videos\\Drache v2.mp4', printerId: 'pr1', jobId: jobs[0].id, manual: false, part: 1, startedAt: jobs[0].startedAt, endedAt: null, size: 2_900_000_000 }]),
-    printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', camera: 'auto', enabled: true }],
+    printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', kind: 'bambu', camera: 'auto', enabled: true },
+      ...(MORE ? [
+        { id: 'pr2', name: 'Voron 2.4', model: 'Voron 2.4', host: '192.168.1.61', serial: '', accessCode: '', kind: 'moonraker' as const, camera: 'auto' as const, enabled: true },
+        { id: 'pr3', name: 'Prusa XL', model: 'Prusa XL', host: '192.168.1.62', serial: '', accessCode: 'x', kind: 'prusalink' as const, user: 'maker', camera: 'auto' as const, slots: 5, enabled: true },
+      ] : [])],
     slotLinks: Array.from({ length: 9 }, (_, t) => ({ printerId: 'pr1', slot: `ams:0:${t}`, spoolId: 'sp' + t, fingerprint: '' })),
     maintenance: [
       { id: 'mt1', printerId: 'pr1', name: 'Druckplatte reinigen', everyHours: 50, everyDays: null, doneAt: iso(DAY * 12), hoursSince: 54.5, daysSince: 12, ratio: 1.09, due: true },
@@ -303,6 +328,7 @@ export function createMock(dispatch: Dispatch) {
   setInterval(() => {
     pct = Math.min(99, pct + 0.2)
     dispatch('printer.status', printer(pct))
+    for (const p of others(pct)) dispatch('printer.status', p)
   }, 2500)
 
   const info: AppInfo = {
@@ -372,7 +398,7 @@ export function createMock(dispatch: Dispatch) {
     'printer.logInfo': () => ({ active: logging, exists: logging, size: 1_840_000, at: iso(0) }),
     'state.get': () => structuredClone(state),
     'app.info': () => info,
-    'printers.status': () => [printer(pct)],
+    'printers.status': () => [printer(pct), ...others(pct)],
     'files.roots': roots,
     'files.list': (p) => list(p.path),
     'files.search': (p) => MODELS.filter((m) => m[0].toLowerCase().includes(String(p.query).toLowerCase())).map((m) => entry(m[0], LIB + '\\' + m[1], 'library')),

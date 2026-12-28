@@ -13,7 +13,7 @@
   let { printerId, tray, onclose }: { printerId: string; tray: TrayState; onclose: () => void } = $props()
 
   let query = $state('')
-  let push = $state(!tray.rfid)
+  let push = $state(!tray.rfid && !tray.manual)
   let chosen = $state<string | null>(tray.spoolId)
 
   const list = $derived.by(() => {
@@ -82,7 +82,7 @@
   }
 </script>
 
-<Modal title={t('Spule für {slot}', { slot: slotName(tray.slot) })} subtitle={tray.empty ? t('Das Fach ist leer.') : t('Im Fach: {type}', { type: `${tray.type}${tray.subBrand ? ', ' + tray.subBrand : ''}${tray.rfid ? ` (${t('Bambu-RFID')})` : ''}` })} width={560} {onclose}>
+<Modal title={t('Spule für {slot}', { slot: slotName(tray.slot) })} subtitle={tray.manual ? t('Der Drucker meldet nicht, was eingelegt ist. Die Zuordnung gilt, bis du sie änderst.') : tray.empty ? t('Das Fach ist leer.') : t('Im Fach: {type}', { type: `${tray.type}${tray.subBrand ? ', ' + tray.subBrand : ''}${tray.rfid ? ` (${t('Bambu-RFID')})` : ''}` })} width={560} {onclose}>
   <div class="search" style="margin-bottom:10px">
     <Icon name="search" size={16} />
     <input class="input" placeholder={t('Spule suchen')} bind:value={query} style="width:100%" />
@@ -103,7 +103,7 @@
       </button>
     {/each}
   </div>
-  {#if !tray.empty && (trayK != null || stored)}
+  {#if !tray.manual && !tray.empty && (trayK != null || stored)}
     <div class="kbox">
       <div class="kcol">
         <span class="muted small">{t('Im Fach (Drucker)')}</span>
@@ -122,14 +122,16 @@
       <p class="faint small kfoot">{kModeText}</p>
     </div>
   {/if}
-  {#if !tray.rfid && !tray.empty}
+  {#if tray.manual}
+    <!-- nichts zu senden -->
+  {:else if !tray.rfid && !tray.empty}
     <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Material, Farbe und Temperatur ans AMS senden, damit der Drucker das Fach richtig kennt')}</span></label>
   {:else if !tray.rfid && tray.empty}
     <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Angaben ans AMS senden')}</span></label>
   {/if}
   {#snippet footer()}
     <!-- Eine über ihren Chip erkannte Spule gibt es schon: die Zuordnung spränge zu ihr zurück -->
-    {#if !tray.empty && !known}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
+    {#if !tray.manual && !tray.empty && !known}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
     <button class="btn primary" onclick={save}>{t('Übernehmen')}</button>

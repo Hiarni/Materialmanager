@@ -3,23 +3,51 @@
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
-  import type { PrinterConfig } from '../lib/types'
+  import type { PrinterConfig, PrinterKind } from '../lib/types'
+  import { KINDS, MODELS, OTHER, kindOfModel, modelOfSerial } from '../lib/printers'
   import { t } from '../lib/i18n.svelte'
 
   let { config, onclose }: { config: PrinterConfig | null; onclose: () => void } = $props()
 
   const isNew = !config
   let p = $state<PrinterConfig>(
-    config ? { ...config } : { id: Math.random().toString(16).slice(2, 14), name: 'H3C', model: 'H3C', host: '', serial: '', accessCode: '', camera: 'auto', enabled: true },
+    config ? { ...config } : { id: Math.random().toString(16).slice(2, 14), name: 'H3C', model: 'H3C', kind: 'bambu', host: '', serial: '', accessCode: '', user: '', camera: 'auto', cameraUrl: '', slots: 0, enabled: true },
   )
+  const kind = $derived<PrinterKind>(p.kind ?? 'bambu')
+  const bambu = $derived(kind === 'bambu')
   let testing = $state(false)
   let test = $state<{ mqtt: string; ftp: string; firmware: string | null } | null>(null)
   let showCode = $state(false)
 
-  const models = ['H3C', 'P3C', 'H2C', 'H2D', 'H2S', 'X1C', 'X1E', 'P2S', 'P1S', 'P1P', 'A1', 'A1 mini', 'Anderes Modell']
+  const known = $derived(kindOfModel(p.model) != null)
+  // Der Name folgt dem Modell, bis man ihn selbst ändert
+  function setModel(m: string) {
+    if (!p.name.trim() || p.name === p.model || p.name === t('Mein Drucker')) p.name = OTHER.some((o) => o.model === m) ? t('Mein Drucker') : m
+    p.model = m
+  }
+  function pickModel(m: string) {
+    setModel(m)
+    const k = kindOfModel(m)
+    if (k && k !== kind) setKind(k)
+  }
+  function setKind(k: PrinterKind) {
+    p.kind = k
+    test = null
+    // Zugangscode, Passwort und Schlüssel haben nichts miteinander zu tun: nie an ein anderes System schicken
+    p.accessCode = ''
+    if (!(k === 'bambu') && (p.camera === 'rtsp' || p.camera === 'jpeg')) p.camera = 'auto'
+    // Ein Bambu-Modell spricht nur seine eigene Sprache und umgekehrt
+    if ((k === 'bambu') !== (kindOfModel(p.model) === 'bambu')) setModel(OTHER.find((o) => o.kind === k)!.model)
+  }
+  // Die Seriennummer verrät das Modell; danach lässt es sich trotzdem von Hand ändern
+  function serialTyped() {
+    const m = modelOfSerial(p.serial)
+    if (m && m !== p.model) setModel(m)
+  }
   // Die Kanäle des Druckers unterscheiden Groß/klein: die Nummer so schicken, wie sie das Feld zeigt
-  const clean = () => ({ ...$state.snapshot(p), host: p.host.trim(), serial: p.serial.trim().toUpperCase(), accessCode: p.accessCode.trim() })
-  const valid = $derived(p.name.trim() && p.host.trim() && p.serial.trim() && p.accessCode.trim())
+  const clean = () => ({ ...$state.snapshot(p), host: p.host.trim(), serial: p.serial.trim().toUpperCase(), accessCode: p.accessCode.trim(), user: (p.user ?? '').trim(), cameraUrl: (p.cameraUrl ?? '').trim(), slots: Math.max(0, Math.min(16, Math.round(Number(p.slots) || 0))) })
+  const cameraOk = $derived(p.camera !== 'url' || /^(https?|rtsps?):\/\/\S+$/i.test((p.cameraUrl ?? '').trim()))
+  const valid = $derived(p.name.trim() && p.host.trim() && (!bambu || p.serial.trim()) && (kind === 'moonraker' || p.accessCode.trim()) && cameraOk)
 
   async function runTest() {
     testing = true
@@ -54,21 +82,38 @@
   <div class="cols">
     <form id="printer-form" class="form" onsubmit={(e) => { e.preventDefault(); save() }}>
       <div class="grid2">
-        <label class="field"><span>{t('Name')}</span><input class="input" bind:value={p.name} /></label>
         <label class="field">
           <span>{t('Modell')}</span>
-          <select class="input" bind:value={p.model}>{#each models as m}<option value={m}>{t(m)}</option>{/each}</select>
+          <select class="input" value={p.model} onchange={(e) => pickModel(e.currentTarget.value)}>
+            {#if !known}<option value={p.model}>{p.model}</option>{/if}
+            {#each MODELS as b}<optgroup label={b.brand}>{#each b.models as m}<option value={m}>{m}</option>{/each}</optgroup>{/each}
+            <optgroup label={t('Nicht dabei?')}>{#each OTHER as o}<option value={o.model}>{o.kind === 'bambu' ? t('Anderer Drucker von Bambu Lab') : t(o.model)}</option>{/each}</optgroup>
+          </select>
         </label>
+        <label class="field"><span>{t('Name')}</span><input class="input" bind:value={p.name} /></label>
+        <div class="field span2">
+          <span id="mm-kind">{t('Verbindung über')}</span>
+          <div class="seg kinds" role="group" aria-labelledby="mm-kind">
+            {#each KINDS as k}<button type="button" class:on={kind === k.id} aria-pressed={kind === k.id} onclick={() => k.id !== kind && setKind(k.id)}>{k.label}</button>{/each}
+          </div>
+        </div>
         <label class="field span2">
-          <span>{t('IP-Adresse')}</span>
-          <input class="input num" bind:value={p.host} placeholder={t('z. B. 192.168.1.50')} />
+          <span>{bambu ? t('IP-Adresse') : t('Adresse')}</span>
+          <input class="input num" bind:value={p.host} placeholder={bambu ? t('z. B. 192.168.1.50') : kind === 'octoprint' ? t('z. B. octopi.local oder 192.168.1.50:5000') : t('z. B. 192.168.1.50')} />
         </label>
+        {#if bambu}
+          <label class="field span2">
+            <span>{t('Seriennummer')}</span>
+            <input class="input num" bind:value={p.serial} oninput={serialTyped} placeholder={t('z. B. 0948BB540200427')} style="text-transform:uppercase" />
+          </label>
+        {:else if kind === 'prusalink'}
+          <label class="field span2">
+            <span>{t('Benutzer')}</span>
+            <input class="input" bind:value={p.user} placeholder="maker" autocomplete="off" />
+          </label>
+        {/if}
         <label class="field span2">
-          <span>{t('Seriennummer')}</span>
-          <input class="input num" bind:value={p.serial} placeholder={t('z. B. 0948BB540200427')} style="text-transform:uppercase" />
-        </label>
-        <label class="field span2">
-          <span>{t('Zugangscode (LAN)')}</span>
+          <span>{bambu ? t('Zugangscode (LAN)') : kind === 'prusalink' ? t('Passwort') : kind === 'moonraker' ? t('API-Schlüssel (nur falls verlangt)') : t('API-Schlüssel')}</span>
           <div class="input-group">
             <input class="input num" type={showCode ? 'text' : 'password'} bind:value={p.accessCode} autocomplete="off" />
             <button type="button" class="eye" onclick={() => (showCode = !showCode)} aria-label={t('Anzeigen')}><Icon name="eye" size={16} /></button>
@@ -77,13 +122,29 @@
         <label class="field">
           <span>{t('Kamera')}</span>
           <select class="input" bind:value={p.camera}>
-            <option value="auto">{t('Automatisch')}</option>
-            <option value="rtsp">RTSPS (X1, H2, H3, P2S)</option>
-            <option value="jpeg">JPEG (P1, A1)</option>
+            <option value="auto">{bambu ? t('Automatisch') : t('Vom Drucker gemeldete')}</option>
+            {#if bambu}
+              <option value="rtsp">RTSPS (X1, X2, H2, H3, P2S)</option>
+              <option value="jpeg">JPEG (P1, A1, A2)</option>
+            {/if}
+            <option value="url">{t('Eigene Adresse')}</option>
             <option value="off">{t('Aus')}</option>
           </select>
         </label>
-        <label class="check end"><input type="checkbox" bind:checked={p.enabled} /><span>{t('Verbindung aktiv')}</span></label>
+        {#if !bambu}
+          <label class="field" title={t('Wie viele Spulen der Drucker gleichzeitig geladen hat, z. B. 5 bei einer MMU. Leer heißt: eine je Düse.')}>
+            <span>{t('Spulenplätze')}</span>
+            <input class="input num" type="number" min="0" max="16" placeholder={t('Automatisch')} value={p.slots || ''} oninput={(e) => (p.slots = Number(e.currentTarget.value) || 0)} />
+          </label>
+        {/if}
+        {#if p.camera === 'url'}
+          <label class="field span2">
+            <span>{t('Adresse der Kamera')}</span>
+            <input class="input num" bind:value={p.cameraUrl} placeholder="http://192.168.1.50/webcam/?action=stream" />
+            <small>{t('MJPEG-Strom, einzelnes Bild oder rtsp://. Steht meist in der Weboberfläche des Druckers.')}</small>
+          </label>
+        {/if}
+        <label class="check end" class:span2={!bambu}><input type="checkbox" bind:checked={p.enabled} /><span>{t('Verbindung aktiv')}</span></label>
       </div>
 
       <div class="test">
@@ -92,8 +153,8 @@
         </button>
         {#if test}
           <ul class="results">
-            <li class:ok={test.mqtt === 'ok'}><Icon name={test.mqtt === 'ok' ? 'check' : 'alert'} size={15} /> {t('Status (MQTT): {v}', { v: test.mqtt === 'ok' ? t('verbunden') : test.mqtt })}</li>
-            <li class:ok={test.ftp.startsWith('ok')}><Icon name={test.ftp.startsWith('ok') ? 'check' : 'alert'} size={15} /> {t('Speicher (FTPS): {v}', { v: test.ftp.startsWith('ok') ? test.ftp.slice(4) : test.ftp })}</li>
+            <li class:ok={test.mqtt === 'ok'}><Icon name={test.mqtt === 'ok' ? 'check' : 'alert'} size={15} /> {bambu ? t('Status (MQTT): {v}', { v: test.mqtt === 'ok' ? t('verbunden') : test.mqtt }) : t('Verbindung: {v}', { v: test.mqtt === 'ok' ? t('verbunden') : test.mqtt })}</li>
+            <li class:ok={test.ftp.startsWith('ok')}><Icon name={test.ftp.startsWith('ok') ? 'check' : 'alert'} size={15} /> {bambu ? t('Speicher (FTPS): {v}', { v: test.ftp.startsWith('ok') ? test.ftp.slice(4) : test.ftp }) : t('Speicher: {v}', { v: test.ftp.startsWith('ok') ? test.ftp.slice(4) : test.ftp })}</li>
             {#if test.firmware}<li class="ok"><Icon name="info" size={15} /> {t('Firmware {v}', { v: test.firmware })}</li>{/if}
           </ul>
         {/if}
@@ -101,6 +162,30 @@
     </form>
 
     <div class="help">
+      {#if kind === 'moonraker'}
+        <h3>{t('Drucker mit Klipper')}</h3>
+        <ol>
+          <li>{@html t('Die Adresse ist dieselbe wie für <strong>Mainsail</strong> oder <strong>Fluidd</strong> im Browser. Den Anschluss (7125) ergänzt das Programm selbst.')}</li>
+          <li>{t('Einen API-Schlüssel braucht es nur, wenn der Drucker Fremde abweist. Er steht dann in der Weboberfläche unter den Einstellungen.')}</li>
+          <li>{t('Bei einigen Creality-Modellen (K1, Ender-3 V3) muss Moonraker erst freigeschaltet oder nachinstalliert werden.')}</li>
+        </ol>
+      {:else if kind === 'prusalink'}
+        <h3>{t('Prusa mit PrusaLink')}</h3>
+        <ol>
+          <li>{@html t('Am Drucker <strong>Einstellungen → Netzwerk → PrusaLink</strong> öffnen und einschalten.')}</li>
+          <li>{t('Dort stehen Adresse, Benutzer und Passwort.')}</li>
+          <li>{t('Zum Senden von Dateien muss ein USB-Stick im Drucker stecken.')}</li>
+        </ol>
+        <p class="muted small">{t('Licht und Geschwindigkeit lassen sich über PrusaLink nicht steuern. Foto und Meldung zur ersten Schicht gibt es nicht, der Drucker nennt keine Schichten.')}</p>
+      {:else if kind === 'octoprint'}
+        <h3>{t('Drucker an OctoPrint')}</h3>
+        <ol>
+          <li>{t('Die Adresse ist dieselbe wie im Browser.')}</li>
+          <li>{@html t('Den Schlüssel in OctoPrint unter <strong>Einstellungen → Anwendungsschlüssel</strong> anlegen.')}</li>
+          <li>{t('OctoPrint muss mit dem Drucker verbunden sein, sonst gibt es keinen Druckstatus.')}</li>
+        </ol>
+        <p class="muted small">{t('Foto und Meldung zur ersten Schicht gibt es nicht, OctoPrint nennt keine Schichten.')}</p>
+      {:else}
       <h3>{t('So geht es ohne Cloud')}</h3>
       <ol>
         <!-- eigene, feste Texte aus dem Wörterbuch -->
@@ -110,6 +195,8 @@
         <li>{t('Für das Kamerabild bei H2/H3-Modellen „LAN-Liveansicht“ einschalten.')}</li>
       </ol>
       <p class="muted small">{t('Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App funktioniert dann nur im selben Netz. Bambu Lab unterstützt den Entwicklermodus offiziell nicht; für die H3C ist er noch nicht bestätigt.')}</p>
+      {/if}
+      {#if !bambu}<p class="muted small">{t('Diese Drucker melden nicht, was eingelegt ist. Die Spule ordnest du auf der Druckerseite einmal zu, dann bucht jeder Druck von ihr ab.')}</p>{/if}
       <p class="muted small">{t('Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem. Drucke buchst du dann mit „Gedruckt“ von Hand.')}</p>
     </div>
   </div>
@@ -132,6 +219,9 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+  .kinds {
+    align-self: flex-start;
   }
   .end {
     align-self: end;

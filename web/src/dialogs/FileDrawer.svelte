@@ -11,6 +11,7 @@
   import { duration, grams, bytes, date, fileStem, money } from '../lib/util'
   import { fileCost } from '../lib/insights'
   import { canPrint, startPrint, enqueue, archive, rename, remove } from '../lib/fileActions.svelte'
+  import { slicerName } from '../lib/printers'
   import { t } from '../lib/i18n.svelte'
 
   let { path, onchanged }: { path: string; onchanged?: () => void } = $props()
@@ -172,7 +173,7 @@
       {#if canPrint(entry)}
         <button class="btn primary" onclick={() => startPrint(path)}><Icon name="print" size={16} /> {t('Drucken')}</button>
       {/if}
-      <button class="btn" onclick={() => app.run('files.slicer', { path })}><Icon name="external" size={16} /> Bambu Studio</button>
+      <button class="btn" onclick={() => app.run('files.slicer', { path })}><Icon name="external" size={16} /> {slicerName(app.data.settings.slicerPath)}</button>
       {#if entry.location !== 'queue'}
         <button class="btn" onclick={async () => { await flushNote(); await enqueue([path]); app.fileDrawer = null; onchanged?.() }}><Icon name="queue" size={16} /> {t('Einreihen')}</button>
       {:else}

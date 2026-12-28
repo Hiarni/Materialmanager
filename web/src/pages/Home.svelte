@@ -209,7 +209,7 @@
               </div>
               <div class="grow pinfo">
                 <span class="muted small">{p.name}, {p.link === 'online' ? stageLabel(p.stage) : t('offline')}</span>
-                <strong class="ellipsis">{busy ? p.file : p.link === 'online' ? t('Bereit') : p.linkError ?? t('Nicht verbunden')}</strong>
+                <strong class="ellipsis">{busy ? fileStem(p.file) : p.link === 'online' ? t('Bereit') : p.linkError ?? t('Nicht verbunden')}</strong>
                 {#if busy}
                   <div class="bar"><i style:width="{p.percent}%"></i></div>
                   <span class="muted small num">{t('{p} %, noch {d}, fertig {eta}', { p: p.percent, d: duration(p.remainingMin * 60), eta: eta(p.remainingMin) })}</span>
@@ -217,7 +217,7 @@
               </div>
               {#if p.link === 'online'}
                 <div class="minis">
-                  {#each p.ams.flatMap((a) => a.trays).slice(0, 9) as tray}
+                  {#each [...p.ams.flatMap((a) => a.trays), ...p.external.filter((x) => x.manual)].slice(0, 9) as tray}
                     <span class="ms" style:background={tray.empty ? 'transparent' : tray.color} class:empty={tray.empty} class:act={tray.active}></span>
                   {/each}
                 </div>

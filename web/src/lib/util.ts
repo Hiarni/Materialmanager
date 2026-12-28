@@ -289,12 +289,14 @@ export function stageLabel(stage: string): string {
     case 'FAILED': return t('Abgebrochen')
     case 'IDLE': return t('Bereit')
     case 'SLICING': return t('Slict')
+    case 'BUSY': return t('Beschäftigt')
+    case 'OFFLINE': return t('Nicht bereit')
     default: return t('Unbekannt')
   }
 }
 
 export function fileStem(name: string): string {
-  return name.replace(/\.gcode\.3mf$/i, '').replace(/\.(3mf|stl|obj|step|stp|gcode)$/i, '')
+  return name.replace(/\.gcode\.3mf$/i, '').replace(/\.(3mf|stl|obj|step|stp|b?gcode)$/i, '')
 }
 
 // ---------------------------------------------------------------- Warngrenze und Trocknen

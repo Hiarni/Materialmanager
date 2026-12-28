@@ -3,6 +3,7 @@
   import { app } from '../lib/state.svelte'
   import { call } from '../lib/api'
   import Icon from '../lib/components/Icon.svelte'
+  import { slicerName } from '../lib/printers'
   import FileThumb from '../lib/components/FileThumb.svelte'
   import Places from '../lib/components/Places.svelte'
   import PageTabs from '../lib/components/PageTabs.svelte'
@@ -118,7 +119,7 @@
       y: ev.clientY,
       items: [
         { label: t('Details'), icon: 'eye', run: () => (app.fileDrawer = f.path), disabled: many },
-        { label: t('In Bambu Studio öffnen'), icon: 'external', run: () => app.run('files.slicer', { path: f.path }), disabled: many },
+        { label: t('In {slicer} öffnen', { slicer: slicerName(app.data.settings.slicerPath) }), icon: 'external', run: () => app.run('files.slicer', { path: f.path }), disabled: many },
         { sep: true },
         { label: many ? t('{n} in die Warteschlange', { n: paths.length }) : t('In die Warteschlange'), icon: 'queue', run: () => toQueue(paths) },
         { label: t('Ins Archiv verschieben …'), icon: 'folder', run: () => toArchive(paths) },

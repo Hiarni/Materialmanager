@@ -10,13 +10,18 @@
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money, stageLabel } from '../lib/util'
+  import { isBambu, takesFile } from '../lib/printers'
+  import TrayAssign from './TrayAssign.svelte'
   import { t, locale } from '../lib/i18n.svelte'
 
   const req = app.printDialog!
   let entry = $state<FileEntry | null>(null)
   let info = $state<ModelInfo | null>(null)
   let plateUrl = $state('')
-  let printerId = $state(req.printerId ?? app.printerList.find((p) => p.link === 'online')?.id ?? app.data.printers[0]?.id ?? '')
+  // Nur Drucker, die mit dieser Datei etwas anfangen können; gibt es keinen, bleiben alle zur Wahl (mit Hinweis)
+  const able = app.data.printers.filter((p) => takesFile(p, req.path))
+  const choice = able.length ? able : app.data.printers
+  let printerId = $state(req.printerId ?? choice.find((p) => app.printers[p.id]?.link === 'online')?.id ?? choice[0]?.id ?? '')
   let plate = $state(1)
   let slots = $state<(string | null)[]>([])
   let busy = $state(false)
@@ -55,6 +60,9 @@
   let readError = $state('')
 
   const printer = $derived(app.printers[printerId])
+  const bambu = $derived(isBambu(app.data.printers.find((p) => p.id === printerId)))
+  let assign = $state<TrayState | null>(null)
+  const spotOf = (id: number) => (bambu ? undefined : printer?.external.find((x) => x.manual && x.trayId === id - 1))
   const trays = $derived<TrayState[]>(printer ? [...printer.ams.flatMap((a) => a.trays), ...printer.external].filter((t) => !t.empty) : [])
   const current = $derived(info?.plates.find((p) => p.index === plate))
   const needs = $derived(current?.filaments ?? [])
@@ -82,6 +90,11 @@
     if (key !== pickedFor) { picked.clear(); pickedFor = key }
     const used = new Set<string>()
     const next: (string | null)[] = Array(maxIndex).fill(null)
+    // Welche Düse oder welcher Platz druckt, steht im G-Code fest: Filament 1 ist Platz 1
+    if (!bambu) {
+      slots = next.map((_, i) => (trays.some((x) => x.slot === `ext:${i}`) ? `ext:${i}` : null))
+      return
+    }
     for (const [i, sig] of picked) {
       if (sigOf(slots[i]) !== sig) { picked.delete(i); continue }
       next[i] = slots[i]
@@ -146,6 +159,7 @@
   const problems = $derived.by(() => {
     const p: string[] = []
     if (!printer) p.push(t('Kein Drucker gewählt.'))
+    else if (!takesFile(printer, req.path)) p.push(bambu ? t('{name} druckt nur geslicte 3MF-Dateien.', { name: printer.name }) : t('{name} druckt nur G-Code. Bitte im Slicer für diesen Drucker slicen und als G-Code speichern.', { name: printer.name }))
     else if (printer.link !== 'online') p.push(t('{name} ist nicht verbunden.', { name: printer.name }))
     else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: stageLabel(printer.stage) }))
     p.push(...nozzleIssues)
@@ -154,7 +168,7 @@
     const checkedSlots = new Set<string>()
     for (const f of needs.filter((x) => x.grams > 0)) {
       const slot = slots[f.id - 1]
-      if (!slot) p.push(t('Filament {n} ({type}) hat kein Fach.', { n: f.id, type: f.type }))
+      if (!slot) p.push(bambu ? t('Filament {n} ({type}) hat kein Fach.', { n: f.id, type: f.type }) : t('Für Filament {n} ist keine Spule gewählt. Gedruckt wird trotzdem, gebucht erst nach Rückfrage.', { n: f.id }))
       else {
         const tray = trays.find((x) => x.slot === slot)
         if (tray && !sameType(tray.type, f.type)) p.push(t('Filament {n}: {type} im Projekt, aber {tray} im Fach.', { n: f.id, type: f.type, tray: tray.type }))
@@ -167,7 +181,7 @@
           checkedSlots.add(slot)
           const backup = trays.find((x) => x.slot !== slot && !x.empty && x.amsId < 128 && tray.amsId < 128 && sameType(x.type, tray.type)
             && Math.min(...(x.colors.length ? x.colors : [x.color]).map((c) => colorDistance(c, tray.color))) < 40 && !slots.includes(x.slot))
-          p.push(t('{slot}: noch {left}, gebraucht {need}.', { slot: slotName(slot), left: grams(left), need: grams(need) }) + ' ' + (backup ? t('Ersatz liegt in {slot}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.', { slot: slotName(backup.slot) }) : t('Kein Ersatz mit gleicher Farbe im AMS.')))
+          p.push(t('{slot}: noch {left}, gebraucht {need}.', { slot: slotName(slot), left: grams(left), need: grams(need) }) + (!bambu ? '' : ' ' + (backup ? t('Ersatz liegt in {slot}; dafür in Bambu Studio die AMS-Nachfüllung einschalten.', { slot: slotName(backup.slot) }) : t('Kein Ersatz mit gleicher Farbe im AMS.'))))
         }
       }
     }
@@ -179,7 +193,7 @@
     return p
   })
   const blocking = $derived(
-    !printer || printer.link !== 'online' || !current?.sliced || needs.some((f) => f.grams > 0 && !slots[f.id - 1])
+    !printer || !takesFile(printer, req.path) || printer.link !== 'online' || !current?.sliced || (bambu && needs.some((f) => f.grams > 0 && !slots[f.id - 1]))
       || (s.nozzleCheck === 'block' && nozzleIssues.length > 0) || (later && !atValid),
   )
 
@@ -233,7 +247,7 @@
         <label class="field">
           <span>{t('Drucker||einer')}</span>
           <select class="input" bind:value={printerId}>
-            {#each app.data.printers as p}
+            {#each choice as p}
               <option value={p.id}>{p.name} ({app.printers[p.id]?.link === 'online' ? t('verbunden') : t('nicht verbunden')})</option>
             {/each}
           </select>
@@ -255,25 +269,35 @@
       </div>
     </div>
 
-    <h3 class="sub">{t('Filament zuordnen')}</h3>
+    <h3 class="sub">{bambu ? t('Filament zuordnen') : t('Eingelegte Spule')}</h3>
     <ul class="map">
       {#each needs.filter((f) => f.grams > 0 || needs.length === 1) as f}
         {@const tray = trays.find((x) => x.slot === slots[f.id - 1])}
         <li>
           <span class="sw" style:background={f.color}></span>
-          <span class="need"><strong>{f.type}</strong><br /><span class="muted small num">{grams(f.grams, 1)}</span></span>
+          <span class="need"><strong>{f.type || t('Filament')}</strong><br /><span class="muted small num">{grams(f.grams, 1)}</span></span>
           <Icon name="right" size={16} class="faint" />
           <span class="sw" style:background={tray?.color ?? 'transparent'} class:none={!tray}></span>
+          {#if !bambu}
+            {@const spot = spotOf(f.id)}
+            {@const sp = tray?.spoolId ? app.spoolsById.get(tray.spoolId) : null}
+            <span class="grow spot">
+              {#if sp}<strong>#{sp.number} {sp.colorName ? t(sp.colorName) : spoolTitle(sp)}</strong><br /><span class="muted small">{t('{what}, noch {left}', { what: [sp.brand, spoolTitle(sp)].filter(Boolean).join(' '), left: grams(sp.remaining) })}</span>
+              {:else}<span class="muted">{spot ? t('Keine Spule gewählt') : t('Der Drucker hat dafür keinen Platz.')}</span>{/if}
+            </span>
+            {#if spot}<button class="btn sm" onclick={() => (assign = spot)}>{sp ? t('Andere Spule') : t('Spule wählen')}</button>{/if}
+          {:else}
           <select class="input grow" bind:value={slots[f.id - 1]} onchange={() => pick(f.id - 1)}>
             <option value={null}>{t('Kein Fach')}</option>
             {#each trays as tr}<option value={tr.slot}>{trayLabel(tr)}</option>{/each}
           </select>
+          {/if}
         </li>
       {:else}
         <li class="muted">{t('Keine Filamentangaben in der Datei.')}</li>
       {/each}
     </ul>
-    {#if trays.length === 0 && printer?.link === 'online'}
+    {#if bambu && trays.length === 0 && printer?.link === 'online'}
       <p class="muted small">{t('Der Drucker meldet keine belegten Fächer.')}</p>
     {/if}
 
@@ -289,6 +313,7 @@
       </div>
     {/each}
 
+    {#if bambu}
     <h3 class="sub">{t('Vor dem Druck')}</h3>
     <div class="grid2">
       <label class="check"><input type="checkbox" bind:checked={bedLeveling} /><span>{t('Druckbett vermessen')}</span></label>
@@ -296,6 +321,7 @@
       <label class="check"><input type="checkbox" bind:checked={vibrationCali} /><span>{t('Vibrationen kompensieren')}</span></label>
       <label class="check"><input type="checkbox" bind:checked={timelapse} /><span>{t('Zeitraffer aufnehmen')}</span></label>
     </div>
+    {/if}
 
     <div class="when" class:on={later}>
       <label class="check"><input type="checkbox" bind:checked={later} /><span><strong>{t('Später starten')}</strong></span></label>
@@ -320,7 +346,7 @@
   {/if}
 
   {#snippet footer()}
-    <span class="muted small">{later ? t('Die App muss zur Startzeit laufen (auch im Infobereich).') : t('Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.')}</span>
+    <span class="muted small">{later ? t('Die App muss zur Startzeit laufen (auch im Infobereich).') : bambu ? t('Die Datei wird per FTPS auf den Drucker geladen und dort gestartet.') : t('Die Datei wird auf den Drucker geladen und dort gestartet. Druckbett vorher frei machen.')}</span>
     <span class="grow"></span>
     <button class="btn ghost" disabled={busy} onclick={() => (app.printDialog = null)}>{t('Abbrechen')}</button>
     {#if later}
@@ -330,6 +356,7 @@
     {/if}
   {/snippet}
 </Modal>
+{#if assign}<TrayAssign {printerId} tray={assign} onclose={() => (assign = null)} />{/if}
 
 <style>
   .top {
@@ -404,6 +431,9 @@
     border-radius: var(--r-sm);
     border: 1px solid color-mix(in oklab, var(--ok) 35%, var(--line));
     background: color-mix(in oklab, var(--ok) 7%, transparent);
+  }
+  .spot {
+    line-height: 1.3;
   }
   .left .btn {
     flex: none;

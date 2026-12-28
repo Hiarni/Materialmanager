@@ -125,13 +125,13 @@
       out.push({
         s: 1,
         c: {
-          id: 'f:' + f.path, group: 'Dateien', label: f.name.replace(/\.gcode\.3mf$|\.3mf$/i, ''), icon: f.location === 'queue' ? 'queue' : 'file',
+          id: 'f:' + f.path, group: 'Dateien', label: f.name.replace(/\.gcode\.3mf$|\.3mf$|\.b?gcode$/i, ''), icon: f.location === 'queue' ? 'queue' : 'file',
           hint: f.location === 'queue' ? t('in der Warteschlange') : f.path.split(/[\\/]/).slice(-2, -1)[0],
           run: () => { app.go(f.location === 'queue' ? 'queue' : 'files'); app.fileDrawer = f.path },
         },
       })
       if (canPrint(f) && score(f.name, words) >= 0)
-        out.push({ s: 0, c: { id: 'fp:' + f.path, group: 'Dateien', label: t('{name} drucken …', { name: f.name.replace(/\.gcode\.3mf$|\.3mf$/i, '') }), icon: 'print', run: () => startPrint(f.path) } })
+        out.push({ s: 0, c: { id: 'fp:' + f.path, group: 'Dateien', label: t('{name} drucken …', { name: f.name.replace(/\.gcode\.3mf$|\.3mf$|\.b?gcode$/i, '') }), icon: 'print', run: () => startPrint(f.path) } })
     }
     const order = ['Gehe zu', 'Aktion', 'Drucker', 'Spulen', 'Dateien', 'Einstellungen']
     return out.sort((a, b) => order.indexOf(a.c.group) - order.indexOf(b.c.group) || b.s - a.s).map((x) => x.c).slice(0, 60)

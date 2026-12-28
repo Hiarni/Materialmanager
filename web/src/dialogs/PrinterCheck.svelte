@@ -4,19 +4,24 @@
   import { call, on } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { isBambu } from '../lib/printers'
   import type { CheckStep, PrinterConfig } from '../lib/types'
   import { bytes, date } from '../lib/util'
   import { t } from '../lib/i18n.svelte'
 
   let { config, onclose }: { config: PrinterConfig; onclose: () => void } = $props()
 
+  let steps = $state<CheckStep[]>([])
   // Feste Reihenfolge: so sieht man, was noch kommt
-  const PLAN = $derived([
+  // Klipper, PrusaLink und OctoPrint: kein AMS, und Befehle ließen sich nur mit Folgen am Drucker prüfen
+  const PLAN = $derived((isBambu(config) ? [
     ['net', t('Netzwerk')], ['mqtt', t('Statusmeldungen')], ['fields', t('Angaben zum Druck')], ['cmd', t('Befehle')],
     ['ams', 'AMS'], ['nozzles', t('Düsen')], ['ftp', t('Speicher')], ['cam', t('Kamera')],
-  ] as [string, string][])
+  ] : [
+    ['net', t('Netzwerk')], ['mqtt', t('Statusmeldungen')], ['fields', t('Angaben zum Druck')],
+    ...(steps.some((s) => s.id === 'nozzles') ? [['nozzles', t('Düsen')]] : []), ['ftp', t('Speicher')], ['cam', t('Kamera')],
+  ]) as [string, string][])
 
-  let steps = $state<CheckStep[]>([])
   let running = $state(false)
   let done = $state(false)
   let saved = $state(false)

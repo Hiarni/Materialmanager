@@ -80,7 +80,7 @@
   })
 
   async function pickFiles() {
-    const paths = await app.run<string[] | null>('dialog.file', { title: t('Dateien in die Warteschlange legen'), filter: t('Druckdateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|' + t('Alle Dateien') + '|*.*', multi: true })
+    const paths = await app.run<string[] | null>('dialog.file', { title: t('Dateien in die Warteschlange legen'), filter: t('Druckdateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode;*.bgcode|' + t('Alle Dateien') + '|*.*', multi: true })
     if (!paths?.length) return
     const r = await app.run<string[]>('files.import', { queue: true, paths })
     if (r) {
@@ -112,7 +112,7 @@
   }
   const planFor = (path: string) => scheduled.find((x) => x.path.toLowerCase() === path.toLowerCase() && (x.state === 'waiting' || x.state === 'started'))
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-  const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$/i, '')
+  const fileName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.gcode\.3mf$|\.3mf$|\.b?gcode$/i, '')
   const printerName = (id: string) => app.data.printers.find((p) => p.id === id)?.name ?? t('Drucker||einer')
   const missing = $derived(shortages(items.flatMap(needsOf), app.data.spools))
 

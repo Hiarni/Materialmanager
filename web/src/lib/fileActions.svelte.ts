@@ -1,3 +1,4 @@
+import { printable, slicerName } from './printers'
 import { app } from './state.svelte'
 import { call } from './api'
 import type { FileEntry, Spool } from './types'
@@ -109,7 +110,7 @@ export function moveTo(paths: string[], copy = false, done?: () => void) {
 }
 
 export function canPrint(e: FileEntry) {
-  return e.kind === '3mf' && !!e.info?.sliced
+  return printable(e, app.data.printers)
 }
 
 export function startPrint(path: string) {
@@ -129,7 +130,7 @@ export function fileMenu(e: FileEntry, selection: string[], opts: { onOpen?: () 
     items.push({ label: t('Details'), icon: 'eye', run: opts.onOpen, disabled: many })
     if (canPrint(e)) items.push({ label: t('Drucken …'), icon: 'print', run: () => startPrint(e.path), disabled: many })
     if (e.kind === '3mf' || e.kind === 'stl' || e.kind === 'obj' || e.kind === 'step')
-      items.push({ label: t('In Bambu Studio öffnen'), icon: 'external', run: () => app.run('files.slicer', { path: e.path }), disabled: many })
+      items.push({ label: t('In {slicer} öffnen', { slicer: slicerName(app.data.settings.slicerPath) }), icon: 'external', run: () => app.run('files.slicer', { path: e.path }), disabled: many })
     else items.push({ label: t('Mit Standardprogramm öffnen'), icon: 'external', run: () => app.run('files.open', { path: e.path }), disabled: many })
     items.push({ sep: true })
     if (e.location !== 'queue') items.push({ label: many ? t('{n} in die Warteschlange', { n: selection.length }) : t('In die Warteschlange'), icon: 'queue', run: () => enqueue(selection) })

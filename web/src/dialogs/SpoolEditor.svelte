@@ -4,6 +4,7 @@
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { isBambu } from '../lib/printers'
   import SpoolGraphic from '../lib/components/SpoolGraphic.svelte'
   import BrandPicker from '../lib/components/BrandPicker.svelte'
   import { emptyFor, ownSpelling } from '../lib/brands'
@@ -376,7 +377,7 @@
             {#if s.pa?.length}
               <ul class="klist">
                 {#each s.pa as e, i (i)}
-                  {@const sides = e.extruder != null || (app.printers[e.printerId]?.nozzles.length ?? 0) > 1}
+                  {@const sides = e.extruder != null || (isBambu(app.printers[e.printerId]) && (app.printers[e.printerId]?.nozzles.length ?? 0) > 1)}
                   <li class:sides>
                     {#if app.data.printers.length > 1}
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>

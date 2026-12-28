@@ -246,7 +246,7 @@
   }
 
   async function importDialog() {
-    const files = await app.run<string[] | null>('dialog.file', { title: t('Dateien hinzufügen'), multi: true, filter: t('3D-Dateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode|' + t('Alle Dateien') + '|*.*' })
+    const files = await app.run<string[] | null>('dialog.file', { title: t('Dateien hinzufügen'), multi: true, filter: t('3D-Dateien') + '|*.3mf;*.stl;*.obj;*.step;*.stp;*.gcode;*.bgcode|' + t('Alle Dateien') + '|*.*' })
     if (files?.length) {
       const r = await app.run<string[]>('files.import', { target: path, paths: files }, tn(files.length, '{n} Datei hinzugefügt', '{n} Dateien hinzugefügt'))
       refresh()

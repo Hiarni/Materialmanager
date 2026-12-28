@@ -166,14 +166,24 @@ export interface VideoFile {
 
 export type PushEvent = 'done' | 'failed' | 'almost' | 'firstlayer' | 'started' | 'low' | 'maint' | 'download' | 'update' | 'scheduled' | 'cooled'
 
+/** Womit das Programm den Drucker anspricht; moonraker = Klipper. */
+export type PrinterKind = 'bambu' | 'moonraker' | 'prusalink' | 'octoprint'
+
 export interface PrinterConfig {
   id: string
   name: string
   model: string
   host: string
   serial: string
+  /** Zugangscode, Passwort (PrusaLink) oder API-Schlüssel */
   accessCode: string
-  camera: 'auto' | 'rtsp' | 'jpeg' | 'off'
+  kind?: PrinterKind
+  /** Benutzer für PrusaLink */
+  user?: string
+  camera: 'auto' | 'rtsp' | 'jpeg' | 'url' | 'off'
+  cameraUrl?: string
+  /** Spulenplätze bei Druckern, die keine melden; 0 = einer je Düse */
+  slots?: number
   enabled: boolean
 }
 
@@ -577,6 +587,8 @@ export interface TrayState {
   diameter: number | null
   rfid: boolean
   active: boolean
+  /** Der Drucker meldet das Fach nicht selbst: es gilt die Spule, die man hier zuordnet. */
+  manual?: boolean
   spoolId: string | null
   k?: number | null
   caliIdx?: number | null
@@ -592,10 +604,23 @@ export interface AmsState {
   trays: TrayState[]
 }
 
+/** Was ein Drucker über seine Verbindung kann. */
+export interface PrinterCaps {
+  light: boolean
+  speed: 'levels' | 'percent' | 'none'
+  skip: boolean
+  /** Meldet, was in seinen Fächern liegt */
+  ams: boolean
+  startOptions: boolean
+  files: string[]
+}
+
 export interface PrinterStatus {
   id: string
   name: string
   model: string
+  kind?: PrinterKind
+  caps: PrinterCaps
   link: 'off' | 'connecting' | 'online' | 'error'
   linkError: string | null
   lastSeen: string | null
@@ -615,6 +640,7 @@ export interface PrinterStatus {
   nozzleDiameter?: string | null
   nozzleType?: string | null
   speedLevel: number
+  speedPercent?: number | null
   light: boolean | null
   partFan: number | null
   wifi: string | null

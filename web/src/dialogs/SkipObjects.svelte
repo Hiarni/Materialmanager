@@ -3,6 +3,7 @@
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import { isBambu } from '../lib/printers'
   import { t, tn } from '../lib/i18n.svelte'
 
   let { printerId, onclose }: { printerId: string; onclose: () => void } = $props()
@@ -90,7 +91,7 @@
         </li>
       {/each}
     </ul>
-    <p class="faint small foot">{t('Platte {plate}, {n} Objekte, {left} laufen noch. Die Namen stammen aus Bambu Studio.', { plate, n: objects.length, left })}</p>
+    <p class="faint small foot">{isBambu(app.printers[printerId]) ? t('Platte {plate}, {n} Objekte, {left} laufen noch. Die Namen stammen aus Bambu Studio.', { plate, n: objects.length, left }) : t('{n} Objekte, {left} laufen noch. Die Namen stammen aus dem Slicer.', { n: objects.length, left })}</p>
   {/if}
   {#snippet footer()}
     <span class="grow"></span>

@@ -1301,7 +1301,7 @@
               <span class="muted small">{t('Version {v}', { v: app.info?.version ?? '–' })}</span>
             </div>
           </div>
-          <p class="muted">{t('Filament, Modelle und Drucker an einem Ort. Läuft komplett auf diesem PC: kein Konto, keine Cloud. Mit Bambu-Lab-Druckern spricht die App direkt im Heimnetz (LAN-Modus).')}</p>
+          <p class="muted">{t('Filament, Modelle und Drucker an einem Ort. Läuft komplett auf diesem PC: kein Konto, keine Cloud. Mit den Druckern spricht die App direkt im Heimnetz.')}</p>
         </div>
         <div class="panel box links">
           {#each REPO_LINKS as l}
@@ -1329,8 +1329,8 @@
           </div>
           <div class="line">
             <div class="grow">
-              <strong>{t('Kein Bezug zu Bambu Lab')}</strong>
-              <span class="muted small">{t('Ein unabhängiges Projekt. Bambu Lab, Bambu Studio und AMS sind Marken der jeweiligen Inhaber.')}</span>
+              <strong>{t('Kein Bezug zu den Herstellern')}</strong>
+              <span class="muted small">{t('Ein unabhängiges Projekt. Bambu Lab, Bambu Studio, AMS, Prusa, Creality, Klipper, OctoPrint und andere Namen sind Marken der jeweiligen Inhaber.')}</span>
             </div>
           </div>
         </div>

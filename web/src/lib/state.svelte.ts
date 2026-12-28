@@ -417,7 +417,8 @@ export function brandWeight(brand: string | null | undefined): number | null {
 }
 
 export function slotName(slot: string): string {
-  if (slot.startsWith('ext:')) return t('Externe Spule')
+  // Unter 100: Platz eines Druckers, der seine Fächer nicht selbst meldet
+  if (slot.startsWith('ext:')) return Number(slot.slice(4)) < 100 ? t('Platz {n}', { n: Number(slot.slice(4)) + 1 }) : t('Externe Spule')
   const [, ams, tray] = slot.split(':')
   const a = Number(ams)
   if (a >= 128) return `AMS HT ${a - 127}`
