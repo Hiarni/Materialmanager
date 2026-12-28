@@ -69,11 +69,24 @@ public static class Stocktakes
     /// <summary>Wiegen außerhalb der Inventur-Ansicht, am PC wie am Handy: hakt nur ab, was an diesen Ort gehört, und trägt nichts um.</summary>
     public static Spool WeighIn(AppData d, string spoolId, double gross, double? tare)
     {
-        var at = d.Spools.FirstOrDefault(x => x.Id == spoolId)?.Location ?? "";
-        if (d.Stocktake is { } st && (st.Location.Length == 0 || Same(at, st.Location) || st.Items.Any(i => i.SpoolId == spoolId))) CheckIn(d, spoolId, gross, tare);
+        if (Expected(d, d.Spools.FirstOrDefault(x => x.Id == spoolId))) CheckIn(d, spoolId, gross, tare);
         else Inventory.WeighIn(d, spoolId, gross, tare);
         return d.Spools.First(x => x.Id == spoolId);
     }
+
+    /// <summary>Im Spulen-Editor gewogen und schon gespeichert: ebenfalls gefunden. Ort und Status bleiben, wie sie dort stehen.</summary>
+    public static void WeighedIn(AppData d, Spool s, double before)
+    {
+        if (s.Status == "archived" || !Expected(d, s)) return;
+        var item = d.Stocktake!.Items.FirstOrDefault(x => x.SpoolId == s.Id);
+        if (item == null) d.Stocktake.Items.Add(item = new StocktakeItem { SpoolId = s.Id, CheckedBefore = s.CheckedAt });
+        if (!item.Weighed) item.Before = before;
+        (item.Weighed, item.After, item.At) = (true, s.Remaining, Now.Iso());
+        s.CheckedAt = item.At;
+    }
+
+    private static bool Expected(AppData d, Spool? s) =>
+        s != null && d.Stocktake is { } st && (st.Location.Length == 0 || Same(s.Location, st.Location) || st.Items.Any(i => i.SpoolId == s.Id));
 
     /// <summary>Haken zurück. Eine gewogene Restmenge bleibt, sie ist gemessen.</summary>
     public static void UncheckIn(AppData d, string spoolId)

@@ -113,6 +113,33 @@ public class StocktakeTests
     }
 
     [Fact]
+    public void ASpoolWeighedInTheEditorCountsAsFound()
+    {
+        var d = Shelf();
+        Spool Edited(int i, double rest)
+        {
+            var s = JsonSerializer.Deserialize<Spool>(JsonSerializer.Serialize(d.Spools[i]))!;
+            s.Remaining = rest;
+            return s;
+        }
+        Stocktakes.StartIn(d, "Regal");
+        // Nur von Hand geändert: niemand hat sie gesehen
+        Inventory.SaveIn(d, Edited(0, 480));
+        Assert.Empty(d.Stocktake!.Items);
+        Inventory.SaveIn(d, Edited(0, 450), weighed: true);
+        Inventory.SaveIn(d, Edited(0, 440), weighed: true);
+        var item = Assert.Single(d.Stocktake.Items);
+        Assert.Equal((480d, 440d, true), (item.Before, item.After, item.Weighed));
+        Assert.NotNull(d.Spools[0].CheckedAt);
+        // Gehört an einen anderen Ort: nur gewogen
+        var other = d.Spools.FindIndex(s => s.Location != "Regal");
+        Inventory.SaveIn(d, Edited(other, 100), weighed: true);
+        Assert.Single(d.Stocktake.Items);
+        Stocktakes.FinishIn(d, ["a", "b"]);
+        Assert.Equal(("active", "archived"), (d.Spools[0].Status, d.Spools[1].Status));
+    }
+
+    [Fact]
     public void ArchivedSpoolsReachThePhoneOnlyDuringAStocktake()
     {
         var d = Shelf();

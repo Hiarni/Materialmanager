@@ -67,6 +67,7 @@ public sealed class Inventory
         // Nur ein im Editor geändertes Gewicht sagt etwas über die Spulen der Marke
         if (Math.Abs(existing.SpoolWeight - input.SpoolWeight) > 0.05)
             LearnBrandWeight(d, input);
+        if (weighed) Stocktakes.WeighedIn(d, input, existing.Remaining);
         SyncBrands(d);
         return input;
     }
