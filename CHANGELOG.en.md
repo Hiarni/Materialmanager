@@ -8,6 +8,42 @@
 
 </div>
 
+## 1.3.1
+
+- 18 bug fixes, no new features
+- Klipper: a paused print no longer counts as two prints, so the usage is right again
+- Printers without an AMS: if the loaded spool does not match the print's material, the app asks instead of booking wrongly
+- Restoring a backup: deleted print plans do not come back, photos and print pictures are kept for another 14 days
+- Cancelling and skipping objects only affect the print you were asked about; with Klipper, the app says when pause or cancel does not reach the printer
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-18.svg" alt="18 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | Klipper: a paused print stays one print instead of counting as a second one afterwards and deducting too much filament |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | Printers without an AMS: if the loaded spool does not match the print's material, the app asks instead of deducting silently |
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | G-code of multi-colour prints shows the usage even if the last filaments are not used |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Klipper and PrusaLink: a print counts as finished even if its end was already confirmed on the display |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Files without usage details are downloaded from the printer only once during a print |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Klipper: if the printer cannot be reached, pause and cancel say so instead of reporting success |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Cancelling and skipping objects only affect the print you were asked about, also on the phone |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Fewer places or a different print system set: spools in places that are gone no longer count as loaded |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | The suggested AMS desiccant task now only appears for Bambu Lab |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | Sign-in details only go to the printer you set up, even if it points to another address |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | If the PC was off when a print ended, the app asks whether it finished, even if no remaining time was shown last |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Weighed in the editor with the same result: a print still open is no longer deducted twice |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | Restoring a backup no longer brings back deleted print plans or starts anything on an occupied plate |
+| <picture><img src="https://img.shields.io/badge/Backup-64748B?style=flat-square" alt="Backup"></picture> | After restoring a backup or with unreadable data, photos and print pictures are kept for 14 days |
+| <picture><img src="https://img.shields.io/badge/Files-0EA5E9?style=flat-square" alt="Files"></picture> | If a path is too long for the recycle bin, the app says exactly that |
+| <picture><img src="https://img.shields.io/badge/Phone_page-14B8A6?style=flat-square" alt="Phone page"></picture> | Camera pictures on the phone are no longer fetched twice needlessly |
+| <picture><img src="https://img.shields.io/badge/Camera-EC4899?style=flat-square" alt="Camera"></picture> | PrusaLink: a brief dropout no longer ends the live view |
+| <picture><img src="https://img.shields.io/badge/App-64748B?style=flat-square" alt="App"></picture> | Tray icon: “not ready”, “busy” and “cancelled” instead of always “ready” |
+
+</details>
+
 ## 1.3.0
 
 - More printers: besides all Bambu Lab models now also Klipper (Voron, Creality K1 and K2, Qidi, Sovol, Elegoo Neptune 4 and others), Prusa via PrusaLink and printers with OctoPrint, with status, files, starting prints, camera and usage

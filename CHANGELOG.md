@@ -8,6 +8,42 @@
 
 </div>
 
+## 1.3.1
+
+- 18 Fehlerbehebungen, keine neuen Funktionen
+- Klipper: Ein pausierter Druck zählt nicht mehr als zwei Drucke, der Verbrauch stimmt wieder
+- Drucker ohne AMS: Passt das Material der eingelegten Spule nicht zum Druck, wird nachgefragt statt falsch gebucht
+- Sicherung einspielen: Gelöschte Druckpläne kommen nicht zurück, Fotos und Druckbilder bleiben noch 14 Tage liegen
+- Abbrechen und Objekte überspringen treffen nur den Druck, für den gefragt wurde; bei Klipper steht da, wenn Pause oder Abbrechen den Drucker nicht erreicht
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-18.svg" alt="18 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Klipper: Ein pausierter Druck bleibt ein Druck, statt danach als zweiter zu zählen und zu viel Filament abzuziehen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Drucker ohne AMS: Passt das Material der eingelegten Spule nicht zum Druck, fragt das Programm nach, statt still abzubuchen |
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | G-Code mehrfarbiger Drucke zeigt den Verbrauch auch dann, wenn die letzten Filamente nicht benutzt werden |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Klipper und PrusaLink: Ein Druck gilt als fertig, auch wenn das Ende am Display schon bestätigt wurde |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Dateien ohne Verbrauchsangabe werden während des Drucks nur noch einmal vom Drucker geladen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Klipper: Ist der Drucker nicht erreichbar, melden Pause und Abbrechen das, statt Erfolg zu zeigen |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Abbrechen und Objekte überspringen treffen nur den Druck, für den gefragt wurde, auch auf dem Handy |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Weniger Plätze oder ein anderes Drucksystem eingestellt: Spulen auf weggefallenen Plätzen gelten nicht länger als eingelegt |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Wartungsvorschlag für das Trockenmittel im AMS nur noch bei Bambu Lab |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Zugangsdaten gehen nur an den eingerichteten Drucker, auch wenn er auf eine andere Adresse verweist |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | War der PC am Ende eines Drucks aus, fragt das Programm nach, ob er fertig wurde, auch wenn zuletzt keine Restzeit mehr angezeigt wurde |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Im Editor gewogen und derselbe Wert: ein noch offener Druck wird danach nicht mehr doppelt abgezogen |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Eine eingespielte Sicherung bringt keine gelöschten Druckpläne zurück und startet nichts auf eine belegte Platte |
+| <picture><img src="https://img.shields.io/badge/Sicherung-64748B?style=flat-square" alt="Sicherung"></picture> | Nach dem Einspielen einer Sicherung oder bei unlesbaren Daten bleiben Fotos und Druckbilder 14 Tage liegen |
+| <picture><img src="https://img.shields.io/badge/Dateien-0EA5E9?style=flat-square" alt="Dateien"></picture> | Ist ein Pfad zu lang für den Papierkorb, sagt das Programm genau das |
+| <picture><img src="https://img.shields.io/badge/Handy--Seite-14B8A6?style=flat-square" alt="Handy-Seite"></picture> | Kamerabilder auf dem Handy werden nicht mehr unnötig doppelt abgerufen |
+| <picture><img src="https://img.shields.io/badge/Kamera-EC4899?style=flat-square" alt="Kamera"></picture> | PrusaLink: Ein kurzer Aussetzer beendet das Livebild nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Programm-64748B?style=flat-square" alt="Programm"></picture> | Symbol im Infobereich: „nicht bereit“, „beschäftigt“ und „abgebrochen“ statt immer „bereit“ |
+
+</details>
+
 ## 1.3.0
 
 - Weitere Drucker: neben allen Bambu-Lab-Modellen jetzt auch Klipper (Voron, Creality K1 und K2, Qidi, Sovol, Elegoo Neptune 4 und andere), Prusa über PrusaLink und Drucker mit OctoPrint, mit Status, Dateien, Druckstart, Kamera und Verbrauch

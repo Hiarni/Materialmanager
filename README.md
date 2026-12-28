@@ -57,7 +57,7 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 | **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
 | **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Etikett einer Spule scannen, dann wiegen, umräumen oder als leer eintragen; Hinweise aufs Handy über ntfy oder Telegram |
 | **Düsen** | Eigener Bereich in der Seitenleiste: eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
-| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF oder des G-Codes gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
+| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF oder des G-Codes gebucht, bei Abbruch anteilig; bei einem Spulenwechsel, falschem Material oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
 | **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule. Fehldrucke mit Grund; die Statistik zeigt, bei welcher Sorte, Marke oder Düse er sich häuft |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
 | **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
@@ -119,10 +119,10 @@ Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in de
 | **PrusaLink** | CORE One, XL, MK4S, MK4, MK3.9, MK3.5, MINI+ | Adresse und Passwort aus *Einstellungen → Netzwerk → PrusaLink* |
 | **OctoPrint** | jeder Drucker, der daran hängt | Adresse und API-Schlüssel |
 
-- Diese Drucker melden nicht, welche Spule eingelegt ist. Man ordnet sie auf der Druckerseite einmal zu, dann bucht jeder Druck von ihr ab.
+- Diese Drucker melden nicht, welche Spule eingelegt ist. Man ordnet sie auf der Druckerseite einmal zu, dann bucht jeder Druck von ihr ab. Passt ihr Material nicht zum Druck, wird vorher nachgefragt.
 - Gedruckt wird G-Code aus dem eigenen Slicer, bei PrusaLink auch `.bgcode`.
 - Drucker mit eigenen, geschlossenen Protokollen gehen nicht, zum Beispiel Elegoo Centauri Carbon, FlashForge oder Anycubic Kobra 3 und S1.
-- Neu in 1.3.0 und bisher nur mit nachgebauten Servern getestet, noch an keinem echten Drucker. Beim ersten Druck bitte dabeibleiben und Probleme als [Issue](../../issues) melden.
+- Neu seit 1.3.0 und bisher nur mit nachgebauten Servern getestet, noch an keinem echten Drucker. Beim ersten Druck bitte dabeibleiben und Probleme als [Issue](../../issues) melden.
 
 ### Kamera und Betrieb ohne Verbindung
 

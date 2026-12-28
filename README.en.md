@@ -57,7 +57,7 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
 | **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; scan the label of a spool, then weigh, move or mark it as empty; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Own section in the sidebar: installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
-| **Usage** | Booked after each print from the grams in the 3MF or G-code, partially on cancel; after a spool change or with an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
+| **Usage** | Booked after each print from the grams in the 3MF or G-code, partially on cancel; after a spool change, with the wrong material or an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool. Failed prints with a reason; the statistics show with which type, brand or nozzle it piles up |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
@@ -119,10 +119,10 @@ Turn on **LAN mode** and **developer mode** on the printer, then enter IP addres
 | **PrusaLink** | CORE One, XL, MK4S, MK4, MK3.9, MK3.5, MINI+ | Address and password from *Settings → Network → PrusaLink* |
 | **OctoPrint** | any printer connected to it | Address and API key |
 
-- These printers do not report which spool is loaded. Assign it once on the printer page, then every print is booked on it.
+- These printers do not report which spool is loaded. Assign it once on the printer page, then every print is booked on it. If its material does not match the print, the app asks first.
 - They print G-code from your own slicer, PrusaLink also `.bgcode`.
 - Printers with their own closed protocols do not work, for example Elegoo Centauri Carbon, FlashForge or Anycubic Kobra 3 and S1.
-- New in 1.3.0 and so far only tested against simulated servers, not yet on a real printer. Please stay with the first print and report problems as an [issue](../../issues).
+- New since 1.3.0 and so far only tested against simulated servers, not yet on a real printer. Please stay with the first print and report problems as an [issue](../../issues).
 
 ### Camera, and working without a connection
 
