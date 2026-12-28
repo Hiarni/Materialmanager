@@ -8,7 +8,8 @@ namespace Materialmanager.Printer;
 
 /// <summary>
 /// Kamerabild eines Druckers als Folge von JPEG-Bildern, auf Wunsch zugleich als Videoaufnahme.
-/// RTSPS (X1, H2, H3, P2S) läuft über ffmpeg, P1/A1 über das JPEG-Protokoll auf Port 6000.
+/// RTSPS (X1, H2, H3, P2S) läuft über ffmpeg, P1/A1 über das JPEG-Protokoll auf Port 6000, alle anderen über HTTP
+/// (MJPEG-Strom oder einzelne Bilder).
 /// Aufnahme bei RTSPS: der Videostrom wird unverändert in eine MP4 kopiert (volle Qualität, kein Neukodieren).
 /// Aufnahme bei JPEG: die Einzelbilder werden mit x264 in nahezu verlustfreier Qualität zu einer MP4.
 /// Die MP4 ist fragmentiert und bleibt darum auch bei einem Absturz bis kurz vor dem Ende abspielbar.
@@ -19,6 +20,7 @@ public sealed class CameraStream : IDisposable
     private readonly PrinterConfig _cfg;
     private readonly string _kind;
     private readonly string? _ffmpeg;
+    private readonly CameraSource? _source;
     private Process? _proc;
     private Process? _encoder;
     private DateTime _lastFrame = DateTime.MinValue;
@@ -40,8 +42,9 @@ public sealed class CameraStream : IDisposable
     private int _frames;
     private DateTime _firstAt;
 
-    public CameraStream(PrinterConfig cfg, string kind, string? ffmpeg, string? recordPath = null)
+    public CameraStream(PrinterConfig cfg, string kind, string? ffmpeg, string? recordPath = null, CameraSource? source = null)
     {
+        _source = source;
         _cfg = cfg;
         _kind = kind;
         _ffmpeg = ffmpeg;
@@ -58,6 +61,7 @@ public sealed class CameraStream : IDisposable
         try
         {
             if (_kind == "jpeg") await RunJpeg(_cts.Token);
+            else if (_kind == "http") await RunHttp(_cts.Token);
             else await RunRtsp(_cts.Token);
         }
         catch (OperationCanceledException)
@@ -165,11 +169,132 @@ public sealed class CameraStream : IDisposable
         }
     }
 
+    // ---------------------------------------------------------------- Kamera über HTTP
+
+    // Ohne Anmeldung: der Schlüssel des Druckers geht nie an eine Kameraadresse
+    private static readonly HttpClient Web = new(new SocketsHttpHandler
+    {
+        ConnectTimeout = TimeSpan.FromSeconds(8), UseProxy = false, UseCookies = false,
+        SslOptions = new() { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+    }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    /// <summary>Abstand der Einzelbilder, wenn die Kamera keinen Strom liefert.</summary>
+    public static TimeSpan StillEvery = TimeSpan.FromSeconds(1);
+
+    private async Task RunHttp(CancellationToken ct)
+    {
+        if (_source is not { } src || (src.StreamUrl ?? src.SnapshotUrl) == null) throw new InvalidOperationException("Für diesen Drucker ist keine Kamera bekannt.");
+        if (RecordPath != null) StartEncoder();
+        if (src.StreamUrl != null)
+        {
+            try
+            {
+                using var r = await Open(src.StreamUrl, ct);
+                // Eine eingetragene Adresse kann auch ein einzelnes Bild sein
+                if (r.Content.Headers.ContentType?.MediaType?.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    await ReadStream(r, ct);
+                    throw new IOException("Die Kamera liefert keine Bilder mehr.");
+                }
+            }
+            // Strom nicht erreichbar, bevor ein Bild kam: dann die Einzelbilder
+            catch (Exception ex) when (ex is IOException && _frames == 0 && src.SnapshotUrl != null && !ct.IsCancellationRequested) { Log.Info("Kamera", HideCode(ex.Message)); }
+        }
+        var url = src.SnapshotUrl ?? src.StreamUrl!;
+        var missed = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            var from = DateTime.UtcNow;
+            try
+            {
+                using var r = await Open(url, ct);
+                // Kein Bild gerade fertig (PrusaLink): gleich noch einmal
+                if (r.StatusCode != System.Net.HttpStatusCode.NoContent)
+                {
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    limit.CancelAfter(TimeSpan.FromSeconds(15));
+                    Show(await r.Content.ReadAsByteArrayAsync(limit.Token));
+                    missed = 0;
+                }
+                else if (++missed > 20) throw new IOException("Die Kamera liefert keine Bilder mehr.");
+            }
+            // Einzelne Aussetzer übergehen, solange schon Bilder kamen
+            catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested && _frames > 0 && ++missed < 5) { }
+            var rest = StillEvery - (DateTime.UtcNow - from);
+            if (rest > TimeSpan.Zero) await Task.Delay(rest, ct);
+        }
+    }
+
+    private async Task<HttpResponseMessage> Open(string url, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            if (_source!.Open is { } open) return await open(url, limit.Token);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) throw new IOException("Die Kameraadresse ist ungültig.");
+            using var req = new HttpRequestMessage(HttpMethod.Get, u);
+            if (u.UserInfo.Length > 0) req.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(u.UserInfo))));
+            var r = await Web.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (r.IsSuccessStatusCode) return r;
+            using (r) throw new IOException($"Die Kamera antwortet mit Fehler {(int)r.StatusCode}. Adresse der Kamera prüfen.");
+        }
+        catch (HttpRequestException) { throw new IOException("Die Kamera ist unter ihrer Adresse nicht erreichbar."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera antwortet nicht."); }
+    }
+
+    private async Task ReadStream(HttpResponseMessage r, CancellationToken ct)
+    {
+        await using var s = await r.Content.ReadAsStreamAsync(ct);
+        var scan = new JpegScanner();
+        var buf = new byte[1 << 16];
+        while (!ct.IsCancellationRequested)
+        {
+            int n;
+            using var rd = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            rd.CancelAfter(TimeSpan.FromSeconds(20));
+            try { n = await s.ReadAsync(buf, rd.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
+            catch (HttpRequestException) { throw new IOException("Die Kamera liefert keine Bilder mehr."); }
+            if (n <= 0) return;
+            foreach (var img in scan.Add(buf.AsSpan(0, n))) Show(img);
+        }
+    }
+
+    /// <summary>Bild drehen und spiegeln wie am Drucker eingestellt; PNG wird zu JPEG.</summary>
+    private void Show(byte[] img)
+    {
+        var jpeg = img.Length > 4 && img[0] == 0xFF && img[1] == 0xD8;
+        var turn = _source is { } s ? Turn(s.Rotate, s.FlipH, s.FlipV) : System.Drawing.RotateFlipType.RotateNoneFlipNone;
+        if (!jpeg || turn != System.Drawing.RotateFlipType.RotateNoneFlipNone)
+        {
+            try
+            {
+                using var ms = new MemoryStream(img);
+                using var pic = System.Drawing.Image.FromStream(ms);
+                pic.RotateFlip(turn);
+                using var o = new MemoryStream();
+                pic.Save(o, System.Drawing.Imaging.ImageFormat.Jpeg);
+                img = o.ToArray();
+            }
+            // Ein beschädigtes Bild auslassen; kam noch keins, ist es gar keine Kamera
+            catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.ExternalException or OutOfMemoryException)
+            {
+                if (_frames > 0) return;
+                throw new InvalidOperationException("Unter der Kameraadresse kommt kein Bild.");
+            }
+        }
+        Emit(img);
+    }
+
+    public static System.Drawing.RotateFlipType Turn(int degrees, bool flipH, bool flipV) =>
+        (System.Drawing.RotateFlipType)(((degrees % 360 + 360) % 360 / 90 + (flipV ? 2 : 0)) % 4 + (flipH ^ flipV ? 4 : 0));
+
     private async Task RunRtsp(CancellationToken ct)
     {
         if (_ffmpeg == null)
             throw new InvalidOperationException("Für die Kamera dieses Druckers wird ffmpeg gebraucht. In den Einstellungen unter „Drucker“ eine Fassung wählen.");
-        var url = $"rtsps://bblp:{Uri.EscapeDataString(_cfg.AccessCode.Trim())}@{_cfg.Host.Trim()}:322/streaming/live/1";
+        var url = _source?.StreamUrl ?? $"rtsps://bblp:{Uri.EscapeDataString(_cfg.AccessCode.Trim())}@{_cfg.Host.Trim()}:322/streaming/live/1";
         var psi = new ProcessStartInfo(_ffmpeg)
         {
             UseShellExecute = false,
@@ -188,9 +313,7 @@ public sealed class CameraStream : IDisposable
 
         var stream = _proc.StandardOutput.BaseStream;
         var buf = new byte[1 << 16];
-        var frame = new MemoryStream();
-        bool inFrame = false;
-        byte prev = 0;
+        var scan = new JpegScanner();
         var first = true;
         while (!ct.IsCancellationRequested)
         {
@@ -209,37 +332,14 @@ public sealed class CameraStream : IDisposable
             }
             first = false;
             if (n <= 0) break;
-            for (int i = 0; i < n; i++)
-            {
-                byte b = buf[i];
-                if (!inFrame)
-                {
-                    if (prev == 0xFF && b == 0xD8)
-                    {
-                        inFrame = true;
-                        frame.SetLength(0);
-                        frame.WriteByte(0xFF);
-                        frame.WriteByte(0xD8);
-                    }
-                }
-                else
-                {
-                    frame.WriteByte(b);
-                    if (prev == 0xFF && b == 0xD9)
-                    {
-                        inFrame = false;
-                        Emit(frame.ToArray());
-                    }
-                }
-                prev = b;
-            }
+            foreach (var img in scan.Add(buf.AsSpan(0, n))) Emit(img);
         }
         if (!ct.IsCancellationRequested)
         {
             var err = "";
             try { err = await errTask; } catch { }
             throw new IOException(string.IsNullOrWhiteSpace(err)
-                ? "Die Kamera hat den Stream beendet. Am Drucker „LAN-Liveansicht“ einschalten."
+                ? _source?.StreamUrl != null ? "Die Kamera hat den Stream beendet." : "Die Kamera hat den Stream beendet. Am Drucker „LAN-Liveansicht“ einschalten."
                 : "Kamera: " + HideCode(err.Trim().Split('\n').Last()));
         }
     }
@@ -247,9 +347,9 @@ public sealed class CameraStream : IDisposable
     /// <summary>
     /// Ein einzelnes Foto. RTSP liefert die ersten Bilder oft grau oder verwischt, deshalb wird gut eine Sekunde gewartet.
     /// </summary>
-    public static async Task<byte[]?> SnapshotAsync(PrinterConfig cfg, string kind, string? ffmpeg, TimeSpan timeout)
+    public static async Task<byte[]?> SnapshotAsync(CameraStream cam, TimeSpan timeout)
     {
-        using var cam = new CameraStream(cfg, kind, ffmpeg);
+        using var _ = cam;
         var done = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         cam.Failed += e => { Log.Info("Foto", e); done.TrySetResult(null); };
         cam.Frame += _ => { };
@@ -257,7 +357,7 @@ public sealed class CameraStream : IDisposable
         var until = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < until && !done.Task.IsCompleted)
         {
-            if (cam.Latest != null && (kind == "jpeg" || cam._frames >= 12 || DateTime.UtcNow - cam._firstAt > TimeSpan.FromSeconds(1.5)))
+            if (cam.Latest != null && (cam._kind is "jpeg" or "http" || cam._frames >= 12 || DateTime.UtcNow - cam._firstAt > TimeSpan.FromSeconds(1.5)))
                 return cam.Latest;
             await Task.Delay(150);
         }
@@ -267,6 +367,7 @@ public sealed class CameraStream : IDisposable
     /// <summary>ffmpeg nennt in Fehlern die ganze Adresse samt Zugangscode; der gehört nicht in eine Meldung.</summary>
     private string HideCode(string text)
     {
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w+://[^:/@\s]*):[^@/\s]*@", "$1:***@");
         text = System.Text.RegularExpressions.Regex.Replace(text, @"bblp:[^@\s]*@", "bblp:***@");
         var code = _cfg.AccessCode.Trim();
         return code.Length > 0 ? text.Replace(code, "***") : text;
@@ -277,7 +378,7 @@ public sealed class CameraStream : IDisposable
         _stopping = true;
         // Aufnahme sauber beenden: erst „q“, während die Bilder weiter gelesen werden (sonst hängt ffmpeg an der vollen Leitung),
         // dann erst den Lesevorgang abbrechen
-        if (RecordPath != null && _kind != "jpeg" && _proc is { } rec)
+        if (RecordPath != null && _kind == "rtsp" && _proc is { } rec)
         {
             try
             {
@@ -311,5 +412,45 @@ public sealed class CameraStream : IDisposable
         }
         catch { }
         p.Dispose();
+    }
+}
+
+/// <summary>Schneidet einzelne JPEG-Bilder aus einem fortlaufenden Strom.</summary>
+public sealed class JpegScanner
+{
+    private const int MaxImage = 20_000_000;
+    private readonly MemoryStream _frame = new();
+    private bool _inside;
+    private byte _prev;
+
+    public List<byte[]> Add(ReadOnlySpan<byte> data)
+    {
+        var found = new List<byte[]>();
+        foreach (var b in data)
+        {
+            if (!_inside)
+            {
+                if (_prev == 0xFF && b == 0xD8)
+                {
+                    _inside = true;
+                    _frame.SetLength(0);
+                    _frame.WriteByte(0xFF);
+                    _frame.WriteByte(0xD8);
+                }
+            }
+            else
+            {
+                _frame.WriteByte(b);
+                if (_prev == 0xFF && b == 0xD9)
+                {
+                    _inside = false;
+                    found.Add(_frame.ToArray());
+                }
+                // Kein Bildende in Sicht: der Strom ist keiner, nicht endlos sammeln
+                else if (_frame.Length > MaxImage) _inside = false;
+            }
+            _prev = b;
+        }
+        return found;
     }
 }

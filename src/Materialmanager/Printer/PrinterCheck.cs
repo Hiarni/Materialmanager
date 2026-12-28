@@ -33,13 +33,17 @@ public sealed class Scrubber
     private static readonly Regex Ip = new(@"(?<![\d.])[1-9]\d{0,2}(\.(0|[1-9]\d{0,2})){3}(?![\d.])", RegexOptions.Compiled);
     private static readonly Regex Mac = new(@"\b[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}\b", RegexOptions.Compiled);
 
+    // Was Klipper, PrusaLink und OctoPrint so nennen, heißt bei Bambu auch etwas anderes (Modulnamen): nur dort ersetzen
+    private static readonly HashSet<string> WebNames = new(StringComparer.OrdinalIgnoreCase) { "name", "display", "display_name", "display_path", "filename", "title", "download", "icon", "thumbnail" };
+    private readonly bool _web;
     private readonly List<string> _secrets;
     private readonly Dictionary<string, string> _map = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _count = [];
 
     public Scrubber(PrinterConfig cfg)
     {
-        _secrets = new[] { cfg.AccessCode.Trim(), cfg.Host.Trim() }.Where(x => x.Length >= 3).OrderByDescending(x => x.Length).ToList();
+        _web = cfg.Kind != "bambu";
+        _secrets = new[] { cfg.AccessCode.Trim(), cfg.Host.Trim(), PrinterHttp.BaseOf(cfg)?.Host ?? "", cfg.CameraUrl.Trim(), cfg.User.Trim() is "maker" ? "" : cfg.User.Trim() }.Where(x => x.Length >= 3).OrderByDescending(x => x.Length).ToList();
         if (cfg.Serial.Trim() is { Length: > 0 } sn) _map["SN|" + sn] = "SN-1";
         _count["SN"] = 1;
         _serial = cfg.Serial.Trim();
@@ -60,13 +64,14 @@ public sealed class Scrubber
                 foreach (var x in a) list.Add(Clean(x, key));
                 return list;
             case JsonValue v:
+                if (key == "excluded_objects" || _web && key == "current_object") return Name(v.ToString());
                 var isText = v.TryGetValue<string>(out var text);
                 text ??= v.ToJsonString();
                 if (Drop.Contains(key)) return text is "" or "0" ? v.DeepClone() : "***";
                 if (Serials.Contains(key)) return Placeholder("SN", text) ?? v.DeepClone();
                 if (Ids.Contains(key)) return Placeholder("ID", text) ?? v.DeepClone();
                 // „param“ trägt meist Befehle, bei „gcode_file“ aber den Pfad der Datei
-                if (isText && (Names.Contains(key) || key == "param" && Regex.IsMatch(text, @"\.(gcode|3mf)$", RegexOptions.IgnoreCase))) return Name(text);
+                if (isText && (Names.Contains(key) || _web && WebNames.Contains(key) || key == "param" && Regex.IsMatch(text, @"\.(gcode|3mf)$", RegexOptions.IgnoreCase))) return Name(text);
                 return isText ? Text(text) : v.DeepClone();
             default:
                 return null;
@@ -119,12 +124,13 @@ public static class PrinterCheck
 {
     private static readonly string[] Expected = ["gcode_state", "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num", "subtask_name", "nozzle_temper", "bed_temper"];
 
-    public static async Task<List<CheckStep>> Run(BambuPrinter p, Func<Task<byte[]?>> photo, bool hasFfmpeg, Action<CheckStep> report)
+    public static async Task<List<CheckStep>> Run(PrinterLink p, Func<Task<byte[]?>> photo, bool hasFfmpeg, Action<CheckStep> report)
     {
         var steps = new List<CheckStep>();
         void Add(CheckStep s) { steps.Add(s); report(s); }
 
-        var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as JsonObject);
+        var bambu = p as BambuPrinter;
+        var kind = p.CameraKind;
         Add(await Network(p.Config, kind));
         var talking = await Talks(p);
         Add(talking);
@@ -134,18 +140,36 @@ public static class PrinterCheck
             await Task.Delay(1500);
             var raw = p.RawSnapshot()["print"] as JsonObject ?? [];
             var st = p.Status();
-            Add(Fields(raw, st));
-            Add(await Command(p, raw));
-            Add(Ams(st));
-            Add(Nozzles(st));
+            Add(bambu == null ? WebFields(st) : Fields(raw, st));
+            if (bambu != null) Add(await Command(bambu, raw));
+            if (bambu != null) Add(Ams(st));
+            // PrusaLink und OctoPrint nennen die Düse oft nicht; gebraucht wird sie nur für K-Werte
+            if (bambu != null || st.NozzleDiameter != null) Add(Nozzles(st));
         }
         Add(await Storage(p.Config));
-        Add(await Camera(p, kind, photo, hasFfmpeg));
+        // Erst jetzt: welche Kamera ein Drucker nennt, steht nach dem Verbinden fest
+        Add(await Camera(p, p.CameraKind, photo, hasFfmpeg));
         return steps;
+    }
+
+    /// <summary>Klipper, PrusaLink, OctoPrint: läuft der Drucker dahinter, und meldet er Temperaturen?</summary>
+    public static CheckStep WebFields(PrinterStatus st)
+    {
+        var text = Tr.T($"Zustand {st.Stage}, Firmware {st.Firmware ?? "unbekannt"}", $"State {st.Stage}, firmware {st.Firmware ?? "unknown"}");
+        if (st.PrintErrorText is { Length: > 0 } why) text += ". " + why;
+        else if (st.Nozzle == null) text += Tr.T(". Es fehlen die Temperaturen.", ". Temperatures are missing.");
+        return new("fields", Tr.T("Angaben zum Druck", "Print details"), st.Stage is "OFFLINE" or "UNKNOWN" ? "bad" : st.Nozzle == null ? "warn" : "ok", text);
     }
 
     private static async Task<CheckStep> Network(PrinterConfig cfg, string kind)
     {
+        if (cfg.Kind != "bambu")
+        {
+            var at = PrinterHttp.BaseOf(cfg);
+            var up = at != null && await Reachable(at.Host, at.Port);
+            return new("net", Tr.T("Netzwerk", "Network"), up ? "ok" : "bad", at == null ? Tr.T("Die Adresse ist ungültig.", "The address is invalid.")
+                : $"Port {at.Port} {(up ? Tr.T("offen", "open") : Tr.T("nicht erreichbar", "not reachable"))}");
+        }
         var ports = new List<(string Name, int Port)> { (Tr.T("Status", "Status"), 8883), (Tr.T("Speicher", "Storage"), 990) };
         if (kind != "none") ports.Add((Tr.T("Kamera", "Camera"), kind == "jpeg" ? 6000 : 322));
         var open = await Task.WhenAll(ports.Select(x => Reachable(cfg.Host.Trim(), x.Port)));
@@ -162,7 +186,7 @@ public static class PrinterCheck
         catch { return false; }
     }
 
-    private static async Task<CheckStep> Talks(BambuPrinter p)
+    private static async Task<CheckStep> Talks(PrinterLink p)
     {
         var title = Tr.T("Statusmeldungen", "Status messages");
         var from = DateTime.Now;
@@ -194,7 +218,7 @@ public static class PrinterCheck
         if (mode is not ("on" or "off"))
             return new("cmd", title, "skip", Tr.T("Nicht geprüft: Der Drucker meldet kein Bauraumlicht.", "Not checked: the printer reports no chamber light."));
         var answer = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Listen(BambuPrinter _, string text)
+        void Listen(PrinterLink _, string text)
         {
             if (LightReply(text) is { } r) answer.TrySetResult(r);
         }
@@ -266,18 +290,20 @@ public static class PrinterCheck
         catch (Exception ex) { return new("ftp", title, "bad", Tr.Message(ex.Message)); }
     }
 
-    private static async Task<CheckStep> Camera(BambuPrinter p, string kind, Func<Task<byte[]?>> photo, bool hasFfmpeg)
+    private static async Task<CheckStep> Camera(PrinterLink p, string kind, Func<Task<byte[]?>> photo, bool hasFfmpeg)
     {
         var title = Tr.T("Kamera", "Camera");
+        if (kind == "none" && p is not BambuPrinter && p.Config.Camera != "off") return new("cam", title, "skip", Tr.T("Der Drucker nennt keine Kamera. Eine eigene Adresse lässt sich in der Verbindung eintragen.", "The printer reports no camera. You can enter your own address in the connection settings."));
         if (kind == "none") return new("cam", title, "skip", Tr.T("In der Verbindung ausgeschaltet.", "Turned off in the connection settings."));
         if (p.Link != "online") return new("cam", title, "skip", Tr.T("Nicht geprüft: keine Verbindung.", "Not checked: no connection."));
-        if (kind != "jpeg" && !hasFfmpeg) return new("cam", title, "warn", Tr.T("Nicht geprüft: Für diese Kamera fehlt ffmpeg (Einstellungen, Programme).", "Not checked: this camera needs ffmpeg (Settings, Programs)."));
+        if (kind == "rtsp" && !hasFfmpeg) return new("cam", title, "warn", Tr.T("Nicht geprüft: Für diese Kamera fehlt ffmpeg (Einstellungen, Programme).", "Not checked: this camera needs ffmpeg (Settings, Programs)."));
         try
         {
             var img = await photo();
             return img is { Length: > 0 }
                 ? new("cam", title, "ok", Tr.T($"Bild empfangen ({img.Length / 1024} KB)", $"Picture received ({img.Length / 1024} KB)"))
-                : new("cam", title, "bad", Tr.T("Es kam kein Bild. Am Drucker „LAN-Liveansicht“ einschalten.", "No picture arrived. Turn on “LAN live view” on the printer."));
+                : new("cam", title, "bad", p is BambuPrinter && p.Config.Camera != "url" ? Tr.T("Es kam kein Bild. Am Drucker „LAN-Liveansicht“ einschalten.", "No picture arrived. Turn on “LAN live view” on the printer.")
+                    : Tr.T("Es kam kein Bild. Adresse der Kamera prüfen.", "No picture arrived. Check the camera address."));
         }
         catch (Exception ex) { return new("cam", title, "bad", Tr.Message(ex.Message)); }
     }
@@ -308,7 +334,7 @@ public static class PrinterCheck
 
         Put(zip, "drucker.json", new JsonObject
         {
-            ["version"] = version, ["at"] = at.ToString("s"), ["model"] = scrub.Text(cfg.Model), ["camera"] = cfg.Camera,
+            ["version"] = version, ["at"] = at.ToString("s"), ["model"] = scrub.Text(cfg.Model), ["kind"] = cfg.Kind, ["camera"] = cfg.Camera,
             ["steps"] = JsonSerializer.SerializeToNode(clean, Pretty), ["read"] = scrub.Clean(read), ["raw"] = scrub.Clean(raw),
         }.ToJsonString(Pretty));
 

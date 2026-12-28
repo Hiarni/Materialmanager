@@ -313,7 +313,7 @@ public sealed class AppHost : IAsyncDisposable
         if (PrinterManager.NozzleOf(st, tray.Extruder) is not { } nozzle) return false;   // Düse unbekannt: nichts raten
         var e = PaEntry.Find(spool.Pa, printerId, nozzle, tray.Extruder);
         if (e == null) return false;
-        var pr = Printers.Get(printerId);
+        if (Printers.Get(printerId) is not BambuPrinter pr) return false;   // K-Werte setzt sonst der Slicer
         if (e.CaliIdx is >= 0 && mode != "set") await pr.SelectCalibration(tray.AmsId, tray.TrayId, e.CaliIdx.Value, filamentId, nozzle);
         else await pr.SetK(tray.AmsId, tray.TrayId, e.K);
         return true;
@@ -951,28 +951,31 @@ public sealed class AppHost : IAsyncDisposable
             var printerId = S(p, "id");
             var slot = S(p, "slot");
             var spoolId = SN(p, "spoolId");
-            var pushToAms = B(p, "push");
             var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
             var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == slot);
+            // Ohne gemeldete Fächer gibt es nichts zu senden: die Zuordnung gilt, bis man sie ändert
+            var manual = tray?.Manual == true || PrinterManager.IsManual(slot);
+            var pushToAms = !manual && B(p, "push");
             Spool? spool = spoolId == null ? null : Store.Snapshot(d => d.Spools.FirstOrDefault(s => s.Id == spoolId));
             // Ohne Senden meldet der Drucker das Fach weiter leer, und die Zuordnung wäre gleich wieder weg
-            if (spool != null && tray is { Empty: true } && !pushToAms)
+            if (spool != null && tray is { Empty: true } && !pushToAms && !manual)
                 throw new InvalidOperationException("Das Fach ist leer. Bitte die Angaben ans AMS mitsenden oder die Spule zuerst einlegen.");
             if (spool != null && pushToAms && tray != null && !tray.Rfid)
             {
                 var mat = Catalog.Find(spool.Material);
                 var idx = !string.IsNullOrWhiteSpace(spool.TrayInfoIdx) ? spool.TrayInfoIdx! : Catalog.GenericIdx(spool.Material);
-                await Printers.Get(printerId).SetTray(tray.AmsId, tray.TrayId, idx, spool.Colors[0],
+                await ((BambuPrinter)Printers.Get(printerId)).SetTray(tray.AmsId, tray.TrayId, idx, spool.Colors[0],
                     spool.NozzleMin ?? mat?.NozzleMin ?? 190, spool.NozzleMax ?? mat?.NozzleMax ?? 230, AmsType(spool));
                 await ApplyK(printerId, st, tray, spool, idx);
             }
             // Fingerabdruck: Typ/Farbe, die der Drucker für dieses Fach meldet (nach dem Senden die neuen Werte)
             var fp = spool != null && pushToAms && tray is { Rfid: false }
                 ? $"{AmsType(spool)}|{spool.Colors[0]}".ToUpperInvariant()
-                : tray?.Fingerprint ?? "";
+                : manual ? "" : tray?.Fingerprint ?? "";
             Store.Write(d =>
             {
-                d.SlotLinks.RemoveAll(l => l.PrinterId == printerId && (l.Slot == slot || (spoolId != null && l.SpoolId == spoolId)));
+                // Eine von Hand zugeordnete Spule steckt nur an einem Drucker: der andere meldet den Umzug nicht
+                d.SlotLinks.RemoveAll(l => l.PrinterId == printerId && l.Slot == slot || spoolId != null && l.SpoolId == spoolId && (l.PrinterId == printerId || PrinterManager.IsManual(l.Slot)));
                 if (spoolId != null)
                 {
                     var sent = spool != null && pushToAms && tray is { Rfid: false };
@@ -983,7 +986,7 @@ public sealed class AppHost : IAsyncDisposable
                         OldFingerprint = changes ? tray!.Fingerprint : null, PushedAt = sent ? Now.Iso() : null,
                     });
                     var s = d.Spools.FirstOrDefault(x => x.Id == spoolId);
-                    if (s != null) { s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }
+                    if (s != null) { if (!manual) s.Location = "AMS"; s.OpenedAt ??= DateTime.Now.ToString("yyyy-MM-dd"); }
                 }
             });
             return null;
@@ -1021,6 +1024,8 @@ public sealed class AppHost : IAsyncDisposable
         {
             var printerId = S(p, "id");
             var st = Printers.All().FirstOrDefault(x => x.Id == printerId) ?? throw new InvalidOperationException("Drucker nicht gefunden.");
+            if (Printers.Get(printerId).Objects() is { } own)
+                return new ObjectList(1, own.Select(o => new ObjectItem(o.Id, o.Name, st.SkippedObjects.Contains(o.Id))).ToList());
             var job = Store.Read(d => d.Jobs.LastOrDefault(j => j.PrinterId == printerId && j.Result == "running"));
             var plate = job?.Plate ?? 1;
             var local = job?.FilePath is { } fp && File.Exists(fp) ? fp : null;
@@ -1060,7 +1065,7 @@ public sealed class AppHost : IAsyncDisposable
             var remote = S(p, "path");
             var targetDir = S(p, "target") is { Length: > 0 } t ? t : Store.Read(d => d.Settings.QueueFolder);
             Library.Guard(targetDir);
-            var local = Library.Unique(Path.Combine(targetDir, Path.GetFileName(remote)));
+            var local = Library.Unique(Path.Combine(targetDir, PrinterStorage.LocalName(remote, S(p, "name"))));
             // Erst unter .part laden, damit ein abgebrochener Download keine halbe Datei in der Warteschlange hinterlässt.
             var part = local + ".part";
             try
@@ -1348,7 +1353,7 @@ public sealed class AppHost : IAsyncDisposable
     {
         cfg.Id = "test-" + Guid.NewGuid().ToString("N")[..6];
         cfg.Enabled = true;
-        await using var p = new BambuPrinter(cfg);
+        await using var p = PrinterLink.Create(cfg);
         var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         p.Updated += x =>
         {

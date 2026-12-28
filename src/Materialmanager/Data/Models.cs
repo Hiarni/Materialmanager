@@ -267,11 +267,20 @@ public sealed class PrinterConfig
     public string Id { get; set; } = Now.Id();
     public string Name { get; set; } = "Mein Drucker";
     public string Model { get; set; } = "H3C";
+    /// <summary>Wie das Programm mit ihm spricht: bambu | moonraker (Klipper) | prusalink | octoprint</summary>
+    public string Kind { get; set; } = "bambu";
     public string Host { get; set; } = "";
     public string Serial { get; set; } = "";
+    /// <summary>Zugangscode (Bambu Lab), Passwort (PrusaLink) oder API-Schlüssel (OctoPrint, Klipper).</summary>
     public string AccessCode { get; set; } = "";
-    /// <summary>auto | rtsp | jpeg | off</summary>
+    /// <summary>Benutzer für PrusaLink; leer = „maker“.</summary>
+    public string User { get; set; } = "";
+    /// <summary>auto | rtsp | jpeg | url | off</summary>
     public string Camera { get; set; } = "auto";
+    /// <summary>Eigene Kameraadresse (http, https, rtsp), gilt bei Camera = url.</summary>
+    public string CameraUrl { get; set; } = "";
+    /// <summary>Spulenplätze, wenn der Drucker keine meldet (z. B. 5 bei einer MMU); 0 = einer je Düse.</summary>
+    public int Slots { get; set; }
     public bool Enabled { get; set; } = true;
     /// <summary>Druckstunden der aus dem Verlauf gekürzten Drucke: Wartung zählt sonst ab 3000 Drucken nicht mehr weiter.</summary>
     public double TrimmedHours { get; set; }

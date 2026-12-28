@@ -22,7 +22,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private readonly Store _store;
     private readonly Library _lib;
-    private readonly ConcurrentDictionary<string, BambuPrinter> _printers = new();
+    private readonly ConcurrentDictionary<string, PrinterLink> _printers = new();
     private readonly ConcurrentDictionary<string, DateTime> _lastEmit = new();
     private readonly ConcurrentDictionary<string, int> _lastPercent = new();
     private readonly ConcurrentDictionary<string, PendingStart> _pending = new();
@@ -61,6 +61,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<(string Slot, string? SpoolId), byte>> _usedSlots = new();
+    /// <summary>Druck → seine Datei auf dem Drucker (nicht Bambu). Beim Druckende kann der Drucker schon die nächste nennen.</summary>
+    private readonly ConcurrentDictionary<string, string> _printerPath = new();
     /// <summary>Je Druck: zuletzt gemeldete Zuordnung Filament → Fach. Die erste Meldung kennt sie oft noch nicht.</summary>
     private readonly ConcurrentDictionary<string, List<string?>> _mapping = new();
     /// <summary>Drucke, die dieses Programm ab der Vorbereitung gesehen hat: nur dort sind die benutzten Fächer vollständig.</summary>
@@ -134,9 +136,9 @@ public sealed class PrinterManager : IAsyncDisposable
             if (_printers.TryGetValue(cfg.Id, out var p))
             {
                 var o = p.Config;
-                if (o.Host == cfg.Host && o.Serial == cfg.Serial && o.AccessCode == cfg.AccessCode && o.Enabled == cfg.Enabled)
+                if (o.Host == cfg.Host && o.Serial == cfg.Serial && o.AccessCode == cfg.AccessCode && o.Enabled == cfg.Enabled && o.Kind == cfg.Kind && o.User == cfg.User)
                 {
-                    o.Name = cfg.Name; o.Model = cfg.Model; o.Camera = cfg.Camera;
+                    o.Name = cfg.Name; o.Model = cfg.Model; o.Camera = cfg.Camera; o.CameraUrl = cfg.CameraUrl; o.Slots = cfg.Slots;
                     Emit(p, true);
                     continue;
                 }
@@ -148,7 +150,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 StopCamera(cfg.Id);
                 DropEmitTimer(cfg.Id);
             }
-            var np = new BambuPrinter(cfg);
+            var np = PrinterLink.Create(cfg);
             np.Updated += x => Emit(x, false);
             np.Received += Record;
             _printers[cfg.Id] = np;
@@ -157,7 +159,31 @@ public sealed class PrinterManager : IAsyncDisposable
         }
     }
 
-    public List<PrinterStatus> All() => _printers.Values.Select(p => Enrich(p.Status())).ToList();
+    public List<PrinterStatus> All() => _printers.Values.Select(p => Enrich(StatusOf(p))).ToList();
+
+    /// <summary>Stand eines Druckers; wo er keine Fächer meldet, mit den Spulen, die der Nutzer dort zugeordnet hat.</summary>
+    private PrinterStatus StatusOf(PrinterLink p)
+    {
+        var st = p.Status();
+        if (st.External.Any(t => t.Manual)) _store.Read(d => { FillManual(d, st); return 0; });
+        return st;
+    }
+
+    public static void FillManual(AppData d, PrinterStatus st)
+    {
+        foreach (var t in st.External.Where(t => t.Manual))
+        {
+            var id = d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == t.Slot)?.SpoolId;
+            if (d.Spools.FirstOrDefault(x => x.Id == id) is not { } sp) continue;
+            (t.SpoolId, t.Empty, t.Type, t.SubBrand) = (sp.Id, false, sp.Material, sp.Variant);
+            t.Colors = sp.Colors.ToList();
+            t.Color = t.Colors.FirstOrDefault() ?? "";
+            t.Diameter = sp.Diameter;
+        }
+    }
+
+    /// <summary>Fach eines Druckers, der seine Fächer nicht selbst meldet („ext:0“ …; bei Bambu Lab ab 247).</summary>
+    public static bool IsManual(string slot) => slot.StartsWith("ext:", StringComparison.Ordinal) && int.TryParse(slot[4..], out var n) && n < 100;
 
     /// <summary>Druckt dieser Drucker gerade wirklich (verbunden und im Druck)? Ausgeschaltete oder getrennte nie.</summary>
     public bool PrintingNow(string? printerId)
@@ -166,7 +192,7 @@ public sealed class PrinterManager : IAsyncDisposable
         return Busy(p.Status());
     }
 
-    public BambuPrinter Get(string id) =>
+    public PrinterLink Get(string id) =>
         _printers.TryGetValue(id, out var p) ? p : throw new InvalidOperationException("Diesen Drucker gibt es nicht.");
 
     // ---------------------------------------------------------------- Druckertest und Mitschnitt
@@ -223,7 +249,7 @@ public sealed class PrinterManager : IAsyncDisposable
         return new { active = _logs.ContainsKey(id), exists = f.Exists, size = f.Exists ? f.Length : 0, at = f.Exists ? f.LastWriteTime.ToString("s") : null };
     }
 
-    private void Record(BambuPrinter p, string text)
+    private void Record(PrinterLink p, string text)
     {
         if (_logs.TryGetValue(p.Config.Id, out var log) && !log.Add(text, p.Status().Stage, DateTime.Now)) StopLog(p.Config.Id);
     }
@@ -244,7 +270,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (_emitTimers.TryRemove(id, out var t)) t.Dispose();
     }
 
-    private void Emit(BambuPrinter p, bool force)
+    private void Emit(PrinterLink p, bool force)
     {
         var id = p.Config.Id;
         // Ersetzter oder entfernter Drucker: sein eingefrorener Status darf keine Drucke mehr anlegen oder buchen
@@ -268,7 +294,7 @@ public sealed class PrinterManager : IAsyncDisposable
             // Status erst unter der Sperre lesen: sonst kann ein älterer Stand nach einem neueren verarbeitet werden
             lock (_jobGate)
             {
-                st = p.Status();
+                st = StatusOf(p);
                 Track(p, st);
             }
             st = Enrich(st);
@@ -313,7 +339,7 @@ public sealed class PrinterManager : IAsyncDisposable
             Links: d.SlotLinks.Where(l => l.PrinterId == st.Id).Select(l => (l.Slot, l.SpoolId, l.Fingerprint, l.OldFingerprint, l.PushedAt)).ToList(),
             Spools: d.Spools.Select(x => (x.Id, x.RfidUuid, x.Remaining, x.NetWeight, x.Status)).ToList()));
 
-        foreach (var t in trays)
+        foreach (var t in trays.Where(t => !t.Manual))
         {
             var link = snapshot.Links.FirstOrDefault(l => l.Slot == t.Slot);
             if (t.Empty)
@@ -344,7 +370,7 @@ public sealed class PrinterManager : IAsyncDisposable
                         var sid = spool.Id;
                         changes.Add(d =>
                         {
-                            d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && (l.Slot == t.Slot || l.SpoolId == sid));
+                            d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && (l.Slot == t.Slot || l.SpoolId == sid) || l.SpoolId == sid && IsManual(l.Slot));
                             d.SlotLinks.Add(new SlotLink { PrinterId = st.Id, Slot = t.Slot, SpoolId = sid, Fingerprint = t.Fingerprint });
                         });
                     }
@@ -449,10 +475,10 @@ public sealed class PrinterManager : IAsyncDisposable
 
     // ---------------------------------------------------------------- Druckaufträge verfolgen
 
-    private void Track(BambuPrinter p, PrinterStatus st)
+    private void Track(PrinterLink p, PrinterStatus st)
     {
         // „INIT“ und „OFFLINE“ (Drucker startet gerade) sind kein Druckende
-        if (st.Link != "online" || st.Stage is "UNKNOWN" or "INIT" or "OFFLINE" or "") return;
+        if (st.Link != "online" || st.Stage is "UNKNOWN" or "INIT" or "OFFLINE" or "BUSY" or "") return;
         var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
         lock (_jobGate)
         {
@@ -511,13 +537,16 @@ public sealed class PrinterManager : IAsyncDisposable
                 }
                 // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin. Nicht in der
                 // Meldung, die den Druck anlegt: die Zuordnung der Fächer folgt erst danach, dort steht noch die vorige Spule
-                if (running == runningId && st.Stage == "RUNNING" && st.Layer >= 1 && st.ActiveSlot is { } active)
+                // Nennt der Drucker keine Schichten (PrusaLink, OctoPrint), zählen die ersten Prozent
+                var noLayers = st.Kind != "bambu" && st.TotalLayers == 0 && st.Layer == 0;
+                if (running == runningId && st.Stage == "RUNNING" && (st.Layer >= 1 || noLayers && st.Percent >= 1) && st.ActiveSlot is { } active)
                 {
                     // Erstes gesehenes Fach, aber schon über Schicht 2 (PC schlief): davor kann es ein anderes gewesen sein
-                    if (st.Layer > 2 && !_usedSlots.ContainsKey(running)) _fromStart.TryRemove(running, out _);
+                    if ((st.Layer > 2 || noLayers && st.Percent > 5) && !_usedSlots.ContainsKey(running)) _fromStart.TryRemove(running, out _);
                     _usedSlots.GetOrAdd(running, _ => new()).TryAdd((active, _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == active)?.SpoolId)), 0);
                 }
                 if (st.Mapping.Any(x => x != null)) _mapping[running] = st.Mapping;
+                if (st.GcodeFile is { Length: > 0 } onPrinter) _printerPath[running] = onPrinter;
                 RearmRecording(st, running);
                 RetryJobFile(p, st, running);
                 Progress(st, running);
@@ -540,7 +569,7 @@ public sealed class PrinterManager : IAsyncDisposable
             }
             if (!printing && running != null)
             {
-                var result = Plan(true, runningName, runningPct, st).FinishAs ?? EndResult(st.Stage, st.PrintErrorCode);
+                var result = Plan(true, runningName, runningPct, st).FinishAs ?? EndResult(st);
                 Finish(running, result, st, out var late);
                 // Spät erkannt (PC schlief, Drucker war aus): das Teil ist längst abgekühlt
                 if (result == "finished" && !late && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
@@ -639,7 +668,8 @@ public sealed class PrinterManager : IAsyncDisposable
         ConfirmGuesses(filaments, _mapping.GetValueOrDefault(jobId) ?? []);
         if (!_usedSlots.TryGetValue(jobId, out var used)) return false;
         // Erst mittendrin gesehen: davor kann es ein anderes Fach gewesen sein, dann lieber nachfragen
-        if (_fromStart.ContainsKey(jobId)) UseRealSlot(filaments, used.Keys);
+        // Ohne gemeldete Fächer sagt das Fach nichts über das Material: passte die Spule nicht zur Datei, lieber fragen
+        if (_fromStart.ContainsKey(jobId) && !used.Keys.All(u => IsManual(u.Slot))) UseRealSlot(filaments, used.Keys);
         return SwitchedSlots(used.Keys.Select(u => u.Slot), filaments) || SwitchedSpools(used.Keys, filaments);
     }
 
@@ -647,6 +677,7 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         _usedSlots.TryRemove(jobId, out _);
         _mapping.TryRemove(jobId, out _);
+        _printerPath.TryRemove(jobId, out _);
         _fromStart.TryRemove(jobId, out _);
         _switchedBefore.TryRemove(jobId, out _);
     }
@@ -683,7 +714,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (printing || !hasRunning) return (null, false);
         // Ende einer anderen Datei (in der Lücke am Drucker oder per Handy gedruckt): deren Ergebnis gilt nicht für unseren Druck
         // (kurz vor Schluss zuletzt gesehen: fertig, wie bei einem neuen Durchlauf derselben Datei)
-        return (OtherFile(runningName, st) ? runningPct >= 95 ? "finished" : "cancelled" : EndResult(st.Stage, st.PrintErrorCode), false);
+        return (OtherFile(runningName, st) ? runningPct >= 95 ? "finished" : "cancelled" : EndResult(st), false);
     }
 
     /// <summary>Meldet der Drucker eine andere Datei als die des laufenden Drucks? Ohne Dateinamen gilt es als dieselbe.</summary>
@@ -693,6 +724,8 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>Endzustand des Druckers als Ergebnis. Ein Stopp meldet die Firmware als „FAILED“ mit 0300400C
     /// („Aufgabe abgebrochen“) oder 0500400E („Auftrag storniert“).</summary>
+    public static string EndResult(PrinterStatus st) => st.Cancelled && st.Stage == "FAILED" ? "cancelled" : EndResult(st.Stage, st.PrintErrorCode);
+
     public static string EndResult(string stage, string? printErrorCode) => stage switch
     {
         "FINISH" => "finished",
@@ -844,7 +877,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var key = EndKey(st);
         if (!EndMatured(_endCandidate, st.Id, key, DateTime.Now)) return true;
         var now = Now.Iso();
-        var result = EndResult(st.Stage, st.PrintErrorCode);
+        var result = EndResult(st);
         _store.Write(d =>
         {
             if (!ForeignEnd(d.Jobs, d.EndsSeen, st)) return;
@@ -903,7 +936,7 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>„Teil kann runter“: einmal melden, sobald das Bett nach einem fertigen Druck unter die Grenze fällt.</summary>
-    private void WatchCooling(BambuPrinter p, PrinterStatus st, bool printing)
+    private void WatchCooling(PrinterLink p, PrinterStatus st, bool printing)
     {
         if (!_coolWatch.TryGetValue(st.Id, out var w)) return;
         var s = _store.Read(d => d.Settings);
@@ -953,7 +986,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <param name="found">Ergebnis von <see cref="FindPrintFile"/>. Nur diese Datei wird hier gelesen: eine andere könnte auf
     /// einem NAS liegen, das nicht antwortet. Ohne sie holt FetchJobFile die Mengen vom Drucker</param>
-    private string? Continue(BambuPrinter p, PrinterStatus st, string? found)
+    private string? Continue(PrinterLink p, PrinterStatus st, string? found)
     {
         if (StartingNow(st) || _store.Read(d => Interrupted(d, st, DateTime.Now) != null) == false) return null;
         PrintJob? job = null;
@@ -1008,7 +1041,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <param name="found">Ergebnis von <see cref="FindPrintFile"/></param>
     /// <param name="at">Zeitpunkt der Meldung, wenn sie nicht von eben ist</param>
-    private string StartJob(BambuPrinter p, PrinterStatus st, string? found, DateTime? at = null)
+    private string StartJob(PrinterLink p, PrinterStatus st, string? found, DateTime? at = null)
     {
         _pending.TryGetValue(st.Id, out var pend);
         // Ein Start aus der App beginnt binnen Minuten; ältere Vormerkungen gehören zu einem Start, der nie kam
@@ -1081,10 +1114,13 @@ public sealed class PrinterManager : IAsyncDisposable
         // kann ungeslict oder älter sein; sie gibt nur vorläufige Werte, bis die vom Drucker da ist.
         // Auch beim eigenen Start, wenn die lokale Datei nicht lesbar war (NAS weg, verschoben).
         if (NeedsPrinterFile(job)) FetchJobFile(p.Config, job.Id, job.Name, st);
-        if (_store.Read(d => d.Settings.FetchTimelapse)) _ = RememberTimelapses(p.Config, job.Id);
+        if (IsBambu(p.Config) && _store.Read(d => d.Settings.FetchTimelapse)) _ = RememberTimelapses(p.Config, job.Id);
         if (_store.Read(d => d.Settings.RecordVideo)) AutoRecord(st.Id, job.Id);
         return job.Id;
     }
+
+    /// <summary>Nur dort legt der Drucker selbst Zeitraffer und gedruckte 3MF ab.</summary>
+    private static bool IsBambu(PrinterConfig cfg) => cfg.Kind is "" or "bambu";
 
     /// <summary>Automatische Aufnahme für einen Druck. Eine noch laufende automatische (Nachlauf des vorigen Drucks)
     /// endet zuerst; eine von Hand gestartete bleibt unangetastet.</summary>
@@ -1110,12 +1146,12 @@ public sealed class PrinterManager : IAsyncDisposable
         }
     });
 
-    private void Resume(BambuPrinter p, PrinterStatus st, string jobId)
+    private void Resume(PrinterLink p, PrinterStatus st, string jobId)
     {
         var s = _store.Read(d => d.Settings);
         var stopped = _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)?.RecordStopped == true);
         if (s.RecordVideo && !stopped && !_recs.ContainsKey(st.Id)) AutoRecord(st.Id, jobId);
-        if (s.FetchTimelapse && !_timelapseBefore.ContainsKey(jobId)) _ = RememberTimelapses(p.Config, jobId);
+        if (IsBambu(p.Config) && s.FetchTimelapse && !_timelapseBefore.ContainsKey(jobId)) _ = RememberTimelapses(p.Config, jobId);
     }
 
     /// <summary>Während des Drucks: „fast fertig“ und Foto nach der ersten Schicht, je einmal.</summary>
@@ -1170,15 +1206,15 @@ public sealed class PrinterManager : IAsyncDisposable
             return live.Latest;
         if (_recs.TryGetValue(printerId, out var rec) && rec.Stream.Latest != null && DateTime.UtcNow - rec.Stream.LatestAt < TimeSpan.FromSeconds(3))
             return rec.Stream.Latest;
-        var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
+        var kind = p.CameraKind;
         if (kind == "none") return null;
         string? ff = null;
-        if (kind != "jpeg")
+        if (kind == "rtsp")
         {
             ff = ResolveFfmpeg();
             if (ff == null) return null;
         }
-        return await CameraStream.SnapshotAsync(p.Config, kind, ff, TimeSpan.FromSeconds(20));
+        return await CameraStream.SnapshotAsync(p.OpenCamera(ff), TimeSpan.FromSeconds(20));
     }
 
     private void FillFilaments(PrintJob job, string local, PrinterStatus st, List<string?> mapping)
@@ -1188,28 +1224,43 @@ public sealed class PrinterManager : IAsyncDisposable
             var info = _lib.InfoFor(local);
             var plate = info.Plates.FirstOrDefault(x => x.Index == job.Plate) ?? info.Plates.FirstOrDefault(x => x.Sliced);
             if (plate == null) return;
-            var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).Where(t => !t.Empty).ToList();
-            var used = new HashSet<string>();
-            foreach (var f in plate.Filaments.Where(f => f.Grams > 0 || plate.Filaments.Count == 1))
-            {
-                var jf = new JobFilament { Index = f.Id, Type = f.Type, Color = f.Color, Grams = Math.Round(f.Grams, 2) };
-                string? slot = null;
-                // Beim eigenen Start gelten die gewählten Fächer, auch wenn die Datei erst später vom Drucker kommt
-                if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
-                // Fremd gestartet: das Fach, das der Drucker meldet (der alte Wert eines vorigen Drucks fällt am Material auf), sonst raten
-                if (slot == null && mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
-                if (slot == null) jf.Guessed = (slot = BestTray(trays, f, used)?.Slot) != null;
-                if (slot != null)
-                {
-                    used.Add(slot);
-                    jf.Slot = slot;
-                    var link = _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == slot)?.SpoolId);
-                    jf.SpoolId = link ?? trays.FirstOrDefault(t => t.Slot == slot)?.SpoolId;
-                }
-                job.Filaments.Add(jf);
-            }
+            AddFilaments(job, plate.Filaments, st, mapping);
         }
         catch (Exception ex) { Log.Error("Job", ex); }
+    }
+
+    private void AddFilaments(PrintJob job, List<FilamentUse> filaments, PrinterStatus st, List<string?> mapping)
+    {
+        var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).Where(t => !t.Empty).ToList();
+        var used = new HashSet<string>();
+        foreach (var f in filaments.Where(f => f.Grams > 0 || f.Meters > 0 && st.Kind != "bambu" || filaments.Count == 1))
+        {
+            var jf = new JobFilament { Index = f.Id, Type = f.Type, Color = f.Color, Grams = Math.Round(f.Grams, 2) };
+            string? slot = null;
+            // Beim eigenen Start gelten die gewählten Fächer, auch wenn die Datei erst später vom Drucker kommt
+            if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
+            // Fremd gestartet: das Fach, das der Drucker meldet (der alte Wert eines vorigen Drucks fällt am Material auf), sonst raten
+            if (slot == null && mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
+            if (slot == null) jf.Guessed = (slot = BestTray(trays, f, used)?.Slot) != null;
+            if (slot != null)
+            {
+                used.Add(slot);
+                jf.Slot = slot;
+                var link = _store.Read(d => d.SlotLinks.FirstOrDefault(l => l.PrinterId == st.Id && l.Slot == slot)?.SpoolId);
+                jf.SpoolId = link ?? trays.FirstOrDefault(t => t.Slot == slot)?.SpoolId;
+            }
+            // Manche Slicer (Cura) nennen nur die Länge: das Gewicht folgt aus der Spule im Fach
+            if (jf.Grams <= 0 && f.Meters > 0) jf.Grams = _store.Read(d => GramsOf(f.Meters, d.Spools.FirstOrDefault(x => x.Id == jf.SpoolId), f.Type));
+            job.Filaments.Add(jf);
+        }
+    }
+
+    /// <summary>Gewicht einer Filamentlänge. Ohne bekannte Spule mit 1,75 mm und der Dichte des Materials, sonst der von PLA.</summary>
+    public static double GramsOf(double meters, Spool? spool, string type)
+    {
+        var density = spool?.Density is > 0 and var own ? own : (Catalog.Find(spool?.Material ?? type) ?? Catalog.Find(type))?.Density ?? 1.24;
+        var radius = (spool?.Diameter is > 0 and var d ? d : 1.75) / 20;   // cm
+        return Math.Round(meters * 100 * Math.PI * radius * radius * density, 2);
     }
 
     /// <summary>Passendes Fach für ein Projektfilament: gleicher Typ, ähnlichste Farbe.</summary>
@@ -1255,7 +1306,7 @@ public sealed class PrinterManager : IAsyncDisposable
     public static bool FetchDue(int count, DateTime lastTry, DateTime now) => count < 5 && now - lastTry >= TimeSpan.FromMinutes(5);
 
     /// <summary>Während des Drucks: die Datei vom Drucker noch einmal holen, solange sie fehlt.</summary>
-    private void RetryJobFile(BambuPrinter p, PrinterStatus st, string jobId)
+    private void RetryJobFile(PrinterLink p, PrinterStatus st, string jobId)
     {
         if (st.Stage != "RUNNING") return;
         var (count, at) = _fetchTries.GetValueOrDefault(jobId, (0, DateTime.MinValue));
@@ -1306,6 +1357,19 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private async Task FetchJobFileFromPrinter(PrinterConfig cfg, string jobId, string file, PrinterStatus st, bool shareUnknown)
     {
+        if (!IsBambu(cfg))
+        {
+            // Die anderen nennen den Verbrauch selbst oder geben genau die gedruckte Datei heraus
+            var path = _printerPath.GetValueOrDefault(jobId) ?? (Library.StripExt(st.File).Equals(Library.StripExt(file), StringComparison.OrdinalIgnoreCase) ? st.GcodeFile : null);
+            if (string.IsNullOrEmpty(path)) return;
+            if (_printers.TryGetValue(cfg.Id, out var link) && await link.Details(path) is { } info && _store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)) is { Booked: false } known)
+            {
+                known.Filaments.Clear();
+                AddFilaments(known, info.Filaments, st, _mapping.GetValueOrDefault(jobId) ?? st.Mapping);
+                if (known.Filaments.Any(f => f.Grams > 0)) SaveFetched(known, info.Thumb, shareUnknown);
+            }
+            return;
+        }
         var dir = Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName;
         foreach (var remote in await PrinterFileCandidates(cfg, file))
         {
@@ -1320,35 +1384,8 @@ public sealed class PrinterManager : IAsyncDisposable
                 FillFilaments(job, local, st, _mapping.GetValueOrDefault(jobId) ?? []);
                 // Nicht geslict oder nicht lesbar: lieber die nächste Kopie probieren, als die Verbrauchsliste zu leeren
                 if (!job.Filaments.Any(f => f.Grams > 0)) continue;
-                var ended = false;
-                var thumb = ModelReader.Thumbnail(local, job.Plate) ?? ModelReader.Thumbnail(local);
-                string? thumbUrl = null;
-                if (thumb != null)
-                {
-                    var key = "job-" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(jobId)))[..20].ToLowerInvariant();
-                    File.WriteAllBytes(Path.Combine(AppPaths.Thumbs, key + ".img"), thumb);
-                    thumbUrl = "https://app.local/thumb/" + key;
-                }
-                _store.Write(d =>
-                {
-                    var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
-                    if (j == null || j.Booked) return;
-                    // Stand erst hier lesen: der Druck kann seit dem Schnappschuss geendet haben.
-                    // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
-                    ended = j.Result != "running";
-                    // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
-                    if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments) || _switchedBefore.ContainsKey(jobId);
-                    else j.SpoolSwitched |= SwappedWhileOff(job);
-                    if (CutToPrinted(j, shareUnknown) && j.Percent is int pct)
-                        foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
-                    j.Filaments = job.Filaments;
-                    j.FileFetched = true;
-                    if (j.Plate <= 0) j.Plate = 1;
-                    j.Thumb ??= thumbUrl;
-                });
+                SaveFetched(job, ModelReader.Thumbnail(local, job.Plate) ?? ModelReader.Thumbnail(local), shareUnknown);
                 Log.Info("Job", $"3MF vom Drucker geladen: {remote}");
-                if (ended && job.Filaments.Any(f => f.Grams > 0) && _store.Read(d => d.Settings.UsageBooking) != "off")
-                    Notify?.Invoke("job.review", new { id = jobId });
                 return;
             }
             catch (Exception ex) { Log.Info("Job", $"{remote}: {ex.Message}"); }
@@ -1358,6 +1395,39 @@ public sealed class PrinterManager : IAsyncDisposable
                 try { if (File.Exists(local)) File.Delete(local); } catch { }
             }
         }
+    }
+
+    /// <summary>Verbrauch und Vorschaubild der wirklich gedruckten Datei am Druck sichern.</summary>
+    private void SaveFetched(PrintJob job, byte[]? thumb, bool shareUnknown)
+    {
+        var jobId = job.Id;
+        var ended = false;
+        string? thumbUrl = null;
+        if (thumb != null)
+        {
+            var key = "job-" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(jobId)))[..20].ToLowerInvariant();
+            File.WriteAllBytes(Path.Combine(AppPaths.Thumbs, key + ".img"), thumb);
+            thumbUrl = "https://app.local/thumb/" + key;
+        }
+        _store.Write(d =>
+        {
+            var j = d.Jobs.FirstOrDefault(x => x.Id == jobId);
+            if (j == null || j.Booked) return;
+            // Stand erst hier lesen: der Druck kann seit dem Schnappschuss geendet haben.
+            // Schon vorbei (z. B. während der Vorbereitung abgebrochen): nur den gedruckten Anteil, und nachfragen
+            ended = j.Result != "running";
+            // Beim Druckende gab es nur die vorläufige Liste oder keine: mit der richtigen neu abgleichen
+            if (ended) j.SpoolSwitched = MatchUsed(jobId, job.Filaments) || _switchedBefore.ContainsKey(jobId);
+            else j.SpoolSwitched |= SwappedWhileOff(job);
+            if (CutToPrinted(j, shareUnknown) && j.Percent is int pct)
+                foreach (var f in job.Filaments) f.Grams = Math.Round(f.Grams * pct / 100.0, 2);
+            j.Filaments = job.Filaments;
+            j.FileFetched = true;
+            if (j.Plate <= 0) j.Plate = 1;
+            j.Thumb ??= thumbUrl;
+        });
+        if (ended && job.Filaments.Any(f => f.Grams > 0) && _store.Read(d => d.Settings.UsageBooking) != "off")
+            Notify?.Invoke("job.review", new { id = jobId });
     }
 
     private void Finish(string jobId, string result, PrinterStatus st, out bool late)
@@ -1729,7 +1799,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     if (_store.Read(d => d.Printers.All(x => x.Id != sp.PrinterId))) FailScheduled(sp, name, "Den Drucker gibt es nicht mehr.");
                     continue;
                 }
-                var st = p.Status();
+                var st = StatusOf(p);
                 var free = p.Link == "online" && st.Stage is "IDLE" or "FINISH" or "FAILED" && !_starting.ContainsKey(sp.PrinterId)
                            && !startedNow.Contains(sp.PrinterId)
                            && (DateTime.Now - _lastScheduledStart.GetValueOrDefault(sp.PrinterId)).TotalMinutes > 5;
@@ -2022,6 +2092,7 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Startet gerade oder hat seinen Zustand nach dem Verbinden noch nicht gemeldet: er kann mitten im Druck sein.</summary>
     private static void NeedKnownStage(PrinterStatus st)
     {
+        if (st.Stage == "BUSY") throw new PrinterBusyException("Der Drucker ist gerade beschäftigt.");
         if (st.Stage is "UNKNOWN" or "INIT" or "OFFLINE") throw new PrinterBusyException("Der Drucker hat seinen Zustand noch nicht gemeldet. Bitte gleich noch einmal versuchen.");
     }
 
@@ -2034,15 +2105,23 @@ public sealed class PrinterManager : IAsyncDisposable
         if (Busy(p.Status())) throw new PrinterBusyException("Der Drucker ist gerade beschäftigt.");
         NeedKnownStage(p.Status());
         var name = Path.GetFileName(localPath);
-        if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
+        var bambu = p as BambuPrinter;
+        if (bambu == null)
+        {
+            var can = p.Status().Caps.Files;
+            if (!can.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException(Tr.T($"Dieser Drucker druckt nur G-Code ({string.Join(", ", can)}). Bitte im Slicer für ihn slicen und als G-Code speichern.",
+                    $"This printer only prints G-code ({string.Join(", ", can)}). Slice for it in your slicer and save as G-code."));
+        }
+        else if (!name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Gedruckt werden können nur geslicte 3MF-Dateien (.gcode.3mf).");
         var info = _lib.InfoFor(localPath);
-        if (!info.Sliced)
+        if (bambu != null && !info.Sliced)
             throw new InvalidOperationException("Diese 3MF ist nicht geslict. Bitte in Bambu Studio slicen und als .gcode.3mf exportieren.");
 
         // Dateiname ohne Sonderzeichen, die die Druckerfirmware nicht mag
         var safe = Regex.Replace(name, @"[^\w\-. ()]", "_");
-        await PrinterStorage.Upload(p.Config, localPath, "/" + safe, new Util.InlineProgress<double>(progress));
+        var remote = await PrinterStorage.Upload(p.Config, localPath, "/" + safe, new Util.InlineProgress<double>(progress));
 
         // Das Hochladen kann Minuten dauern: inzwischen kann am Drucker ein anderer Druck laufen oder der PC geschlafen haben
         if (p.Link != "online") throw new IOException("Der Drucker ist nicht verbunden.");
@@ -2064,7 +2143,17 @@ public sealed class PrinterManager : IAsyncDisposable
         var note = new PendingStart { Name = safe, LocalPath = localPath, Plate = plate, Slots = slots, Keep = keepPending };
         _pending[printerId] = note;
         sending?.Invoke();
-        try { await p.StartProject("/" + safe, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse, st.External.Count > 1); }
+        try
+        {
+            if (bambu == null) await p.StartFile(remote);
+            else await bambu.StartProject(remote, plate, mapping, useAms, bedLeveling, flowCali, vibration, timelapse, st.External.Count > 1, st.Ams.FirstOrDefault(a => a.Type == 5)?.Id);
+        }
+        // Abgelehnt (nicht bereit, Datei unlesbar): es läuft sicher nichts an
+        catch (PrinterStorage.RejectedException)
+        {
+            _pending.TryRemove(new(printerId, note));
+            throw;
+        }
         // „Getrennt“ kommt auch, wenn die Verbindung erst nach dem Senden abriss: das zählt unten wie „keine Bestätigung“
         catch (Exception ex) when (ex is InvalidOperationException or MQTTnet.Exceptions.MqttClientNotConnectedException)
         {
@@ -2104,7 +2193,7 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         var p = Get(printerId);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
-        var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
+        var kind = p.CameraKind;
         if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
         lock (_recGate)
         {
@@ -2124,7 +2213,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
             // Erst die Aufnahme anlegen (scheitert z. B. ohne ffmpeg), dann die Liveansicht abgeben
             CameraStream cam;
-            try { cam = new CameraStream(p.Config, kind, ResolveFfmpeg(), path); }
+            try { cam = p.OpenCamera(ResolveFfmpeg(), path); }
             catch { try { File.Delete(path); } catch { } throw; }
             var video = new VideoFile { Path = path, PrinterId = printerId, JobId = jobId, Manual = manual, Part = part };
             var session = new RecSession { Stream = cam, VideoId = video.Id, JobId = jobId, Manual = manual, Part = part };
@@ -2409,10 +2498,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 return;
             }
             StopCamera(printerId);
-            var kind = BambuPrinter.CameraKindFor(p.Config, p.RawSnapshot()["print"] as System.Text.Json.Nodes.JsonObject);
+            var kind = p.CameraKind;
             if (kind == "none") throw new InvalidOperationException("Die Kamera ist für diesen Drucker ausgeschaltet.");
-            var ff = kind != "jpeg" ? ResolveFfmpeg() : null;
-            var cam = new CameraStream(p.Config, kind, ff);
+            var cam = p.OpenCamera(kind == "rtsp" ? ResolveFfmpeg() : null);
             cam.Frame += f => CameraFrame?.Invoke(printerId, f);
             cam.Failed += e => { CameraFailed?.Invoke(printerId, e); StopCamera(printerId, cam); };
             _cams[printerId] = cam;

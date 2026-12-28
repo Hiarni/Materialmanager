@@ -40,6 +40,8 @@ public sealed class TrayState
     public int? Extruder { get; set; }
     /// <summary>Eine Spule steckt, der Drucker kennt ihr Filament aber nicht (gilt hier als leer).</summary>
     public bool Unidentified { get; set; }
+    /// <summary>Der Drucker meldet hier nichts (alle außer Bambu Lab): was eingelegt ist, sagt allein die zugeordnete Spule.</summary>
+    public bool Manual { get; set; }
     public string Fingerprint => $"{Type}|{Color}".ToUpperInvariant();
 }
 
@@ -47,6 +49,8 @@ public sealed class AmsState
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>1 AMS, 2 AMS Lite, 3 AMS 2 Pro, 4 AMS HT, 5 AMS Lite am A2L, 6 AMS 3H, 7 AMS 3P; null = nicht gemeldet.</summary>
+    public int? Type { get; set; }
     public int? Humidity { get; set; }
     public int? HumidityLevel { get; set; }
     public double? Temp { get; set; }
@@ -79,6 +83,9 @@ public sealed class PrinterStatus
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Model { get; set; } = "";
+    /// <summary>bambu | moonraker | prusalink | octoprint</summary>
+    public string Kind { get; set; } = "bambu";
+    public PrinterCaps Caps { get; set; } = new();
     /// <summary>off | connecting | online | error</summary>
     public string Link { get; set; } = "off";
     public string? LinkError { get; set; }
@@ -97,6 +104,8 @@ public sealed class PrinterStatus
     public double? Chamber { get; set; }
     public List<NozzleState> Nozzles { get; set; } = [];
     public int SpeedLevel { get; set; }
+    /// <summary>Druckgeschwindigkeit in Prozent (Drucker ohne die vier Bambu-Stufen).</summary>
+    public int? SpeedPercent { get; set; }
     public bool? Light { get; set; }
     public int? PartFan { get; set; }
     public string? Wifi { get; set; }
@@ -111,6 +120,8 @@ public sealed class PrinterStatus
     public int PrintError { get; set; }
     public string? PrintErrorCode { get; set; }
     public string? PrintErrorText { get; set; }
+    /// <summary>„FAILED“, weil jemand gestoppt hat, nicht wegen eines Fehlers (Drucker ohne Bambu-Fehlercodes).</summary>
+    public bool Cancelled { get; set; }
     /// <summary>Düse bei Druckern mit einer Düse (X1, P1, A1, P2S); bei mehreren stehen sie in Nozzles.</summary>
     public string? NozzleDiameter { get; set; }
     public string? NozzleType { get; set; }
@@ -131,7 +142,7 @@ public sealed class PrinterStatus
 /// Verbindung zu einem Bambu-Lab-Drucker im LAN-Modus (Entwicklermodus): MQTT über TLS auf Port 8883,
 /// Benutzer "bblp", Passwort = LAN-Zugangscode.
 /// </summary>
-public sealed class BambuPrinter : IAsyncDisposable
+public sealed class BambuPrinter : PrinterLink
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private readonly IMqttClient _client;
@@ -145,17 +156,8 @@ public sealed class BambuPrinter : IAsyncDisposable
     private DateTime _lastPushall = DateTime.MinValue;
     private int _detailTries;
 
-    public PrinterConfig Config { get; private set; }
-    public string Link { get; private set; } = "off";
-    public string? LinkError { get; private set; }
-    public DateTime? LastSeen { get; private set; }
-    public event Action<BambuPrinter>? Updated;
-    /// <summary>Jede Meldung im Wortlaut (Druckertest, Mitschnitt).</summary>
-    public event Action<BambuPrinter, string>? Received;
-
-    public BambuPrinter(PrinterConfig cfg)
+    public BambuPrinter(PrinterConfig cfg) : base(cfg)
     {
-        Config = cfg;
         _client = new MqttClientFactory().CreateMqttClient();
         _client.ApplicationMessageReceivedAsync += e =>
         {
@@ -165,7 +167,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         };
     }
 
-    public void Start()
+    public override void Start()
     {
         if (!Config.Enabled || string.IsNullOrWhiteSpace(Config.Host) || string.IsNullOrWhiteSpace(Config.Serial) || string.IsNullOrWhiteSpace(Config.AccessCode))
         {
@@ -249,14 +251,6 @@ public sealed class BambuPrinter : IAsyncDisposable
         return m;
     }
 
-    private void SetLink(string link, string? err)
-    {
-        if (Link == link && LinkError == err) return;
-        Link = link;
-        LinkError = err;
-        Updated?.Invoke(this);
-    }
-
     // ---------------------------------------------------------------- Empfang
 
     private void OnMessage(ReadOnlySequence<byte> payload)
@@ -290,10 +284,9 @@ public sealed class BambuPrinter : IAsyncDisposable
         else if (_detailTries < 3 && DateTime.UtcNow - _lastPushall > TimeSpan.FromSeconds(30)) { _detailTries++; askAll = true; }
         LastSeen = DateTime.Now;
         if (Link != "online") SetLink("online", null);
-        try { Received?.Invoke(this, text); }
-        catch (Exception ex) { Log.Error("Mitschnitt", ex); }
+        RaiseReceived(text);
         if (askAll) _ = PushAll().ContinueWith(t => Log.Error("Drucker", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
-        Updated?.Invoke(this);
+        RaiseUpdated();
     }
 
     /// <summary>Antwort auf einen Befehl (auch eines anderen Programms), kein Druckerstand: ihre Felder („nozzle_diameter“ einer
@@ -369,22 +362,26 @@ public sealed class BambuPrinter : IAsyncDisposable
     /// <summary>Düse aus dem AMS-Feld „info“ (hex): Bits 8–11 = 0 rechts, 1 links, 0xE nicht zugeordnet; das AMS 3H (Typ 6/7) hängt immer an der Hauptdüse.</summary>
     public static int? ExtruderOf(JsonNode? info)
     {
-        if (info is not JsonValue v) return null;
-        long bits;
-        if (v.TryGetValue<string>(out var hex)) { if (!long.TryParse(hex, NumberStyles.HexNumber, Inv, out bits)) return null; }
-        else if (!v.TryGetValue(out bits)) return null;
+        if (InfoBits(info) is not long bits) return null;
         var side = (int)(bits >> 8 & 0xF);
         return side is 0 or 1 ? side : side == 0xE && (bits & 0xF) is 6 or 7 ? 0 : null;
     }
 
-    public JsonObject RawSnapshot()
+    private static long? InfoBits(JsonNode? info)
+    {
+        if (info is not JsonValue v) return null;
+        if (v.TryGetValue<string>(out var hex)) return long.TryParse(hex, NumberStyles.HexNumber, Inv, out var parsed) ? parsed : null;
+        return v.TryGetValue(out long bits) ? bits : null;
+    }
+
+    public override JsonObject RawSnapshot()
     {
         lock (_gate) return (JsonObject)_raw.DeepClone();
     }
 
     // ---------------------------------------------------------------- Zustand aufbereiten
 
-    public PrinterStatus Status()
+    public override PrinterStatus Status()
     {
         JsonObject raw;
         bool stale;
@@ -395,6 +392,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             Id = Config.Id,
             Name = Config.Name,
             Model = Config.Model,
+            Caps = new PrinterCaps { Light = true, Speed = "levels", Skip = true, Ams = true, StartOptions = true, Files = [".3mf"] },
             Link = Link,
             LinkError = LinkError,
             LastSeen = LastSeen?.ToString("s"),
@@ -502,7 +500,8 @@ public sealed class BambuPrinter : IAsyncDisposable
                     if (hRaw is int hr && hr > 0) a.Humidity = hr;
                     if (hIdx is int hi && hi is >= 1 and <= 5) a.HumidityLevel = hi;
                     else if (hIdx is int hp && hp > 5) a.Humidity ??= hp;
-                    a.Name = a.Id >= 128 ? $"AMS HT {a.Id - 127}" : $"AMS {a.Id + 1}";
+                    a.Type = AmsType(u["info"]) ?? (IsA1(Config.Model) ? 2 : null);
+                    a.Name = AmsName(a.Id, a.Type);
                     if (u["tray"] is JsonArray trays)
                         foreach (var t in trays.OfType<JsonObject>())
                             a.Trays.Add(ParseTray(t, $"ams:{a.Id}:{Int(t, "id") ?? a.Trays.Count}", a.Id, Int(t, "id") ?? a.Trays.Count));
@@ -524,7 +523,8 @@ public sealed class BambuPrinter : IAsyncDisposable
         if (twoNozzles) foreach (var t in s.External) t.Extruder = t.TrayId == 254 ? 1 : 0;
 
         var slots = s.Ams.SelectMany(a => a.Trays).Concat(s.External).Select(t => t.Slot).ToList();
-        s.Mapping = MappedSlots(p, slots);
+        var lite = s.Ams.FirstOrDefault(a => a.Type == 5)?.Id;
+        s.Mapping = MappedSlots(p, slots, lite);
         var (known, activeSlot) = ActiveFromExtruder(p, slots);
         if (known) s.ActiveSlot = activeSlot;
         else if (trayNow != null && int.TryParse(trayNow, out var tn) && tn != 255)
@@ -534,7 +534,8 @@ public sealed class BambuPrinter : IAsyncDisposable
             {
                 // Klassisch: 4 Fächer je AMS -> id*4+fach; AMS HT/AMS 3H: eigene Kennung
                 var unit = s.Ams.FirstOrDefault(a => a.Trays.Count <= 4 && a.Id == tn / 4 && a.Id < 128);
-                if (unit != null) s.ActiveSlot = $"ams:{unit.Id}:{tn % 4}";
+                if (lite != null && tn is >= 24 and < 28) s.ActiveSlot = $"ams:{lite}:{tn - 24}";
+                else if (unit != null) s.ActiveSlot = $"ams:{unit.Id}:{tn % 4}";
                 else
                 {
                     var ht = s.Ams.FirstOrDefault(a => a.Id == tn);
@@ -559,7 +560,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             s.Firmware = ota != null ? Str(ota, "sw_ver") : null;
         }
 
-        s.CameraKind = CameraKindFor(Config, p);
+        s.CameraKind = OwnCamera ?? CameraKindFor(Config, p);
         s.CameraEnabled = Config.Camera != "off";
         return s;
     }
@@ -582,7 +583,8 @@ public sealed class BambuPrinter : IAsyncDisposable
 
     /// <summary>Zuordnung Filament → Fach des laufenden Drucks: „mapping“ (neuere Firmware, Einheit &lt;&lt; 8 | Fach), sonst
     /// „ams_mapping“ vom Druckbeginn (fortlaufende Nummer).</summary>
-    public static List<string?> MappedSlots(JsonObject print, List<string> slots)
+    /// <param name="lite">AMS Lite am A2L: seine Fächer zählen 24 bis 27, egal welche Kennung es trägt.</param>
+    public static List<string?> MappedSlots(JsonObject print, List<string> slots, int? lite = null)
     {
         static List<int> Numbers(JsonNode? n) =>
             n is JsonArray a ? a.Select(x => int.TryParse(x?.ToString(), out var i) ? i : -1).ToList() : [];
@@ -595,6 +597,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             >= 254 and <= 255 => SlotOf(v, 0, slots),
             >= 128 and < 254 => SlotOf(v, 0, slots),                       // AMS HT mit eigener Kennung
             >= 16 and < 24 => SlotOf(v / 4, v % 4, slots) ?? SlotOf(128 + v - 16, 0, slots),
+            >= 24 and < 28 when lite is int unit => SlotOf(unit, v - 24, slots),
             >= 28 and < 37 => SlotOf(v / 4, v % 4, slots) ?? SlotOf(32, v - 28, slots),   // AMS 3H am H3C
             _ => SlotOf(v / 4, v % 4, slots),                              // auch 516 = 129 * 4 (Start am Display)
         }).ToList();
@@ -622,10 +625,26 @@ public sealed class BambuPrinter : IAsyncDisposable
         if (cfg.Camera == "off") return "none";
         if (print?["ipcam"] is JsonObject ip && Str(ip, "rtsp_url") is string url && url.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase))
             return "rtsp";
-        var m = cfg.Model.ToUpperInvariant();
-        if (m.StartsWith("P1") || m.StartsWith("A1")) return "jpeg";
-        return "rtsp";
+        var m = cfg.Model.Trim().ToUpperInvariant();
+        return m.StartsWith("P1") || m.StartsWith("A1") || m.StartsWith("A2") ? "jpeg" : "rtsp";
     }
+
+    public override string CameraKind => OwnCamera ?? CameraKindFor(Config, RawSnapshot()["print"] as JsonObject);
+
+    private static bool IsA1(string model) => model.Trim().StartsWith("A1", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Bauart aus dem AMS-Feld „info“ (hex, unterste 4 Bits); 0 = nicht angegeben.</summary>
+    public static int? AmsType(JsonNode? info) => InfoBits(info) is long bits && (bits & 0xF) is > 0 and var t ? (int)t : null;
+
+    /// <summary>Name eines AMS wie in Bambu Studio. Ohne Bauart zählt die Kennung: ab 128 ist es ein AMS HT.</summary>
+    public static string AmsName(int id, int? type) => type switch
+    {
+        2 or 5 => id is > 0 and < 4 ? $"AMS Lite {id + 1}" : "AMS Lite",
+        3 when id < 128 => $"AMS 2 Pro {id + 1}",
+        6 => "AMS 3H",
+        7 => "AMS 3P",
+        _ => id >= 128 ? $"AMS HT {id - 127}" : $"AMS {id + 1}",
+    };
 
     public static TrayState ParseTray(JsonObject t, string slot, int amsId, int trayId)
     {
@@ -689,20 +708,20 @@ public sealed class BambuPrinter : IAsyncDisposable
         await _client.PublishStringAsync(RequestTopic, payload, MqttQualityOfServiceLevel.AtLeastOnce);
     }
 
-    public Task PushAll()
+    public override Task PushAll()
     {
         _lastPushall = DateTime.UtcNow;
         return Send(new JsonObject { ["pushing"] = new JsonObject { ["command"] = "pushall", ["version"] = 1, ["push_target"] = 1 } });
     }
 
-    public Task Pause() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "pause", ["param"] = "" } });
-    public Task Resume() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "resume", ["param"] = "" } });
-    public Task Stop() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "stop", ["param"] = "" } });
+    public override Task Pause() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "pause", ["param"] = "" } });
+    public override Task Resume() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "resume", ["param"] = "" } });
+    public override Task Stop() => Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "stop", ["param"] = "" } });
 
-    public Task Speed(int level) =>
+    public override Task Speed(int level) =>
         Send(new JsonObject { ["print"] = new JsonObject { ["command"] = "print_speed", ["param"] = Math.Clamp(level, 1, 4).ToString(Inv) } });
 
-    public Task SetLight(bool on) =>
+    public override Task SetLight(bool on) =>
         Send(new JsonObject
         {
             ["system"] = new JsonObject
@@ -763,7 +782,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         });
 
     /// <summary>Überspringt Objekte im laufenden Druck (IDs aus slice_info.config der 3MF).</summary>
-    public Task SkipObjects(IEnumerable<int> ids)
+    public override Task SkipObjects(IEnumerable<int> ids)
     {
         var list = new JsonArray();
         foreach (var i in ids.Distinct()) list.Add(i);
@@ -776,7 +795,8 @@ public sealed class BambuPrinter : IAsyncDisposable
     /// <summary>Zuordnung Filament → Fach in beiden Feldern des Druckauftrags. Zwei externe Spulen (H2D/H3C):
     /// 254 und 255 sind zwei Fächer und bleiben auch im alten Feld getrennt. Eine externe Spule: wie bisher
     /// 254 im alten Feld, 255 im neuen.</summary>
-    public static (JsonArray Legacy, JsonArray Mapping2) Mapping(List<(int amsId, int slotId)> mapping, bool twoExternal)
+    /// <param name="lite">Kennung des AMS Lite am A2L: seine Fächer zählen im alten Feld 24 bis 27.</param>
+    public static (JsonArray Legacy, JsonArray Mapping2) Mapping(List<(int amsId, int slotId)> mapping, bool twoExternal, int? lite = null)
     {
         var legacy = new JsonArray();
         var mapping2 = new JsonArray();
@@ -785,7 +805,7 @@ public sealed class BambuPrinter : IAsyncDisposable
             if (amsId < 0) { legacy.Add(-1); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 255 }); continue; }
             if (amsId is 254 or 255 && twoExternal) { legacy.Add(amsId); mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = 0 }); continue; }
             if (amsId == 255) { legacy.Add(254); mapping2.Add(new JsonObject { ["ams_id"] = 255, ["slot_id"] = 0 }); continue; }
-            legacy.Add(amsId >= 128 ? amsId : amsId * 4 + slotId);
+            legacy.Add(amsId == lite ? 24 + slotId : amsId >= 128 ? amsId : amsId * 4 + slotId);
             mapping2.Add(new JsonObject { ["ams_id"] = amsId, ["slot_id"] = slotId });
         }
         return (legacy, mapping2);
@@ -793,9 +813,9 @@ public sealed class BambuPrinter : IAsyncDisposable
 
     /// <summary>Startet eine bereits auf den Drucker geladene 3MF-Datei.</summary>
     public Task StartProject(string remoteName, int plate, List<(int amsId, int slotId)> mapping, bool useAms,
-        bool bedLeveling, bool flowCali, bool vibrationCali, bool timelapse, bool twoExternal = false)
+        bool bedLeveling, bool flowCali, bool vibrationCali, bool timelapse, bool twoExternal = false, int? lite = null)
     {
-        var (legacy, mapping2) = Mapping(mapping, twoExternal);
+        var (legacy, mapping2) = Mapping(mapping, twoExternal, lite);
         var name = Path.GetFileName(remoteName);
         return Send(new JsonObject
         {
@@ -825,7 +845,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
         _cts.Cancel();
         try { if (_loop != null) await _loop.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }

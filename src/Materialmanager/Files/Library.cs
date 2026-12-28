@@ -1258,7 +1258,7 @@ public sealed class Library : IDisposable
 
     public static string StripExt(string n)
     {
-        foreach (var e in new[] { ".gcode.3mf", ".3mf", ".gcode" })
+        foreach (var e in new[] { ".gcode.3mf", ".3mf", ".gcode", ".bgcode" })
             if (n.EndsWith(e, StringComparison.OrdinalIgnoreCase)) return n[..^e.Length];
         return n;
     }

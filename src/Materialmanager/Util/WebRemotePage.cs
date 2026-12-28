@@ -24,6 +24,7 @@ public static class WebRemotePage
                 ["RUNNING"] = T("druckt", "printing"),
                 ["PAUSE"] = T("pausiert", "paused"),
                 ["PREPARE"] = T("bereitet vor", "preparing"),
+                ["BUSY"] = T("beschäftigt", "busy"),
                 ["SLICING"] = T("bereitet vor", "preparing"),
                 ["FINISH"] = T("fertig", "finished"),
                 ["FAILED"] = T("fehlgeschlagen", "failed"),
@@ -242,7 +243,7 @@ function render(){
   const box=$('#printers');
   if(!data.printers.length){box.innerHTML=`<div class="card">${S.noPrinter}</div>`;return}
   box.innerHTML=data.printers.map(p=>{
-    const st=p.link!=='online'?'offline':(S[p.stage]?p.stage:'idle');
+    const st=p.link!=='online'?'offline':(S[p.stage]?p.stage:p.stage==='OFFLINE'?'offline':'idle');
     const active=['RUNNING','PAUSE','PREPARE','SLICING'].includes(p.stage)&&p.link==='online';
     const end=new Date(Date.now()+p.remainingMin*60000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
     const slots=p.trays.filter(x=>!x.empty).map(x=>`<span class="slot ${x.active?'active':''}"><i class="dot" style="background:${esc(x.color||'#888')}"></i>${esc(x.spool?('#'+x.spool.number+' '+(x.spool.colorName||x.type)):x.type)}${x.spool?` · ${Math.round(x.spool.remaining)} g`:''}</span>`).join('');
@@ -259,7 +260,7 @@ function render(){
         ${p.stage==='RUNNING'?`<button data-cmd="pause">${S.pause}</button>`:''}
         ${p.stage==='PAUSE'?`<button class="primary" data-cmd="resume">${S.resume}</button>`:''}
         ${active?`<button class="danger" data-cmd="stop">${S.stop}</button>`:''}
-        <button data-cmd="${p.light?'light-off':'light-on'}">${S.light} ${p.light?S.off:S.on}</button></div>`:''}
+        ${p.light==null?'':`<button data-cmd="${p.light?'light-off':'light-on'}">${S.light} ${p.light?S.off:S.on}</button>`}</div>`:''}
     </div>`}).join('');
   box.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>cmd(b.closest('.card').dataset.id,b.dataset.cmd,b));
   refreshCams();
