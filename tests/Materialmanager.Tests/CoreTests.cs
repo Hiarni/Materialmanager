@@ -781,6 +781,63 @@ public sealed class TrackPlanTests
     }
 
     [Fact]
+    public void AManualLinkSurvivesAShortReread()
+    {
+        var now = new DateTime(2026, 12, 28, 12, 0, 0);
+        Assert.True(PrinterManager.Settling(now, now.AddSeconds(30)));
+        Assert.False(PrinterManager.Settling(now, now.AddMinutes(1)));
+    }
+
+    [Theory]
+    [InlineData("\"1003\"", 0)]
+    [InlineData("\"1103\"", 1)]
+    [InlineData("\"E03\"", null)]      // nicht zugeordnet
+    [InlineData("\"E06\"", 0)]         // AMS 3H: immer Hauptdüse
+    [InlineData("4355", 1)]            // als Zahl: 0x1103
+    [InlineData("\"kaputt\"", null)]
+    [InlineData("null", null)]
+    public void TheAmsTellsWhichNozzleItFeeds(string info, int? side) => Assert.Equal(side, BambuPrinter.ExtruderOf(JsonNode.Parse(info)));
+
+    [Fact]
+    public void KValuesOfLeftAndRightStayApart()
+    {
+        static PaEntry E(int? side, double k, string source = "printer", string nozzle = "0.4") => new() { PrinterId = "p", Nozzle = nozzle, Extruder = side, K = k, Source = source };
+        List<PaEntry> pa = [E(null, 0.05), E(null, 0.06, nozzle: "0.6")];
+        // Früher ohne Seite gelernt: gilt, bis der Drucker die Seite nennt
+        Assert.Equal(0.05, PaEntry.Find(pa, "p", "0.4", 1)!.K);
+        PaEntry.Learn(pa, E(0, 0.02));
+        PaEntry.Learn(pa, E(1, 0.03));
+        PaEntry.Learn(pa, E(1, 0.031));
+        Assert.Equal((0.02, 0.031), (PaEntry.Find(pa, "p", "0.4", 0)!.K, PaEntry.Find(pa, "p", "0.4", 1)!.K));
+        Assert.Equal(3, pa.Count);
+        // Nur für rechts bekannt: links rät nicht
+        Assert.Null(PaEntry.Find([E(0, 0.02)], "p", "0.4", 1));
+        // Von Hand für beide eingetragen bleibt stehen
+        pa = [E(null, 0.04, "manual")];
+        PaEntry.Learn(pa, E(0, 0.02));
+        Assert.Equal(0.04, PaEntry.Find(pa, "p", "0.4", 1)!.K);
+    }
+
+    [Fact]
+    public void EachNozzleHasItsOwnDiameter()
+    {
+        var st = new PrinterStatus { Nozzles = [new() { Id = 0, Diameter = "0.4" }, new() { Id = 1, Diameter = "0.6" }] };
+        Assert.Equal(("0.4", "0.4", "0.6"), (PrinterManager.NozzleOf(st), PrinterManager.NozzleOf(st, 0), PrinterManager.NozzleOf(st, 1)));
+        st.Nozzles[1].Diameter = null;
+        Assert.Equal("0.4", PrinterManager.NozzleOf(st, 1));
+    }
+
+    [Fact]
+    public void OnlyTheNewestRunCounts()
+    {
+        var runs = new NewestRun();
+        var (first, other) = (runs.Start("a"), runs.Start("b"));
+        Assert.True(first());
+        var second = runs.Start("a");
+        Assert.Equal((false, true, true), (first(), second(), other()));
+    }
+
+    [Fact]
     public void AnEmptiedSlotForgetsItsSpoolAlsoWithAState()
     {
         static JsonObject O(string json) => (JsonObject)JsonNode.Parse(json)!;
@@ -795,6 +852,9 @@ public sealed class TrackPlanTests
         Assert.Null(Tray("""{"id":"0","state":10}""")["tray_type"]);
         Assert.Null(Tray("""{"id":"0","state":0}""")["tray_type"]);
         Assert.Equal("PLA", (string?)Tray("""{"id":"0","state":11}""")["tray_type"]);      // Spule steckt noch
+        Assert.Null(Tray("""{"id":"0","state":9}""")["tray_type"]);                       // in Ruhe, Filament unbekannt
+        foreach (var busy in new[] { 1, 3, 5, 13, 15, 17, 25, 27 })                        // zieht ein, liest den Chip, alte Firmware
+            Assert.Equal("PLA", (string?)Tray($"{{\"id\":\"0\",\"state\":{busy}}}")["tray_type"]);
         Assert.Equal("PLA", (string?)Tray("""{"id":"0","remain":50}""")["tray_type"]);     // Teilmeldung
     }
 

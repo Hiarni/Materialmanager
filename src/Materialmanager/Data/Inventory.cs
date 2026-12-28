@@ -80,7 +80,7 @@ public sealed class Inventory
         if (input.OpenedAt == opened.OpenedAt) input.OpenedAt = existing.OpenedAt;
         if (input.DriedAt == opened.DriedAt) input.DriedAt = existing.DriedAt;
         if (input.Status == opened.Status) input.Status = existing.Status;
-        static string Key(PaEntry e) => e.PrinterId + "|" + e.Nozzle;
+        static string Key(PaEntry e) => e.PrinterId + "|" + e.Nozzle + "|" + e.Extruder;
         var touched = opened.Pa.Select(Key).Concat(input.Pa.Select(Key)).ToHashSet();
         var same = opened.Pa.Count == input.Pa.Count && opened.Pa.Zip(input.Pa).All(x => Key(x.First) == Key(x.Second) && x.First.K == x.Second.K);
         if (same) input.Pa = existing.Pa;

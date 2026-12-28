@@ -382,9 +382,10 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
 
 // ------------------------------------------------------------------ K-Wert
 
-/** Düsendurchmesser wie der Drucker ihn meldet, als "0.4". */
-export function nozzleOf(p: PrinterStatus | null | undefined): string {
-  const raw = p?.nozzleDiameter ?? p?.nozzles?.find((n) => n.diameter)?.diameter ?? '0.4'
+/** Düsendurchmesser wie der Drucker ihn meldet, als "0.4"; bei zwei Düsen der der gefragten Seite. */
+export function nozzleOf(p: PrinterStatus | null | undefined, extruder?: number | null): string {
+  const own = extruder == null ? null : p?.nozzles?.find((n) => n.id === extruder)?.diameter
+  const raw = (own || p?.nozzleDiameter) ?? p?.nozzles?.find((n) => n.diameter)?.diameter ?? '0.4'
   const d = parseFloat(String(raw))
   return d > 0 ? String(+d.toFixed(2)) : '0.4'
 }
@@ -395,10 +396,12 @@ export function normNozzle(raw: string | number | null | undefined): string {
   return Number.isFinite(d) && d > 0 && d < 5 ? String(+d.toFixed(2)) : ''
 }
 
-/** Gespeicherter K-Wert einer Spule für Drucker und Düse. */
-export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string) {
+/** Gespeicherter K-Wert einer Spule für Drucker und Düse: erst der für diese Seite, sonst der ohne Seite. */
+export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string, extruder?: number | null) {
   const n = normNozzle(nozzle)
-  return s?.pa?.find((e) => e.printerId === printerId && normNozzle(e.nozzle) === n) ?? null
+  const fit = s?.pa?.filter((e) => e.printerId === printerId && normNozzle(e.nozzle) === n) ?? []
+  const side = extruder ?? null
+  return fit.find((e) => (e.extruder ?? null) === side) ?? fit.find((e) => side == null || e.extruder == null) ?? null
 }
 
 export interface StocktakeView {

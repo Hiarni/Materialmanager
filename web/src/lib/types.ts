@@ -47,6 +47,8 @@ export interface Spool {
 export interface PaEntry {
   printerId: string
   nozzle: string
+  /** Zwei Düsen: 0 = rechts, 1 = links; ohne Angabe für beide */
+  extruder?: number | null
   k: number
   caliIdx: number | null
   at: string
@@ -556,6 +558,7 @@ export interface Listing {
 }
 
 export interface TrayState {
+  extruder?: number | null
   slot: string
   amsId: number
   trayId: number

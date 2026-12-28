@@ -28,9 +28,9 @@
 
   // ---- K-Wert (Druckausgleich)
   const printer = $derived(app.printers[printerId])
-  const nozzle = $derived(nozzleOf(printer))
+  const nozzle = $derived(nozzleOf(printer, tray.extruder))
   const chosenSpool = $derived(chosen ? app.spoolsById.get(chosen) ?? null : null)
-  const stored = $derived(savedK(chosenSpool, printerId, nozzle))
+  const stored = $derived(savedK(chosenSpool, printerId, nozzle, tray.extruder))
   // Fach laufend aus dem Druckerstatus, damit nach „Ins Fach senden“ der neue Wert erscheint
   const live = $derived([...(printer?.ams.flatMap((a) => a.trays) ?? []), ...(printer?.external ?? [])].find((x) => x.slot === tray.slot) ?? tray)
   const trayK = $derived(live.k != null && live.k > 0 ? live.k : null)

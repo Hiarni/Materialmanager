@@ -36,6 +36,10 @@ public sealed class TrayState
     public double? K { get; set; }
     /// <summary>Gewähltes Kalibrierprofil im Drucker; -1 = Standardwert.</summary>
     public int? CaliIdx { get; set; }
+    /// <summary>Düse, die dieses Fach speist: 0 = rechts (Hauptdüse), 1 = links; null bei einer Düse oder ohne Angabe.</summary>
+    public int? Extruder { get; set; }
+    /// <summary>Eine Spule steckt, der Drucker kennt ihr Filament aber nicht (gilt hier als leer).</summary>
+    public bool Unidentified { get; set; }
     public string Fingerprint => $"{Type}|{Color}".ToUpperInvariant();
 }
 
@@ -344,9 +348,24 @@ public sealed class BambuPrinter : IAsyncDisposable
         print?.Remove("ams_mapping");
     }
 
-    /// <summary>Nur die Fachnummer, oder dazu ein Zustand ohne Spule (Bit 0)?</summary>
+    /// <summary>Nur die Fachnummer, oder dazu ein Zustand ohne Spule oder mit unbekanntem Filament?</summary>
     private static bool SlotEmptied(JsonObject tray) =>
-        tray.All(x => x.Key is "id" or "state") && (!tray.ContainsKey("state") || Int(tray, "state") is int state && (state & 1) == 0);
+        tray.All(x => x.Key is "id" or "state") && (!tray.ContainsKey("state") || Int(tray, "state") is int state && ((state & 1) == 0 || IsUnidentified(state)));
+
+    /// <summary>Fachzustand (Bits wie bei ha-bambulab): 1 Spule da, 2 Filament bekannt, 4 bewegt sich, 8 in Ruhe, 16 liest den Chip.
+    /// Nur in Ruhe zählt es: beim Einziehen und Lesen fehlt die Angabe bloß kurz.</summary>
+    public static bool IsUnidentified(int state) => (state & 0x1F) == (1 | 8);
+
+    /// <summary>Düse aus dem AMS-Feld „info“ (hex): Bits 8–11 = 0 rechts, 1 links, 0xE nicht zugeordnet; das AMS 3H (Typ 6/7) hängt immer an der Hauptdüse.</summary>
+    public static int? ExtruderOf(JsonNode? info)
+    {
+        if (info is not JsonValue v) return null;
+        long bits;
+        if (v.TryGetValue<string>(out var hex)) { if (!long.TryParse(hex, NumberStyles.HexNumber, Inv, out bits)) return null; }
+        else if (!v.TryGetValue(out bits)) return null;
+        var side = (int)(bits >> 8 & 0xF);
+        return side is 0 or 1 ? side : side == 0xE && (bits & 0xF) is 6 or 7 ? 0 : null;
+    }
 
     public JsonObject RawSnapshot()
     {
@@ -454,6 +473,7 @@ public sealed class BambuPrinter : IAsyncDisposable
 
         // AMS
         string? trayNow = null;
+        var twoNozzles = s.Nozzles.Count > 1;
         if (p["ams"] is JsonObject ams)
         {
             trayNow = Str(ams, "tray_now");
@@ -476,6 +496,7 @@ public sealed class BambuPrinter : IAsyncDisposable
                     if (u["tray"] is JsonArray trays)
                         foreach (var t in trays.OfType<JsonObject>())
                             a.Trays.Add(ParseTray(t, $"ams:{a.Id}:{Int(t, "id") ?? a.Trays.Count}", a.Id, Int(t, "id") ?? a.Trays.Count));
+                    if (twoNozzles) foreach (var t in a.Trays) t.Extruder = ExtruderOf(u["info"]);
                     s.Ams.Add(a);
                 }
             }
@@ -488,6 +509,9 @@ public sealed class BambuPrinter : IAsyncDisposable
                 var id = Int(v, "id") ?? 254;
                 if (s.External.All(e => e.TrayId != id)) s.External.Add(ParseTray(v, $"ext:{id}", 255, id));
             }
+
+        // Außen: 254 = linke Düse, alles andere hängt an der Hauptdüse
+        if (twoNozzles) foreach (var t in s.External) t.Extruder = t.TrayId == 254 ? 1 : 0;
 
         var slots = s.Ams.SelectMany(a => a.Trays).Concat(s.External).Select(t => t.Slot).ToList();
         s.Mapping = MappedSlots(p, slots);
@@ -622,6 +646,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         if (tr.Colors.Count == 0 && tr.Color.Length > 0) tr.Colors.Add(tr.Color);
         tr.Rfid = tr.Uuid != null;
         if (tr.Empty) tr.Remain = -1;
+        tr.Unidentified = tr.Empty && Int(t, "state") is int state && IsUnidentified(state);
         return tr;
     }
 

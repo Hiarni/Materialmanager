@@ -10,6 +10,8 @@ export default {
   'gehärtet': 'hardened',
   'links': 'left',
   'rechts': 'right',
+  'beide': 'both',
+  'Seite': 'Side',
   'Halter 1': 'Holder 1',
   'Halter 2': 'Holder 2',
   'Halter 3': 'Holder 3',

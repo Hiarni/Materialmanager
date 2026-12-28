@@ -22,7 +22,7 @@
   let weighMode = $state(false)
   let gross = $state<number | null>(null)
   let typedWeight: number | null = null   // Leergewicht von Hand eingetippt: gilt für die Marke, auch wenn es der Standardwert ist
-  let prefilled: number | null = null   // vom Programm eingesetzt: erst ein anderer Wert ist gewogen
+  let typedGross = $state(false)   // vorbelegt ist nicht gewogen: erst was man selbst einträgt, auch dieselbe Zahl
   let restBefore = 0   // Restmenge, aus der es vorbelegt wurde
   let ownWeight: number | null = null   // Leergewicht vor dem Wechsel auf Refill
   let tags = $state(ed.spool.tags.join(', '))
@@ -50,7 +50,7 @@
     }
     // Gewogen: der Rest folgt der Waage (bei gleichem Leergewicht meldet sich der Effekt unten nicht).
     // Nur vorbelegt: das Brutto folgt dem neuen Filament
-    if (weighMode && gross === prefilled) prefill()
+    if (weighMode && !typedGross) prefill()
     else {
       // Feld danach geleert: es gilt der Rest des neuen Filaments, nicht der des vorigen
       if (ed.isNew) restBefore = e.netWeight
@@ -75,25 +75,26 @@
   const grossNow = () => Math.round((s.remaining + s.spoolWeight) * 10) / 10
   function prefill() {
     restBefore = s.remaining
-    gross = prefilled = grossNow()
+    gross = grossNow()
   }
   /** Gewogen: der Rest folgt aus Brutto minus Leergewicht. Nur vorbelegt: der Rest bleibt, das Brutto folgt dem Leergewicht. */
   function fromGross() {
     if (!weighMode) return
     // Feld geleert: ohne Waagenwert gilt der Rest von vorher, nicht der einer halb gelöschten Zahl
     if (gross == null) { s.remaining = restBefore; return }
-    if (gross !== prefilled) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
+    if (typedGross) s.remaining = Math.max(0, Math.round((gross - s.spoolWeight) * 10) / 10)
     else {
       s.remaining = restBefore
-      gross = prefilled = grossNow()
+      gross = grossNow()
     }
   }
   $effect(fromGross)
 
   function toggleWeigh() {
     weighMode = !weighMode
+    typedGross = false
     if (weighMode) prefill()
-    else gross = prefilled = null
+    else gross = null
   }
 
   // Neue Spule: solange sie voll ist, geht die Restmenge mit
@@ -168,7 +169,7 @@
       const nozzle = normNozzle(e.nozzle)
       if (e.k == null || !Number.isFinite(+e.k)) continue
       if (!nozzle) return t('Bitte bei jedem K-Wert die Düse angeben, z. B. 0.4.')
-      const same = out.findIndex((x) => x.printerId === e.printerId && x.nozzle === nozzle)
+      const same = out.findIndex((x) => x.printerId === e.printerId && x.nozzle === nozzle && (x.extruder ?? null) === (e.extruder ?? null))
       if (same >= 0) {
         if ((e.at ?? '') >= (out[same].at ?? '')) out[same] = { ...e, nozzle, k: +e.k }
         continue
@@ -190,7 +191,7 @@
       // (Verbrauch, Ort „AMS“, gelernter K-Wert …)
       // Temperaturen sind ganze Grad: 215,5 ergäbe sonst einen rohen Fehler beim Speichern
       const int = (v: number | null | undefined) => (v == null || !Number.isFinite(+v) ? null : Math.round(+v))
-      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), location: ed.tray && s.location === 'AMS' ? '' : s.location, nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && gross !== prefilled, weightTyped: typedWeight != null && typedWeight === s.spoolWeight })
+      const saved = await call<Spool>('spools.save', { ...$state.snapshot(s), location: ed.tray && s.location === 'AMS' ? '' : s.location, nozzleMin: int(s.nozzleMin), nozzleMax: int(s.nozzleMax), bedTemp: int(s.bedTemp), baseRemaining: ed.isNew ? null : ed.spool.remaining, opened: ed.isNew ? null : $state.snapshot(ed.spool), useEmpty: ed.isNew && app.data.settings.refillUsesEmpty !== false, weighed: weighMode && gross != null && typedGross, weightTyped: typedWeight != null && typedWeight === s.spoolWeight })
       if (ed.isNew && count > 1) await call('spools.duplicate', { id: saved.id, count: count - 1, asEntered: true })
       app.toast(ed.isNew ? (count > 1 ? t('{n} Spulen angelegt', { n: count }) : t('Spule angelegt')) : t('Gespeichert'), 'ok')
       app.spoolEditor = null
@@ -297,7 +298,7 @@
               </button>
             </span>
             {#if weighMode}
-              <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={gross} /><span class="unit">g</span></div>
+              <div class="input-group"><input class="input num" type="number" min="0" step="any" bind:value={gross} oninput={() => (typedGross = true)} /><span class="unit">g</span></div>
               <small>{t('Restmenge = {rest} (Waage minus {spool} Leerspule)', { rest: grams(s.remaining), spool: grams(s.spoolWeight) })}</small>
             {:else}
               <div class="rest">
@@ -375,11 +376,17 @@
             {#if s.pa?.length}
               <ul class="klist">
                 {#each s.pa as e, i (i)}
-                  <li>
+                  {@const sides = e.extruder != null || (app.printers[e.printerId]?.nozzles.length ?? 0) > 1}
+                  <li class:sides>
                     {#if app.data.printers.length > 1}
                       <select class="input" bind:value={e.printerId}>{#each app.data.printers as p}<option value={p.id}>{p.name}</option>{/each}</select>
                     {:else}<span class="grow ellipsis">{printerName(e.printerId)}</span>{/if}
                     <div class="input-group n"><input class="input num" bind:value={e.nozzle} aria-label={t('Düse')} /><span class="unit">mm</span></div>
+                    {#if sides}
+                      <select class="input side" aria-label={t('Seite')} value={e.extruder ?? ''} onchange={(ev) => (e.extruder = ev.currentTarget.value === '' ? null : +ev.currentTarget.value)}>
+                        <option value="">{t('beide')}</option><option value={1}>{t('links')}</option><option value={0}>{t('rechts')}</option>
+                      </select>
+                    {/if}
                     <div class="input-group k"><span class="unit">K</span><input class="input num" type="number" step="any" min="0" max="2" bind:value={e.k} oninput={() => { e.source = 'manual'; e.caliIdx = null; e.at = localIso() }} /></div>
                     <span class="faint small src" title={date(e.at, true)}>{e.source === 'manual' ? t('von Hand') : e.caliIdx != null ? t('Profil {n}', { n: e.caliIdx }) : t('gelernt')}</span>
                     <button type="button" class="btn icon sm ghost" title={t('Entfernen')} onclick={() => s.pa!.splice(i, 1)}><Icon name="close" size={14} /></button>
@@ -459,6 +466,18 @@
   .klist select {
     flex: 1;
     min-width: 0;
+  }
+  /* Mit Seitenwahl reicht der Platz nicht: Drucker in die Zeile darüber */
+  .klist li.sides {
+    flex-wrap: wrap;
+  }
+  .klist li.sides > :first-child {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .klist .side {
+    width: 92px;
+    flex: none;
   }
   .klist .n {
     width: 92px;

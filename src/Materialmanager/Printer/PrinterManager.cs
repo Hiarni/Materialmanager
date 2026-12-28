@@ -173,7 +173,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, MessageRecorder> _logs = new();
     private readonly ConcurrentDictionary<string, List<CheckStep>> _checks = new();
-    private readonly ConcurrentDictionary<string, int> _checkRun = new();
+    private readonly NewestRun _checkRun = new();
 
     public static string LogPath(string printerId) =>
         Path.Combine(AppPaths.Local, "mitschnitt", string.Concat(printerId.Where(char.IsAsciiLetterOrDigit)) + ".jsonl.gz");
@@ -183,10 +183,9 @@ public sealed class PrinterManager : IAsyncDisposable
     {
         var p = Get(id);
         // Dialog geschlossen und neu gestartet: der alte Lauf wartet vielleicht noch auf eine Zeitgrenze, zählt aber nicht mehr
-        var run = _checkRun.AddOrUpdate(id, 1, (_, n) => n + 1);
-        bool Newest() => _checkRun[id] == run;
-        var steps = await PrinterCheck.Run(p, () => Snapshot(id), ResolveFfmpeg() != null, s => { if (Newest()) report(s); });
-        if (Newest()) _checks[id] = steps;
+        var newest = _checkRun.Start(id);
+        var steps = await PrinterCheck.Run(p, () => Snapshot(id), ResolveFfmpeg() != null, s => { if (newest()) report(s); });
+        if (newest()) _checks[id] = steps;
         return steps;
     }
 
@@ -296,6 +295,11 @@ public sealed class PrinterManager : IAsyncDisposable
         lock (_enrichGate) return EnrichLocked(st);
     }
 
+    private readonly ConcurrentDictionary<(string Printer, string Slot), DateTime> _unidentified = new();
+
+    /// <summary>Filament im Fach unbekannt: vielleicht liest der Drucker nur neu ein. Die Zuordnung von Hand bleibt darum noch eine Minute gemerkt.</summary>
+    public static bool Settling(DateTime since, DateTime now) => now - since < TimeSpan.FromMinutes(1);
+
     private PrinterStatus EnrichLocked(PrinterStatus st)
     {
         var trays = st.Ams.SelectMany(a => a.Trays).Concat(st.External).ToList();
@@ -316,9 +320,12 @@ public sealed class PrinterManager : IAsyncDisposable
             {
                 // Eben zugeordnet und gesendet: der Drucker meldet noch kurz das leere Fach
                 if (link.SpoolId != null && StillSending(link.OldFingerprint, link.PushedAt, t.Fingerprint, DateTime.Now)) t.SpoolId = link.SpoolId;
-                else if (link.SpoolId != null) changes.Add(d => d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && l.Slot == t.Slot));
+                else if (link.SpoolId != null && !(t.Unidentified && Settling(_unidentified.GetOrAdd((st.Id, t.Slot), DateTime.Now), DateTime.Now)))
+                    changes.Add(d => d.SlotLinks.RemoveAll(l => l.PrinterId == st.Id && l.Slot == t.Slot));
+                if (!t.Unidentified) _unidentified.TryRemove((st.Id, t.Slot), out _);
                 continue;
             }
+            _unidentified.TryRemove((st.Id, t.Slot), out _);
             if (t.Uuid != null)
             {
                 var spool = snapshot.Spools.FirstOrDefault(x => string.Equals(x.RfidUuid, t.Uuid, StringComparison.OrdinalIgnoreCase));
@@ -374,27 +381,26 @@ public sealed class PrinterManager : IAsyncDisposable
             }
         }
         // K-Werte merken, die der Drucker für zugeordnete Fächer meldet (nur echte Kalibrierungen, nicht den Standard)
-        if (s.KLearn && NozzleOf(st) is { } nozzle)
+        if (s.KLearn)
         {
             // Eben ins Fach gesendet: dort steht noch der K-Wert der vorigen Spule
-            var learn = trays.Where(t => t.SpoolId != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0
+            var learn = trays.Where(t => t.SpoolId != null && NozzleOf(st, t.Extruder) != null && t.K is > 0 and < 2 && t.CaliIdx is >= 0
                 && !JustSent(snapshot.Links.FirstOrDefault(l => l.Slot == t.Slot).PushedAt, DateTime.Now)).ToList();
             if (learn.Count > 0)
             {
                 var known = _store.Read(d => learn.ToDictionary(t => t.Slot, t =>
-                    d.Spools.FirstOrDefault(x => x.Id == t.SpoolId)?.Pa.FirstOrDefault(e => e.PrinterId == st.Id && e.Nozzle == nozzle)));
+                    d.Spools.FirstOrDefault(x => x.Id == t.SpoolId) is { } sp ? PaEntry.Find(sp.Pa, st.Id, NozzleOf(st, t.Extruder)!, t.Extruder) : null));
                 foreach (var t in learn)
                 {
                     var e = known[t.Slot];
-                    if (e != null && Math.Abs(e.K - t.K!.Value) < 0.0005 && e.CaliIdx == t.CaliIdx) continue;
+                    if (e != null && e.Extruder == t.Extruder && Math.Abs(e.K - t.K!.Value) < 0.0005 && e.CaliIdx == t.CaliIdx) continue;
                     if (e?.Source == "manual") continue;   // von Hand eingetragen: der Nutzer weiß es besser
-                    var (sid, k, idx) = (t.SpoolId!, t.K!.Value, t.CaliIdx);
+                    var (sid, k, idx, nozzle, side) = (t.SpoolId!, t.K!.Value, t.CaliIdx, NozzleOf(st, t.Extruder)!, t.Extruder);
                     changes.Add(d =>
                     {
                         var sp = d.Spools.FirstOrDefault(x => x.Id == sid);
                         if (sp == null) return;
-                        sp.Pa.RemoveAll(x => x.PrinterId == st.Id && x.Nozzle == nozzle);
-                        sp.Pa.Add(new PaEntry { PrinterId = st.Id, Nozzle = nozzle, K = Math.Round(k, 4), CaliIdx = idx, Source = "printer" });
+                        PaEntry.Learn(sp.Pa, new PaEntry { PrinterId = st.Id, Nozzle = nozzle, Extruder = side, K = Math.Round(k, 4), CaliIdx = idx, Source = "printer" });
                     });
                 }
             }
@@ -406,11 +412,12 @@ public sealed class PrinterManager : IAsyncDisposable
         return st;
     }
 
-    /// <summary>Düsendurchmesser als Text wie der Drucker ihn meldet ("0.4"); bei zwei Düsen die erste.
+    /// <summary>Düsendurchmesser als Text wie der Drucker ihn meldet ("0.4"); bei zwei Düsen die gefragte, sonst die erste.
     /// null, wenn der Drucker keinen meldet: dann wird kein K-Wert gelernt oder gesetzt, statt „0.4“ zu raten.</summary>
-    public static string? NozzleOf(PrinterStatus st)
+    public static string? NozzleOf(PrinterStatus st, int? extruder = null)
     {
-        var raw = st.NozzleDiameter ?? st.Nozzles.FirstOrDefault(n => !string.IsNullOrEmpty(n.Diameter))?.Diameter;
+        var own = extruder == null ? null : st.Nozzles.FirstOrDefault(n => n.Id == extruder)?.Diameter;
+        var raw = !string.IsNullOrEmpty(own) ? own : st.NozzleDiameter ?? st.Nozzles.FirstOrDefault(n => !string.IsNullOrEmpty(n.Diameter))?.Diameter;
         return raw != null && double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0
             ? d.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) : null;
     }
@@ -2449,5 +2456,17 @@ public sealed class PrinterManager : IAsyncDisposable
         foreach (var t in _emitTimers.Values) t.Dispose();
         foreach (var p in _printers.Values) await p.DisposeAsync();
         foreach (var l in _logs.Values) l.Dispose();
+    }
+}
+
+/// <summary>Merkt sich je Schlüssel den zuletzt gestarteten Lauf; ein älterer erfährt so, dass er nicht mehr zählt.</summary>
+public sealed class NewestRun
+{
+    private readonly ConcurrentDictionary<string, int> _runs = new();
+
+    public Func<bool> Start(string key)
+    {
+        var run = _runs.AddOrUpdate(key, 1, (_, n) => n + 1);
+        return () => _runs[key] == run;
     }
 }

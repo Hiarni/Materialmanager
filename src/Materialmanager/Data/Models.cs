@@ -66,12 +66,28 @@ public sealed class PaEntry
     public string PrinterId { get; set; } = "";
     /// <summary>Düsendurchmesser wie der Drucker ihn meldet, z. B. "0.4".</summary>
     public string Nozzle { get; set; } = "0.4";
+    /// <summary>Drucker mit zwei Düsen: 0 = rechts (Hauptdüse), 1 = links. null = gilt für beide oder der Drucker meldet es nicht.</summary>
+    public int? Extruder { get; set; }
     public double K { get; set; }
     /// <summary>Index des Kalibrierprofils im Drucker; null, wenn nur der Wert bekannt ist.</summary>
     public int? CaliIdx { get; set; }
     public string At { get; set; } = Now.Iso();
     /// <summary>printer (vom Drucker gelernt) | manual</summary>
     public string Source { get; set; } = "printer";
+
+    /// <summary>Der passende Wert: erst der für genau diese Seite, sonst der ohne Seite.</summary>
+    public static PaEntry? Find(List<PaEntry> list, string printerId, string nozzle, int? extruder)
+    {
+        var fit = list.Where(x => x.PrinterId == printerId && x.Nozzle == nozzle).ToList();
+        return fit.FirstOrDefault(x => x.Extruder == extruder) ?? fit.FirstOrDefault(x => extruder == null || x.Extruder == null);
+    }
+
+    /// <summary>Vom Drucker gemeldeten Wert eintragen. Ein früher ohne Seite gelernter kann von der anderen Düse sein und fällt weg.</summary>
+    public static void Learn(List<PaEntry> list, PaEntry e)
+    {
+        list.RemoveAll(x => x.PrinterId == e.PrinterId && x.Nozzle == e.Nozzle && (x.Extruder == e.Extruder || x.Extruder == null && x.Source != "manual"));
+        list.Add(e);
+    }
 }
 
 public sealed class DryEntry

@@ -310,8 +310,8 @@ public sealed class AppHost : IAsyncDisposable
     {
         var mode = Store.Read(d => d.Settings.KMode);
         if (mode == "off" && !force) return false;
-        if (PrinterManager.NozzleOf(st) is not { } nozzle) return false;   // Düse unbekannt: nichts raten
-        var e = spool.Pa.FirstOrDefault(x => x.PrinterId == printerId && x.Nozzle == nozzle);
+        if (PrinterManager.NozzleOf(st, tray.Extruder) is not { } nozzle) return false;   // Düse unbekannt: nichts raten
+        var e = PaEntry.Find(spool.Pa, printerId, nozzle, tray.Extruder);
         if (e == null) return false;
         var pr = Printers.Get(printerId);
         if (e.CaliIdx is >= 0 && mode != "set") await pr.SelectCalibration(tray.AmsId, tray.TrayId, e.CaliIdx.Value, filamentId, nozzle);
@@ -1008,13 +1008,13 @@ public sealed class AppHost : IAsyncDisposable
             var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == S(p, "slot"));
             if (tray?.SpoolId == null) throw new InvalidOperationException("Dem Fach ist keine Spule zugeordnet.");
             if (tray.K is not > 0) throw new InvalidOperationException("Der Drucker meldet für dieses Fach keinen K-Wert.");
-            var nozzle = PrinterManager.NozzleOf(st) ?? throw new InvalidOperationException("Der Drucker meldet keinen Düsendurchmesser.");
+            var nozzle = PrinterManager.NozzleOf(st, tray.Extruder) ?? throw new InvalidOperationException("Der Drucker meldet keinen Düsendurchmesser.");
             Store.Write(d =>
             {
                 var sp = d.Spools.FirstOrDefault(x => x.Id == tray.SpoolId);
                 if (sp == null) return;
-                sp.Pa.RemoveAll(x => x.PrinterId == printerId && x.Nozzle == nozzle);
-                sp.Pa.Add(new PaEntry { PrinterId = printerId, Nozzle = nozzle, K = Math.Round(tray.K.Value, 4), CaliIdx = tray.CaliIdx is >= 0 ? tray.CaliIdx : null, Source = "printer" });
+                if (PaEntry.Find(sp.Pa, printerId, nozzle, tray.Extruder) is { } old && old.Extruder == tray.Extruder) sp.Pa.Remove(old);
+                PaEntry.Learn(sp.Pa, new PaEntry { PrinterId = printerId, Nozzle = nozzle, Extruder = tray.Extruder, K = Math.Round(tray.K.Value, 4), CaliIdx = tray.CaliIdx is >= 0 ? tray.CaliIdx : null, Source = "printer" });
             });
             return Math.Round(tray.K.Value, 4);
         });

@@ -364,7 +364,7 @@
                     <span class="muted small ellipsis">{sp ? `#${sp.number} ${t(sp.colorName)}` : tr.subBrand || t('nicht zugeordnet')}</span>
                     <span class="faint small num">{sp ? grams(sp.remaining) : tr.remain >= 0 ? `${tr.remain} %` : ''}</span>
                     {#if tr.k && tr.k > 0}
-                      {@const sk = savedK(sp, st.id, nozzleOf(st))}
+                      {@const sk = savedK(sp, st.id, nozzleOf(st, tr.extruder), tr.extruder)}
                       <span class="kv-k num" class:diff={sk && Math.abs(sk.k - tr.k) > 0.0005} title={sk && Math.abs(sk.k - tr.k) > 0.0005 ? t('An der Spule gespeichert: K {k}', { k: sk.k.toFixed(3) }) : tr.caliIdx != null && tr.caliIdx >= 0 ? t('Kalibrierprofil {n}', { n: tr.caliIdx }) : t('Standardwert des Druckers')}>K {tr.k.toFixed(3)}</span>
                     {/if}
                   {/if}
