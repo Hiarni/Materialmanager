@@ -79,10 +79,10 @@
       { id: 'a:quit', group: 'Aktion', label: t('Programm beenden'), icon: 'power', run: () => call('app.quit') },
     )
     for (const p of app.printerList) {
-      if (p.link !== 'online') continue
+      if (p.link !== 'online' || !p.caps.control) continue
       if (p.stage === 'RUNNING') c.push({ id: 'pp:' + p.id, group: 'Drucker', label: t('{name}: Pause', { name: p.name }), icon: 'pause', run: () => app.run('printer.cmd', { id: p.id, cmd: 'pause' }) })
       if (p.stage === 'PAUSE') c.push({ id: 'pr:' + p.id, group: 'Drucker', label: t('{name}: Fortsetzen', { name: p.name }), icon: 'play', run: () => app.run('printer.cmd', { id: p.id, cmd: 'resume' }) })
-      c.push({ id: 'pl:' + p.id, group: 'Drucker', label: p.light ? t('{name}: Licht aus', { name: p.name }) : t('{name}: Licht an', { name: p.name }), icon: 'sun', run: () => app.run('printer.cmd', { id: p.id, cmd: 'light', on: !p.light }) })
+      if (p.caps.light) c.push({ id: 'pl:' + p.id, group: 'Drucker', label: p.light ? t('{name}: Licht aus', { name: p.name }) : t('{name}: Licht an', { name: p.name }), icon: 'sun', run: () => app.run('printer.cmd', { id: p.id, cmd: 'light', on: !p.light }) })
     }
     for (const [id, label, hint] of sections) c.push({ id: 's:' + id, group: 'Einstellungen', label: t(label), hint: t(hint), icon: 'settings', run: () => settings(id) })
     return c

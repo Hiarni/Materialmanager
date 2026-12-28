@@ -787,6 +787,7 @@ public sealed class AppHost : IAsyncDisposable
         On("jobs.ended", p => { Printers.AnswerEnd(S(p, "id"), B(p, "finished")); return null; });
         On("jobs.skip", p => { Store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")); if (j != null) { PrinterManager.NotRunning(j); j.Booked = true; } }); return null; });
         On("jobs.rate", p => { Store.Write(d => Failures.RateIn(d, S(p, "id"), SN(p, "rating"))); return null; });
+        On("jobs.test", p => { Store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == S(p, "id")) is { } j) j.Test = B(p, "test"); }); return null; });
         On("jobs.reason", p => { Store.Write(d => Failures.ReasonIn(d, S(p, "id"), SN(p, "reason"))); return null; });
 
         // ---- Wartung
@@ -819,15 +820,11 @@ public sealed class AppHost : IAsyncDisposable
         On("maint.delete", p => { Store.Write(d => d.Maintenance.RemoveAll(x => x.Id == S(p, "id"))); return null; });
         On("maint.done", p =>
         {
-            Store.Write(d =>
-            {
-                var m = d.Maintenance.FirstOrDefault(x => x.Id == S(p, "id")) ?? throw new InvalidOperationException("Diese Aufgabe gibt es nicht mehr.");
-                m.DoneAt = Now.Iso();
-                m.DoneHours = Data.Maintenance.PrinterHours(d, m.PrinterId);
-                m.Notified = m.Pushed = false;
-            });
+            Store.Write(d => Data.Maintenance.Done(d, S(p, "id"), SN(p, "note")));
             return null;
         });
+        On("maint.note", p => { Store.Write(d => Data.Maintenance.Note(d, S(p, "id"), S(p, "entry"), SN(p, "note"))); return null; });
+        On("maint.undo", p => { Store.Write(d => Data.Maintenance.Undo(d, S(p, "id"), S(p, "entry"))); return null; });
         On("maint.suggest", p =>
         {
             var printerId = S(p, "printerId");
@@ -889,8 +886,11 @@ public sealed class AppHost : IAsyncDisposable
             {
                 var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
                 if (i >= 0) cfg.TrimmedHours = d.Printers[i].TrimmedHours;   // zählt nur das Programm
+                // Andere Adresse oder anderes System: vielleicht ein anderer Drucker, dessen alte Drucke gehören nicht hierher
+                cfg.HistoryMark = i >= 0 && d.Printers[i].Host == cfg.Host && d.Printers[i].Kind == cfg.Kind ? d.Printers[i].HistoryMark : 0;
                 if (i >= 0) PrinterManager.DropGonePlaces(d, d.Printers[i], cfg, places);
                 if (i >= 0) d.Printers[i] = cfg; else d.Printers.Add(cfg);
+                PrinterManager.StopPlans(d, cfg);
             });
             Printers.ApplyConfigs();
             return cfg;
@@ -903,6 +903,7 @@ public sealed class AppHost : IAsyncDisposable
             UpdateTray();   // ohne Drucker kommt keine Meldung mehr, die es auffrischt
             return null;
         });
+        On("printers.find", async _ => await BambuDiscovery.Search(TimeSpan.FromSeconds(7)));
         On("printers.test", async p =>
         {
             var cfg = R(p.Deserialize<PrinterConfig>(Store.Json)!);
@@ -963,11 +964,11 @@ public sealed class AppHost : IAsyncDisposable
             var tray = st.Ams.SelectMany(a => a.Trays).Concat(st.External).FirstOrDefault(t => t.Slot == slot);
             // Ohne gemeldete Fächer gibt es nichts zu senden: die Zuordnung gilt, bis man sie ändert
             var manual = tray?.Manual == true || PrinterManager.IsManual(slot);
-            var pushToAms = !manual && B(p, "push");
+            var pushToAms = !manual && B(p, "push") && st.Caps.Control;
             Spool? spool = spoolId == null ? null : Store.Snapshot(d => d.Spools.FirstOrDefault(s => s.Id == spoolId));
             // Ohne Senden meldet der Drucker das Fach weiter leer, und die Zuordnung wäre gleich wieder weg
             if (spool != null && tray is { Empty: true } && !pushToAms && !manual)
-                throw new InvalidOperationException("Das Fach ist leer. Bitte die Angaben ans AMS mitsenden oder die Spule zuerst einlegen.");
+                throw new InvalidOperationException(!st.Caps.Control ? "Das Fach ist leer. Bitte die Spule zuerst einlegen." : "Das Fach ist leer. Bitte die Angaben ans AMS mitsenden oder die Spule zuerst einlegen.");
             if (spool != null && pushToAms && tray != null && !tray.Rfid)
             {
                 var mat = Catalog.Find(spool.Material);
@@ -1068,7 +1069,13 @@ public sealed class AppHost : IAsyncDisposable
             return null;
         });
         On("printer.files", async p => await PrinterStorage.List(Printers.Get(S(p, "id")).Config, S(p, "path") is { Length: > 0 } path ? path : "/"));
-        On("printer.fileDelete", async p => { await PrinterStorage.Delete(Printers.Get(S(p, "id")).Config, S(p, "path")); return null; });
+        On("printer.fileDelete", async p =>
+        {
+            var cfg = Printers.Get(S(p, "id")).Config;
+            PrinterManager.NeedControl(cfg);
+            await PrinterStorage.Delete(cfg, S(p, "path"));
+            return null;
+        });
         On("printer.fileDownload", async p =>
         {
             var cfg = Printers.Get(S(p, "id")).Config;

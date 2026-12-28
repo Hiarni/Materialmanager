@@ -1,6 +1,6 @@
 import type { Nozzle, PrintJob, Spool } from './types'
 import { t } from './i18n.svelte'
-import { isFailed } from './insights'
+import { isFailed, isRated } from './insights'
 import { nozzleType } from './nozzles'
 
 /** Vorgegebene Gründe; alles andere ist eigener Text. */
@@ -20,9 +20,6 @@ export function reasonText(r: string): string {
     default: return r
   }
 }
-
-/** Zählt für Quote und Gründe: fertig, fehlgeschlagen oder mit Grund abgebrochen. Ohne Grund Abgebrochenes sagt nichts. */
-export const isRated = (j: PrintJob) => j.result !== 'running' && !j.endOpen && (j.result !== 'cancelled' || !!j.failReason)
 
 export interface ReasonStat {
   /** '' = noch kein Grund angegeben */

@@ -214,6 +214,7 @@ public static class PrinterCheck
     private static async Task<CheckStep> Command(BambuPrinter p, JsonObject print)
     {
         var title = Tr.T("Befehle", "Commands");
+        if (p.Config.ReadOnly) return new("cmd", title, "skip", Tr.T("Nicht geprüft: Für diesen Drucker ist „Nur mitlesen“ eingestellt.", "Not checked: this printer is set to “Read only”."));
         var mode = (print["lights_report"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(l => l["node"]?.ToString() == "chamber_light")?["mode"]?.ToString();
         if (mode is not ("on" or "off"))
             return new("cmd", title, "skip", Tr.T("Nicht geprüft: Der Drucker meldet kein Bauraumlicht.", "Not checked: the printer reports no chamber light."));

@@ -10,7 +10,7 @@
   import { installedNozzles, nozzleProblems } from '../lib/nozzlecheck'
   import { fileCost, overlapsQuiet } from '../lib/insights'
   import { money, stageLabel } from '../lib/util'
-  import { isBambu, takesFile } from '../lib/printers'
+  import { canControl, isBambu, takesFile } from '../lib/printers'
   import TrayAssign from './TrayAssign.svelte'
   import { t, locale } from '../lib/i18n.svelte'
 
@@ -19,7 +19,7 @@
   let info = $state<ModelInfo | null>(null)
   let plateUrl = $state('')
   // Nur Drucker, die mit dieser Datei etwas anfangen können; gibt es keinen, bleiben alle zur Wahl (mit Hinweis)
-  const able = app.data.printers.filter((p) => takesFile(p, req.path))
+  const able = app.data.printers.filter((p) => takesFile(p, req.path) && canControl(p))
   const choice = able.length ? able : app.data.printers
   let printerId = $state(req.printerId ?? choice.find((p) => app.printers[p.id]?.link === 'online')?.id ?? choice[0]?.id ?? '')
   let plate = $state(1)
@@ -159,6 +159,7 @@
   const problems = $derived.by(() => {
     const p: string[] = []
     if (!printer) p.push(t('Kein Drucker gewählt.'))
+    else if (!printer.caps.control) p.push(t('{name} wird nur mitgelesen, Starten geht so nicht. Umstellen unter „Drucker“ → „Verbindung“, oder den Druck in Bambu Studio starten: Er erscheint hier von selbst.', { name: printer.name }))
     else if (!takesFile(printer, req.path)) p.push(bambu ? t('{name} druckt nur geslicte 3MF-Dateien.', { name: printer.name }) : t('{name} druckt nur G-Code. Bitte im Slicer für diesen Drucker slicen und als G-Code speichern.', { name: printer.name }))
     else if (printer.link !== 'online') p.push(t('{name} ist nicht verbunden.', { name: printer.name }))
     else if (!later && !['IDLE', 'FINISH', 'FAILED'].includes(printer.stage)) p.push(t('{name} ist gerade beschäftigt ({stage}).', { name: printer.name, stage: stageLabel(printer.stage) }))
@@ -193,7 +194,7 @@
     return p
   })
   const blocking = $derived(
-    !printer || !takesFile(printer, req.path) || printer.link !== 'online' || !current?.sliced || (bambu && needs.some((f) => f.grams > 0 && !slots[f.id - 1]))
+    !printer || !printer.caps.control || !takesFile(printer, req.path) || printer.link !== 'online' || !current?.sliced || (bambu && needs.some((f) => f.grams > 0 && !slots[f.id - 1]))
       || (s.nozzleCheck === 'block' && nozzleIssues.length > 0) || (later && !atValid),
   )
 

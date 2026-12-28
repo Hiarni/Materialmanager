@@ -3,7 +3,7 @@
   import { call } from '../lib/api'
   import Modal from '../lib/components/Modal.svelte'
   import Icon from '../lib/components/Icon.svelte'
-  import type { PrinterConfig, PrinterKind } from '../lib/types'
+  import type { FoundPrinter, PrinterConfig, PrinterKind } from '../lib/types'
   import { KINDS, MODELS, OTHER, kindOfModel, modelOfSerial } from '../lib/printers'
   import { t } from '../lib/i18n.svelte'
 
@@ -11,13 +11,38 @@
 
   const isNew = !config
   let p = $state<PrinterConfig>(
-    config ? { ...config } : { id: Math.random().toString(16).slice(2, 14), name: 'H3C', model: 'H3C', kind: 'bambu', host: '', serial: '', accessCode: '', user: '', camera: 'auto', cameraUrl: '', slots: 0, enabled: true },
+    config ? { ...config } : { id: Math.random().toString(16).slice(2, 14), name: 'H3C', model: 'H3C', kind: 'bambu', host: '', serial: '', accessCode: '', user: '', camera: 'auto', cameraUrl: '', slots: 0, enabled: true, readOnly: false },
   )
   const kind = $derived<PrinterKind>(p.kind ?? 'bambu')
   const bambu = $derived(kind === 'bambu')
   let testing = $state(false)
   let test = $state<{ mqtt: string; ftp: string; firmware: string | null } | null>(null)
   let showCode = $state(false)
+
+  // ---- Bambu-Drucker melden sich im Heimnetz von selbst
+  let searching = $state(false)
+  let found = $state<FoundPrinter[] | null>(null)
+  async function search() {
+    searching = true
+    found = null
+    try {
+      found = await call<FoundPrinter[]>('printers.find')
+      // Der einzige neue: gleich übernehmen
+      const fresh = found.filter((f) => !takenBy(f))
+      if (bambu && fresh.length === 1 && !p.host.trim() && !p.serial.trim()) take(fresh[0])
+    } catch (e) {
+      app.error(e)
+    } finally {
+      searching = false
+    }
+  }
+  const takenBy = (f: FoundPrinter) => app.data.printers.find((x) => x.id !== p.id && x.serial.toUpperCase() === f.serial)
+  function take(f: FoundPrinter) {
+    p.host = f.ip
+    p.serial = f.serial
+    serialTyped()
+    if (f.name && (!p.name.trim() || p.name === p.model || p.name === t('Mein Drucker'))) p.name = f.name
+  }
 
   const known = $derived(kindOfModel(p.model) != null)
   // Der Name folgt dem Modell, bis man ihn selbst ändert
@@ -33,6 +58,7 @@
   function setKind(k: PrinterKind) {
     p.kind = k
     test = null
+    if (k !== 'bambu') p.readOnly = false
     // Zugangscode, Passwort und Schlüssel haben nichts miteinander zu tun: nie an ein anderes System schicken
     p.accessCode = ''
     if (!(k === 'bambu') && (p.camera === 'rtsp' || p.camera === 'jpeg')) p.camera = 'auto'
@@ -97,6 +123,38 @@
             {#each KINDS as k}<button type="button" class:on={kind === k.id} aria-pressed={kind === k.id} onclick={() => k.id !== kind && setKind(k.id)}>{k.label}</button>{/each}
           </div>
         </div>
+        {#if bambu}
+          <div class="field span2">
+            <span id="mm-mode">{t('Was das Programm darf')}</span>
+            <div class="modes" role="group" aria-labelledby="mm-mode">
+              <button type="button" class:on={!p.readOnly} aria-pressed={!p.readOnly} onclick={() => (p.readOnly = false)}><strong>{t('Mitlesen und steuern')}</strong><small>{t('Drucke starten, anhalten, Licht, Fächer beschreiben. Braucht den Entwicklermodus.')}</small></button>
+              <button type="button" class:on={p.readOnly} aria-pressed={!!p.readOnly} onclick={() => (p.readOnly = true)}><strong>{t('Nur mitlesen')}</strong><small>{t('Status, Fächer und Verbrauch. Bambu Handy und die Cloud laufen weiter.')}</small></button>
+            </div>
+          </div>
+          <div class="field span2 find">
+            <div class="frow">
+              <button type="button" class="btn" disabled={searching} onclick={search}><Icon name="search" size={16} /> {searching ? t('Suche … (7 s)') : t('Im Netz suchen')}</button>
+              <span class="muted small">{t('Findet IP-Adresse und Seriennummer von selbst.')}</span>
+            </div>
+            {#if found?.length}
+              <ul class="hits">
+                {#each found as f (f.serial)}
+                  {@const own = takenBy(f)}
+                  {@const on = p.serial.trim().toUpperCase() === f.serial}
+                  <li>
+                    <button type="button" class:on aria-pressed={on} disabled={!!own} onclick={() => take(f)}>
+                      <Icon name={on ? 'check' : 'printer'} size={16} />
+                      <span class="grow"><strong>{f.name || modelOfSerial(f.serial) || t('Drucker')}</strong> <span class="muted small num">{f.ip}, {f.serial}</span></span>
+                      {#if own}<span class="faint small">{t('schon als „{name}“ dabei', { name: own.name })}</span>{/if}
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {:else if found}
+              <small>{t('Keinen Drucker gefunden. Ist er eingeschaltet und im selben Netz (kein Gast-WLAN)? Fragt Windows nach der Firewall, private Netzwerke erlauben. Sonst die Angaben unten von Hand eintragen.')}</small>
+            {/if}
+          </div>
+        {/if}
         <label class="field span2">
           <span>{bambu ? t('IP-Adresse') : t('Adresse')}</span>
           <input class="input num" bind:value={p.host} placeholder={bambu ? t('z. B. 192.168.1.50') : kind === 'octoprint' ? t('z. B. octopi.local oder 192.168.1.50:5000') : t('z. B. 192.168.1.50')} />
@@ -185,6 +243,15 @@
           <li>{t('OctoPrint muss mit dem Drucker verbunden sein, sonst gibt es keinen Druckstatus.')}</li>
         </ol>
         <p class="muted small">{t('Foto und Meldung zur ersten Schicht gibt es nicht, OctoPrint nennt keine Schichten.')}</p>
+      {:else if p.readOnly}
+        <h3>{t('Mitlesen neben der Cloud')}</h3>
+        <ol>
+          <li>{@html t('Der Nur-LAN-Modus kann <strong>aus</strong> bleiben. Bambu Handy und die Cloud funktionieren weiter.')}</li>
+          <li>{@html t('Den <strong>Zugangscode</strong> zeigt der Drucker unter <strong>Einstellungen → Netzwerk</strong>.')}</li>
+          <li>{@html t('Damit der Verbrauch je Farbe stimmt, am Drucker <strong>gesendete Dateien auf dem externen Speicher ablegen</strong> einschalten, falls es die Einstellung gibt.')}</li>
+          <li>{t('Für das Kamerabild bei H2/H3-Modellen „LAN-Liveansicht“ einschalten.')}</li>
+        </ol>
+        <p class="muted small">{t('Drucke startest du wie gewohnt in Bambu Studio oder Bambu Handy, hier erscheinen sie von selbst. Ob deine Firmware das Mitlesen so zulässt, zeigt „Verbindung testen“.')}</p>
       {:else}
       <h3>{t('So geht es ohne Cloud')}</h3>
       <ol>
@@ -210,6 +277,64 @@
 </Modal>
 
 <style>
+  .modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .modes button {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    text-align: left;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .modes button.on {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .modes small {
+    color: var(--muted);
+    line-height: 1.35;
+  }
+  .frow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .hits {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hits button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: left;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .hits button.on {
+    border-color: var(--accent);
+  }
+  .hits button:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
   .cols {
     display: grid;
     grid-template-columns: 1fr 280px;

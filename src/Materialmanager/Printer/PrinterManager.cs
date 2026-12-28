@@ -140,7 +140,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 var o = p.Config;
                 if (o.Host == cfg.Host && o.Serial == cfg.Serial && o.AccessCode == cfg.AccessCode && o.Enabled == cfg.Enabled && o.Kind == cfg.Kind && o.User == cfg.User)
                 {
-                    o.Name = cfg.Name; o.Model = cfg.Model; o.Camera = cfg.Camera; o.CameraUrl = cfg.CameraUrl; o.Slots = cfg.Slots;
+                    o.Name = cfg.Name; o.Model = cfg.Model; o.Camera = cfg.Camera; o.CameraUrl = cfg.CameraUrl; o.Slots = cfg.Slots; o.ReadOnly = cfg.ReadOnly;
                     Emit(p, true);
                     continue;
                 }
@@ -311,6 +311,107 @@ public sealed class PrinterManager : IAsyncDisposable
             return;
         }
         StatusChanged?.Invoke(st);
+        if (p is MoonrakerPrinter { HistoryDue: true } mr && st.Link == "online" && st.Stage is not ("UNKNOWN" or "INIT" or "OFFLINE" or "BUSY" or ""))
+        {
+            mr.HistoryDue = false;
+            _ = Task.Run(() => CatchUp(mr, st));
+        }
+    }
+
+    // ---------------------------------------------------------------- Verpasste Drucke (Klipper)
+
+    private readonly SemaphoreSlim _catchUp = new(1, 1);
+
+    /// <summary>Drucke nachtragen, die liefen, während das Programm nicht zusah. Der Drucker führt selbst Buch darüber.</summary>
+    private async Task CatchUp(MoonrakerPrinter p, PrinterStatus st)
+    {
+        var again = false;
+        await _catchUp.WaitAsync();
+        try
+        {
+            var id = p.Config.Id;
+            double Mark() => _store.Read(d => d.Printers.FirstOrDefault(x => x.Id == id)?.HistoryMark ?? -1);
+            var mark = Mark();
+            if (mark < 0 || await p.History(mark) is not { } h) return;
+            var names = new List<string>();
+            var ended = new List<PrintJob>();
+            lock (_jobGate)
+            {
+                // Inzwischen entfernt oder mit neuen Zugangsdaten angelegt
+                if (!ReferenceEquals(_printers.GetValueOrDefault(id), p) || Mark() != mark) return;
+                // Beim ersten Mal nur merken, ab wann: ältere Drucke kennt der Nutzer hier nicht und hat sie vielleicht von Hand gebucht
+                if (mark == 0) { SetMark(h.Clock); return; }
+                names = Import(_store, id, h.Prints, mark, DateTime.Now, (job, uses) => AddFilaments(job, uses, st, []), ended);
+                if (h.Prints.Where(x => x.Result.Length > 0).Select(x => x.EndMark).DefaultIfEmpty(0).Max() is var last && last > mark) SetMark(last);
+                void SetMark(double to) => _store.WriteQuiet(d => { if (d.Printers.FirstOrDefault(x => x.Id == id) is { } c) c.HistoryMark = to; });
+            }
+            foreach (var j in ended.Where(j => j.FilePath != null)) TidyQueue(j.Id, j.FilePath!, j.Result);
+            if (names.Count == 0) return;
+            Log.Info("Verlauf", $"{names.Count} Drucke nachgetragen");
+            var list = string.Join(", ", names.Take(3)) + (names.Count > 3 ? " …" : "");
+            Notify?.Invoke("toast", new { kind = "info", text = names.Count == 1
+                ? Tr.T($"Verpasster Druck nachgetragen: {list}. Bitte den Verbrauch im Verlauf prüfen.", $"Missed print added: {list}. Please check its usage in the history.")
+                : Tr.T($"{names.Count} verpasste Drucke nachgetragen: {list}. Bitte den Verbrauch im Verlauf prüfen.", $"{names.Count} missed prints added: {list}. Please check their usage in the history.") });
+        }
+        catch (Exception ex)
+        {
+            Log.Info("Verlauf", ex.Message);
+            again = true;
+        }
+        finally { _catchUp.Release(); }
+        if (!again) return;
+        // Netz weg: nach einer Minute noch einmal, sonst käme der Abgleich erst nach der nächsten Lücke
+        await Task.Delay(TimeSpan.FromMinutes(1));
+        p.HistoryDue = true;
+    }
+
+    /// <summary>Verlauf eines Druckers in unseren übernehmen. Ergebnis: Namen der nachgetragenen Drucke.</summary>
+    /// <param name="fill">Trägt die Mengen je Spulenplatz ein.</param>
+    /// <param name="ended">Nimmt eigene Drucke auf, deren offenes Ende damit geklärt ist.</param>
+    public static List<string> Import(Store store, string printerId, List<PastPrint> past, double mark, DateTime now, Action<PrintJob, List<FilamentUse>> fill, List<PrintJob>? ended = null)
+    {
+        var names = new List<string>();
+        var known = store.Snapshot(d => d.Jobs.Where(j => j.PrinterId == printerId).ToList());
+        // Auch laufende und schon abgeglichene Einträge zuordnen: sonst bekäme ein anderer Druck derselben Datei ihren Platz
+        var match = PrinterHistory.Match(known, past, now);
+        foreach (var p in past.Where(p => PrinterHistory.Counts(p, mark)).OrderBy(p => p.Start))
+        {
+            var mine = match.GetValueOrDefault(p);
+            if (mine != null && !PrinterHistory.OnlyEnd(mine))
+            {
+                // „Wurde der Druck fertig?“ beantwortet der Drucker selbst
+                if (mine.EndOpen == true) store.Write(d =>
+                {
+                    if (d.Jobs.FirstOrDefault(j => j.Id == mine.Id) is not { EndOpen: true } j) return;
+                    if (p.Share is { } s && p.Result != "finished") j.Percent = Math.Max(1, (int)Math.Round(s * 100));
+                    AnswerEndIn(d, j, p.Result == "finished");
+                    (j.Result, j.EndedAt, j.DurationSec) = (p.Result, Now.Iso(p.End), p.DurationSec);
+                    ended?.Add(j);
+                });
+                continue;
+            }
+            var job = mine ?? new PrintJob { Name = PrinterHistory.Name(p.File), PrinterId = printerId };
+            PrinterHistory.Fill(job, p);
+            fill(job, p.Uses);
+            foreach (var f in job.Filaments)
+            {
+                if (p.Share is { } s) f.Grams = Math.Round(f.Grams * s, 2);
+                // Was damals eingelegt war, weiß niemand
+                f.Guessed = f.Slot != null;
+            }
+            store.Write(d =>
+            {
+                job.Nozzles = Failures.NozzlesIn(d, printerId);
+                if (d.Jobs.FindIndex(j => j.Id == job.Id) is >= 0 and var at) d.Jobs[at] = job;
+                else if (mine != null) return;   // eben gelöscht
+                else d.Jobs.Insert(PrinterHistory.PlaceFor(d.Jobs, printerId, p.Start), job);
+                // Liegt sein Teil vielleicht noch auf der Platte?
+                if (!DateTime.TryParse(d.LastEndAt.GetValueOrDefault(printerId), out var last) || last < p.End) d.LastEndAt[printerId] = Now.Iso(p.End);
+                Data.Maintenance.TrimJobs(d, 3000);
+            });
+            names.Add(Library.StripExt(job.Name));
+        }
+        return names;
     }
 
     /// <summary>Spulen den AMS-Fächern zuordnen (RFID automatisch, sonst gespeicherte Verknüpfung).</summary>
@@ -994,7 +1095,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var name = Library.StripExt(w.Name);
         Notify?.Invoke("printer.cooled", new { id = st.Id, printer = st.Name, name, temp = Math.Round(bed) });
         PushRequest?.Invoke("cooled", Tr.T("Teil kann runter", "Part can come off"), Tr.T($"{name} auf {st.Name}: Druckbett hat {Math.Round(bed)} °C", $"{name} on {st.Name}: bed is at {Math.Round(bed)} °C"), "ok", null);
-        if (s.CoolLightOff && st.Light == true) _ = p.SetLight(false).ContinueWith(t => Log.Error("Licht", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
+        if (s.CoolLightOff && st.Light == true && st.Caps.Light) _ = p.SetLight(false).ContinueWith(t => Log.Error("Licht", t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
     }
 
     /// <summary>Nach einem Stromausfall meldet der Drucker erst „bereit“, dann druckt er dieselbe Datei beim alten Stand weiter:
@@ -1005,7 +1106,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (st.Stage is not ("RUNNING" or "PAUSE" or "PREPARE") || d.EndsSeen.ContainsKey(st.Id)) return null;
         // Der Nutzer hat gesagt, dass er fertig wurde: dieselbe Datei ist ein neuer Druck
         if (d.Jobs.LastOrDefault(j => j.PrinterId == st.Id) is not { Result: "cancelled" or "finished", Percent: > 0 } j || j is { Result: "finished", EndOpen: false } || st.Percent < j.Percent || OtherFile(j.Name, st)) return null;
-        if (!DateTime.TryParse(j.EndSeenAt, out var end) || Since(end, now) >= TimeSpan.FromHours(24)) return null;
+        if (j.FromPrinter || !DateTime.TryParse(j.EndSeenAt, out var end) || Since(end, now) >= TimeSpan.FromHours(24)) return null;
         // Erst viel weiter wieder gesehen (PC schlief) und nach dem Fortschritt erst nach dem alten Ende begonnen: neu gestartet
         return st.Percent > j.Percent + 5 && EstimatedStart(now, st.Percent, st.RemainingMin) > end ? null : j;
     }
@@ -1742,7 +1843,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == job.Id) is { } j) j.Timelapse = target; });
                 Notify?.Invoke("job.updated", new { id = job.Id });
                 Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Zeitraffer von „{Library.StripExt(job.Name)}“ gespeichert", $"Timelapse of “{Library.StripExt(job.Name)}” saved") });
-                if (s.DeleteTimelapseOnPrinter)
+                if (s.DeleteTimelapseOnPrinter && !Watched(cfg))
                 {
                     try { await PrinterStorage.Delete(cfg, fresh.Path); }
                     catch (Exception ex) { Log.Info("Zeitraffer", "Löschen auf dem Drucker: " + ex.Message); }
@@ -1763,6 +1864,7 @@ public sealed class PrinterManager : IAsyncDisposable
         if (!File.Exists(sp.Path)) throw new InvalidOperationException("Die Datei gibt es nicht mehr.");
         if (!DateTime.TryParse(sp.At, out var at)) throw new InvalidOperationException("Die Startzeit ist ungültig.");
         if (at < DateTime.Now.AddMinutes(-1)) throw new InvalidOperationException("Die Startzeit liegt in der Vergangenheit.");
+        NeedControl(Get(sp.PrinterId).Config);
         sp.Id = Now.Id();
         sp.At = Now.Iso(at);
         // Material je Fach merken, damit ein inzwischen getauschtes Fach den Druck nicht verdirbt
@@ -2152,10 +2254,28 @@ public sealed class PrinterManager : IAsyncDisposable
         if (st.Stage is "UNKNOWN" or "INIT" or "OFFLINE") throw new PrinterBusyException("Der Drucker hat seinen Zustand noch nicht gemeldet. Bitte gleich noch einmal versuchen.");
     }
 
+    private const string OnlyWatched = "Für diesen Drucker ist „Nur mitlesen“ eingestellt. Befehle gehen erst mit „Mitlesen und steuern“.";
+
+    /// <summary>„Nur mitlesen“ eingestellt? Das gibt es nur bei Bambu Lab.</summary>
+    public static bool Watched(PrinterConfig cfg) => cfg.ReadOnly && IsBambu(cfg);
+
+    public static void NeedControl(PrinterConfig cfg)
+    {
+        if (Watched(cfg)) throw new InvalidOperationException(OnlyWatched);
+    }
+
+    /// <summary>Auf „Nur mitlesen“ umgestellt: wartende Pläne gleich absagen, nicht erst zur Startzeit.</summary>
+    public static void StopPlans(AppData d, PrinterConfig cfg)
+    {
+        if (Watched(cfg))
+            foreach (var x in d.Scheduled.Where(x => x.PrinterId == cfg.Id && x.State == "waiting")) (x.State, x.Error) = ("failed", Tr.Message(OnlyWatched));
+    }
+
     private async Task StartPrintCore(string printerId, string localPath, int plate, List<string?> slots, bool bedLeveling, bool flowCali,
         bool vibration, bool timelapse, Action<double> progress, TimeSpan keepPending, Func<bool>? stillOk, Action? sending)
     {
         var p = Get(printerId);
+        NeedControl(p.Config);
         if (p.Link != "online") throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         // Ein beschäftigter Drucker ignoriert den Start; die Datei auf ihm würde trotzdem überschrieben
         if (Busy(p.Status())) throw new PrinterBusyException("Der Drucker ist gerade beschäftigt.");

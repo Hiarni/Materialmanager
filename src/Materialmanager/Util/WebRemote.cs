@@ -486,7 +486,7 @@ public sealed class WebRemote : IDisposable
             {
                 p.Id, p.Name, p.Link, p.Stage, p.Percent, p.RemainingMin, p.Layer, p.TotalLayers,
                 file = p.File, p.Nozzle, p.NozzleTarget, p.Bed, p.BedTarget, p.Chamber, p.Light, p.SpeedLevel,
-                p.CameraEnabled, p.Recording,
+                p.CameraEnabled, p.Recording, p.Caps.Control,
                 hms = p.Hms.Select(h => new { h.Code, h.Text, h.Severity }),
                 error = p.PrintErrorText,
                 trays = p.Ams.SelectMany(a => a.Trays).Concat(p.External).Select(t => new

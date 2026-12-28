@@ -93,6 +93,8 @@ const MODELS: [string, string, number, number, number][] = [
   ['Figur Ritter.3mf', '3d Druck', 3, 74, 260],
 ]
 /** Mit „?drucker=mehr“ in der Adresse: zwei Drucker anderer Hersteller und eine G-Code-Datei dazu. */
+/** ?nur=lesen: der Bambu-Drucker wird nur mitgelesen */
+const READONLY = typeof location !== 'undefined' && location.search.includes('nur=lesen')
 const MORE = typeof location !== 'undefined' && location.search.includes('drucker=mehr')
 if (MORE) MODELS.push(['Lüfterhalter.gcode', '3d Druck', 4, 41, 96])
 const DOWNLOADS = ['Spiralvase Welle.3mf', 'Wandhalter Akkuschrauber.3mf', 'Figur Ritter.3mf', 'Topfuntersetzer Hexagon.stl']
@@ -182,7 +184,7 @@ function printer(pct: number): PrinterStatus {
   const t = trays()
   return {
     id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', kind: 'bambu', link: 'online',
-    caps: { light: true, speed: 'levels', skip: true, ams: true, startOptions: true, files: ['.3mf'] }, linkError: null, lastSeen: new Date().toISOString(), stage: 'RUNNING',
+    caps: READONLY ? { control: false, light: false, speed: 'none', skip: false, ams: true, startOptions: false, files: ['.3mf'] } : { control: true, light: true, speed: 'levels', skip: true, ams: true, startOptions: true, files: ['.3mf'] }, linkError: null, lastSeen: new Date().toISOString(), stage: 'RUNNING',
     percent: Math.round(pct), remainingMin: Math.max(1, Math.round(395 * (1 - pct / 100))), layer: Math.round(pct * 3.1), totalLayers: 310,
     file: 'Drache v2', gcodeFile: 'Metadata/plate_1.gcode', nozzle: 219.6, nozzleTarget: 220, bed: 64.8, bedTarget: 65, chamber: 38,
     nozzles: [{ id: 0, temp: 219.6, target: 220, diameter: '0.4' }], speedLevel: 2, light: true, partFan: 80, wifi: '-48dBm',
@@ -209,9 +211,9 @@ function others(pct: number): PrinterStatus[] {
   const sp = makeSpools()
   const base = { ...printer(pct), ams: [], hms: [], chamber: null, recording: false, recordingSince: null, wifi: null, nozzles: [], light: null }
   return [
-    { ...base, id: 'pr2', name: 'Voron 2.4', model: 'Voron 2.4', kind: 'moonraker', caps: { light: true, speed: 'percent', skip: true, ams: false, startOptions: false, files: ['.gcode'] }, light: true, speedPercent: 110, speedLevel: 0,
+    { ...base, id: 'pr2', name: 'Voron 2.4', model: 'Voron 2.4', kind: 'moonraker', caps: { control: true, light: true, speed: 'percent', skip: true, ams: false, startOptions: false, files: ['.gcode'] }, light: true, speedPercent: 110, speedLevel: 0,
       file: 'Wandhalter.gcode', gcodeFile: 'Wandhalter.gcode', chamber: 47, external: [{ ...spot(0, sp[5]), active: true }], activeSlot: 'ext:0', cameraKind: 'http', firmware: 'v0.12.0-316' },
-    { ...base, id: 'pr3', name: 'Prusa XL', model: 'Prusa XL', kind: 'prusalink', caps: { light: false, speed: 'none', skip: false, ams: false, startOptions: false, files: ['.gcode', '.bgcode'] }, stage: 'IDLE', percent: 0,
+    { ...base, id: 'pr3', name: 'Prusa XL', model: 'Prusa XL', kind: 'prusalink', caps: { control: true, light: false, speed: 'none', skip: false, ams: false, startOptions: false, files: ['.gcode', '.bgcode'] }, stage: 'IDLE', percent: 0,
       file: '', gcodeFile: '', speedLevel: 0, external: [spot(0, sp[2]), spot(1, sp[7]), spot(2), spot(3), spot(4)], activeSlot: null, cameraKind: 'none', cameraEnabled: false, firmware: '6.4.0' },
   ]
 }
@@ -229,7 +231,7 @@ function history(spools: Spool[]): { jobs: PrintJob[]; usage: UsageEntry[] } {
     const s = spools[(k * 5) % 9]
     const g = result === 'finished' ? m[3] : Math.round(m[3] * 0.4)
     const j: PrintJob = {
-      id: id(), name: m[0].replace(/\.3mf$/, ''), filePath: ADIR + '\\' + m[0], printerId: 'pr1', startedAt: iso(ago + m[4] * 60000),
+      id: id(), name: m[0].replace(/\.3mf$/, ''), filePath: ADIR + '\\' + m[0], printerId: MORE && k % 4 === 3 ? 'pr2' : 'pr1', test: k === 5, startedAt: iso(ago + m[4] * 60000),
       endedAt: iso(ago), durationSec: result === 'finished' ? m[4] * 60 : m[4] * 24, result, plate: 1,
       thumb: modelSvg(s.colors[0], m[2]), filaments: [{ index: 1, type: s.material, color: s.colors[0], grams: g, spoolId: s.id, slot: 'ams:0:' + ((k * 5) % 9) }],
       booked: k > 1, note: '',
@@ -304,15 +306,17 @@ export function createMock(dispatch: Dispatch) {
       id: 'v' + i, path: 'C:\\Videos\\' + j.name + '.mp4', printerId: 'pr1', jobId: j.id, manual: false, part: 1,
       startedAt: j.startedAt, endedAt: j.endedAt, size: Math.round((j.durationSec ?? 3600) * 210_000),
     })).concat([{ id: 'vrun', path: 'C:\\Videos\\Drache v2.mp4', printerId: 'pr1', jobId: jobs[0].id, manual: false, part: 1, startedAt: jobs[0].startedAt, endedAt: null, size: 2_900_000_000 }]),
-    printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', kind: 'bambu', camera: 'auto', enabled: true },
+    printers: [{ id: 'pr1', name: 'H3C Werkstatt', model: 'H3C', host: '192.168.1.60', serial: '31B8BP000000000', accessCode: '12345678', kind: 'bambu', camera: 'auto', enabled: true, readOnly: READONLY },
       ...(MORE ? [
         { id: 'pr2', name: 'Voron 2.4', model: 'Voron 2.4', host: '192.168.1.61', serial: '', accessCode: '', kind: 'moonraker' as const, camera: 'auto' as const, enabled: true },
         { id: 'pr3', name: 'Prusa XL', model: 'Prusa XL', host: '192.168.1.62', serial: '', accessCode: 'x', kind: 'prusalink' as const, user: 'maker', camera: 'auto' as const, slots: 5, enabled: true },
       ] : [])],
     slotLinks: Array.from({ length: 9 }, (_, t) => ({ printerId: 'pr1', slot: `ams:0:${t}`, spoolId: 'sp' + t, fingerprint: '' })),
     maintenance: [
-      { id: 'mt1', printerId: 'pr1', name: 'Druckplatte reinigen', everyHours: 50, everyDays: null, doneAt: iso(DAY * 12), hoursSince: 54.5, daysSince: 12, ratio: 1.09, due: true },
-      { id: 'mt2', printerId: 'pr1', name: 'Düse prüfen und reinigen', everyHours: 200, everyDays: null, doneAt: iso(DAY * 30), hoursSince: 121, daysSince: 30, ratio: 0.605, due: false },
+      { id: 'mt1', printerId: 'pr1', name: 'Druckplatte reinigen', everyHours: 50, everyDays: null, doneAt: iso(DAY * 12), hoursSince: 54.5, daysSince: 12, ratio: 1.09, due: true,
+        log: [{ id: 'l1', at: iso(DAY * 61), hours: 212, note: '' }, { id: 'l2', at: iso(DAY * 36), hours: 268, note: 'Isopropanol, PETG' }, { id: 'l3', at: iso(DAY * 12), hours: 331, note: '' }] },
+      { id: 'mt2', printerId: 'pr1', name: 'Düse prüfen und reinigen', everyHours: 200, everyDays: null, doneAt: iso(DAY * 30), hoursSince: 121, daysSince: 30, ratio: 0.605, due: false,
+        log: [{ id: 'l4', at: iso(DAY * 30), hours: 264, note: '0.4 mm' }] },
       { id: 'mt3', printerId: 'pr1', name: 'Trockenmittel im AMS prüfen', everyHours: null, everyDays: 30, doneAt: iso(DAY * 9), hoursSince: 40, daysSince: 9, ratio: 0.3, due: false },
     ],
   }
@@ -580,8 +584,31 @@ export function createMock(dispatch: Dispatch) {
       setTimeout(() => dispatch('store.changed', null), 10)
       return null
     },
+    'jobs.test': (p) => {
+      const j = state.jobs.find((x) => x.id === p.id)
+      if (j) j.test = p.test
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'printers.find': () => new Promise((r) => setTimeout(() => r([
+      { ip: '192.168.1.60', serial: '31B8BP000000000', name: 'H3C Werkstatt' },
+      { ip: '192.168.1.74', serial: '01P00A000000000', name: 'P1S Keller' },
+    ]), 600)),
+    'maint.note': (p) => {
+      const e = state.maintenance!.find((x) => x.id === p.id)?.log?.find((x) => x.id === p.entry)
+      if (e) e.note = p.note
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
+    'maint.undo': (p) => {
+      const m = state.maintenance!.find((x) => x.id === p.id)
+      if (m) m.log = m.log?.filter((x) => x.id !== p.entry)
+      setTimeout(() => dispatch('store.changed', null), 10)
+      return null
+    },
     'maint.done': (p) => {
       const m = state.maintenance!.find((x) => x.id === p.id)!
+      m.log = [...(m.log ?? []), { id: id(), at: new Date().toISOString(), hours: 385, note: '' }]
       Object.assign(m, { doneAt: new Date().toISOString(), hoursSince: 0, daysSince: 0, ratio: 0, due: false })
       setTimeout(() => dispatch('store.changed', null), 10)
       return null

@@ -36,10 +36,14 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
             await Inspect(ct);
             return new JsonObject { ["info"] = _info.DeepClone() };
         }
+        // Eben verbunden, eine Lücke hinter uns (PC schlief) oder ein Druck zu Ende: den Verlauf des Druckers abgleichen
+        if (first || DateTime.UtcNow - _polledAt > TimeSpan.FromMinutes(2)) HistoryDue = true;
+        _polledAt = DateTime.UtcNow;
         var file = Js.Str(status?["print_stats"]?["filename"]) ?? "";
         // Neu lesen auch bei jedem neuen Druck (Datei unter gleichem Namen ersetzt) und solange Moonraker sie noch nicht ausgewertet hat
         var active = Js.Str(status?["print_stats"]?["state"]) is "printing" or "paused";
         var again = active && (!_wasActive || _meta == null && DateTime.UtcNow - _metaAt > TimeSpan.FromSeconds(15));
+        if (_wasActive && !active) HistoryDue = true;
         _wasActive = active;
         if (file != _metaFor || again)
         {
@@ -47,6 +51,29 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
             (_metaFor, _metaAt) = (file, DateTime.UtcNow);
         }
         return new JsonObject { ["info"] = _info.DeepClone(), ["status"] = status?.DeepClone(), ["meta"] = Slim(_meta) };
+    }
+
+    private DateTime _polledAt = DateTime.UtcNow;
+    /// <summary>Der eigene Verlauf des Druckers wäre abzugleichen.</summary>
+    public bool HistoryDue { get; set; }
+
+    /// <summary>Verlauf des Druckers und seine Uhr. null, wenn er keinen führt.</summary>
+    /// <param name="mark">Schon abgeglichen bis zu diesem Druckende. Ein langer Druck kann eine Woche davor begonnen haben.</param>
+    public async Task<(List<PastPrint> Prints, double Clock)?> History(double mark, CancellationToken ct = default)
+    {
+        HttpResponseMessage r;
+        // Vor dem ersten Abgleich gibt es nichts nachzutragen, da zählt nur die Uhr
+        var query = mark > 0 ? $"limit=100&order=desc&since={(long)Math.Max(0, mark - 7 * 86400)}" : "limit=1&order=desc";
+        try { r = await Online().Send(HttpMethod.Get, "server/history/list?" + query, null, null, TimeSpan.FromSeconds(20), ct); }
+        catch (PrinterStorage.RejectedException) { return null; }
+        using (r)
+        {
+            // Geht die Uhr des Druckers falsch, verrät es die Zeit seiner Antwort
+            var clock = r.Headers.Date ?? DateTimeOffset.UtcNow;
+            var skew = DateTimeOffset.UtcNow - clock;
+            if (skew.Duration() < TimeSpan.FromSeconds(10)) skew = TimeSpan.Zero;
+            return (PrinterHistory.Read((await PrinterHttp.Read(r, ct))?["result"], skew), clock.ToUnixTimeMilliseconds() / 1000.0);
+        }
     }
 
     /// <summary>Die Vorschaubilder stecken in manchen Fassungen im Text und machten jede Meldung riesig.</summary>

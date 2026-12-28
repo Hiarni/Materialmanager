@@ -256,7 +256,7 @@ function render(){
       <div class="temps"><div><small>${S.nozzle}</small><b>${t(p.nozzle)}</b></div><div><small>${S.bed}</small><b>${t(p.bed)}</b></div><div><small>${S.chamber}</small><b>${t(p.chamber)}</b></div></div>
       ${data.camera&&p.cameraEnabled&&p.link==='online'?`<div class="cam"><img alt="" data-cam="${esc(p.id)}">${p.recording?`<span class="rec">${S.rec}</span>`:''}</div>`:''}
       ${slots?`<div class="slots">${slots}</div>`:''}
-      ${data.control&&p.link==='online'?`<div class="btns">
+      ${data.control&&p.control&&p.link==='online'?`<div class="btns">
         ${p.stage==='RUNNING'?`<button data-cmd="pause">${S.pause}</button>`:''}
         ${p.stage==='PAUSE'?`<button class="primary" data-cmd="resume">${S.resume}</button>`:''}
         ${active?`<button class="danger" data-cmd="stop" data-file="${esc(p.file)}">${S.stop}</button>`:''}

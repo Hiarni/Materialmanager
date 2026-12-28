@@ -259,11 +259,14 @@ export interface GroupStat {
 export const isFinished = (j: PrintJob) => j.result === 'finished' && !j.endOpen
 export const isFailed = (j: PrintJob) => j.result === 'failed' || (j.result === 'finished' && j.rating === 'bad') || (j.result === 'cancelled' && !!j.failReason)
 
+/** Zählt für Quote und Gründe: fertig, fehlgeschlagen oder mit Grund abgebrochen. Ohne Grund Abgebrochenes und Testdrucke sagen nichts. */
+export const isRated = (j: PrintJob) => j.result !== 'running' && !j.endOpen && !j.test && (j.result !== 'cancelled' || !!j.failReason)
+
 /** Drucke nach Marke oder Material der verwendeten Spulen (ein Druck mit zwei Marken zählt bei beiden). */
 export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 'brand' | 'material' | 'sort', st: Settings): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
-    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen) continue
+    if (!isRated(j)) continue
     const names = new Set<string>()
     for (const f of j.filaments) {
       const s = f.spoolId ? spoolsById.get(f.spoolId) : null
@@ -289,7 +292,7 @@ export function groupJobs(jobs: PrintJob[], spoolsById: Map<string, Spool>, by: 
 export function groupNozzles(jobs: PrintJob[], nozzles: Map<string, Nozzle>, title: (n: Nozzle) => string): GroupStat[] {
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
-    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen) continue
+    if (!isRated(j)) continue
     for (const id of new Set(j.nozzles ?? [])) {
       const n = nozzles.get(id)
       if (!n) continue
@@ -309,7 +312,7 @@ export function groupProjects(jobs: PrintJob[], projects: Map<string, string>, s
   const m = new Map<string, GroupStat>()
   for (const j of jobs) {
     // Wie bei Marke und Material: abgebrochene Drucke zählen nicht, sonst bedeuten die Prozente zweierlei
-    if (j.result === 'running' || (j.result === 'cancelled' && !j.failReason) || j.endOpen || !j.filePath) continue
+    if (!isRated(j) || !j.filePath) continue
     const p = projects.get(j.filePath.toLowerCase())
     if (!p) continue
     const g = m.get(p) ?? { name: p, jobs: 0, failed: 0, grams: 0, cost: 0, hours: 0 }
@@ -346,8 +349,10 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
   const y = String(year)
   const js = jobs.filter((j) => j.startedAt.startsWith(y) && j.result !== 'running')
   const us = usage.filter((u) => u.at.startsWith(y) && isConsumption(u))
+  // Testdrucke brauchen Filament und Zeit, gezählt werden sie nicht: sonst wirkten sie wie misslungen
+  const real = js.filter((j) => !j.test)
   const months = new Map<string, number>()
-  for (const j of js) months.set(j.startedAt.slice(0, 7), (months.get(j.startedAt.slice(0, 7)) ?? 0) + 1)
+  for (const j of real) months.set(j.startedAt.slice(0, 7), (months.get(j.startedAt.slice(0, 7)) ?? 0) + 1)
   const mat = new Map<string, number>()
   const col = new Map<string, number>()
   let cost = 0
@@ -366,8 +371,8 @@ export function yearReview(year: number, jobs: PrintJob[], usage: UsageEntry[], 
   for (const u of usage) if (u.grams > 0 && (lastUse.get(u.spoolId) ?? '') < u.at) lastUse.set(u.spoolId, u.at)
   return {
     year,
-    jobs: js.length,
-    ok: js.filter((j) => isFinished(j) && j.rating !== 'bad').length,
+    jobs: real.length,
+    ok: real.filter((j) => isFinished(j) && j.rating !== 'bad').length,
     hours,
     grams: Math.max(0, us.reduce((a, u) => a + u.grams, 0)),
     cost,

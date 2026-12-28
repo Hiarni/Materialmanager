@@ -6,8 +6,8 @@
   import MediaViewer, { type MediaItem } from '../dialogs/MediaViewer.svelte'
   import { mediaUrl } from '../lib/api'
   import ContextMenu, { type MenuItem } from '../lib/components/ContextMenu.svelte'
-  import { REASONS, reasonText, reasonStats, isRated, nozzleTitle } from '../lib/failures'
-  import { groupJobs, groupNozzles, groupProjects, yearReview, isFailed, isFinished, isConsumption, energyCost, type GroupStat } from '../lib/insights'
+  import { REASONS, reasonText, reasonStats, nozzleTitle } from '../lib/failures'
+  import { groupJobs, groupNozzles, groupProjects, yearReview, isFailed, isFinished, isRated, isConsumption, energyCost, type GroupStat } from '../lib/insights'
   import { t, tn, locale, logText } from '../lib/i18n.svelte'
 
   let tab = $state<'jobs' | 'stats' | 'usage' | 'media'>('jobs')
@@ -19,7 +19,7 @@
     for (const v of app.data.videos ?? []) if (v.jobId) m.set(v.jobId, [...(m.get(v.jobId) ?? []), v].sort((a, b) => a.part - b.part))
     return m
   })
-  const allVideos = $derived((app.data.videos ?? []).slice().sort((a, b) => b.startedAt.localeCompare(a.startedAt)))
+  const allVideos = $derived((app.data.videos ?? []).filter((v) => fits(v.printerId)).sort((a, b) => b.startedAt.localeCompare(a.startedAt)))
   const printerName = (id: string | null | undefined) => app.data.printers.find((p) => p.id === id)?.name ?? ''
   const vlen = (v: VideoFile) => (v.endedAt ? Math.max(0, (new Date(v.endedAt).getTime() - new Date(v.startedAt).getTime()) / 1000) : 0)
 
@@ -54,6 +54,27 @@
   function showMedia(j: PrintJob, start = 0) {
     viewer = { title: j.name, subtitle: `${date(j.startedAt, true)}${j.printerId ? `, ${printerName(j.printerId)}` : ''}`, items: mediaOf(j), start }
   }
+  // ---- Nach Drucker: '' = alle, '-' = entfernte und ohne Drucker
+  let printerFilter = $state('')
+  const lost = (id: string | null | undefined) => !app.data.printers.some((p) => p.id === id)
+  const hasLost = $derived(app.data.jobs.some((j) => lost(j.printerId)))
+  const canFilter = $derived(app.data.printers.length + (hasLost ? 1 : 0) > 1)
+  // Der gewählte Drucker kann inzwischen entfernt sein
+  const only = $derived(canFilter && (printerFilter === '-' ? hasLost : !lost(printerFilter)) ? printerFilter : '')
+  const fits = (id: string | null | undefined) => !only || (only === '-' ? lost(id) : id === only)
+  const ourJobs = $derived(only ? app.data.jobs.filter((j) => fits(j.printerId)) : app.data.jobs)
+  // Buchungen kennen den Drucker über ihren Druck; von Hand Gebuchtes gehört zu keinem
+  const ourUsage = $derived.by(() => {
+    if (!only) return app.data.usage
+    const by = new Map(app.data.jobs.map((j) => [j.id, j.printerId]))
+    return app.data.usage.filter((u) => fits(u.jobId ? by.get(u.jobId) : null))
+  })
+  const ourSpools = $derived.by(() => {
+    if (!only) return app.data.spools
+    const used = new Set(ourUsage.map((u) => u.spoolId))
+    return app.data.spools.filter((s) => used.has(s.id))
+  })
+
   let filter = $state<'all' | 'finished' | 'failed' | 'open'>('all')
   let range = $state<30 | 90 | 365 | 0>(90)
 
@@ -63,19 +84,19 @@
   const inRange = (iso: string) => range === 0 || Date.now() - new Date(iso).getTime() < range * 86400000
 
   const jobs = $derived(
-    [...app.data.jobs]
+    [...ourJobs]
       .filter((j) => inRange(j.startedAt))
       .filter((j) => filter === 'all' || (filter === 'open' ? waitsForBooking(j) : filter === 'failed' ? isFailed(j) || j.result === 'cancelled' : isFinished(j)))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
   )
 
-  const usage = $derived(app.data.usage.filter((u) => inRange(u.at)).sort((a, b) => b.at.localeCompare(a.at)))
+  const usage = $derived(ourUsage.filter((u) => inRange(u.at)).sort((a, b) => b.at.localeCompare(a.at)))
 
   const stats = $derived.by(() => {
-    const done = app.data.jobs.filter((j) => j.result !== 'running' && inRange(j.startedAt))
+    const done = ourJobs.filter((j) => j.result !== 'running' && inRange(j.startedAt))
     // Ein fertiger, aber als „Ausschuss“ bewerteter Druck zählt nicht als Erfolg
-    const ok = done.filter((j) => isFinished(j) && j.rating !== 'bad').length
-    const rejected = done.filter((j) => j.result === 'finished' && j.rating === 'bad').length
+    const ok = done.filter((j) => isRated(j) && isFinished(j) && j.rating !== 'bad').length
+    const rejected = done.filter((j) => isRated(j) && j.result === 'finished' && j.rating === 'bad').length
     const hours = done.reduce((a, j) => a + (j.durationSec ?? 0), 0) / 3600
     // Erfolgsquote wie bei Marken und Material: abgebrochene Drucke zählen nicht mit
     const rated = done.filter(isRated).length
@@ -97,7 +118,7 @@
       const mo = u.at.slice(0, 7)
       byMonth.set(mo, (byMonth.get(mo) ?? 0) + u.grams)
     }
-    const failedG = app.data.jobs.filter((j) => isFailed(j) && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
+    const failedG = ourJobs.filter((j) => isRated(j) && isFailed(j) && inRange(j.startedAt)).reduce((a, j) => a + j.filaments.reduce((x, f) => x + f.grams, 0), 0)
     const months = [...byMonth.entries()].map(([m, x]): [string, number] => [m, Math.max(0, x)]).sort((a, b) => a[0].localeCompare(b[0])).slice(-12)
     return {
       count: done.length, ok, rejected, rate: rated ? Math.round((ok / rated) * 100) : null, hours, g, cost, failedG,
@@ -105,13 +126,13 @@
       byMat: [...byMat.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]),
       byFam: [...byFam.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]),
       months,
-      top: Object.entries(app.data.jobs.filter((j) => isFinished(j) && inRange(j.startedAt)).reduce((m, j) => ((m[j.name] = (m[j.name] ?? 0) + 1), m), {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 6),
+      top: Object.entries(ourJobs.filter((j) => isFinished(j) && inRange(j.startedAt)).reduce((m, j) => ((m[j.name] = (m[j.name] ?? 0) + 1), m), {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 6),
     }
   })
   // ---- Nach Marke, Material, Projekt und Jahresrückblick
   let groupBy = $state<'brand' | 'material' | 'sort' | 'nozzle' | 'project'>('brand')
   const nozzlesById = $derived(new Map(app.data.nozzles.map((n) => [n.id, n])))
-  const rangeJobs = $derived(app.data.jobs.filter((j) => inRange(j.startedAt)))
+  const rangeJobs = $derived(ourJobs.filter((j) => inRange(j.startedAt)))
   const groups = $derived<GroupStat[]>(
     groupBy === 'project'
       ? groupProjects(rangeJobs, app.projects, app.spoolsById, app.data.settings)
@@ -122,12 +143,12 @@
   const groupName = $derived({ brand: t('Marke'), material: t('Material'), sort: t('Sorte'), nozzle: t('Düse'), project: t('Projekt') }[groupBy])
   const reasons = $derived(reasonStats(rangeJobs, app.spoolsById, nozzlesById))
   const maxReason = $derived(Math.max(1, ...reasons.map((r) => r.count)))
-  const years = $derived([...new Set(app.data.jobs.map((j) => +j.startedAt.slice(0, 4)))].sort((a, b) => b - a))
+  const years = $derived([...new Set(ourJobs.map((j) => +j.startedAt.slice(0, 4)))].sort((a, b) => b - a))
   let year = $state(new Date().getFullYear())
   $effect(() => {
     if (years.length && !years.includes(year)) year = years[0]
   })
-  const review = $derived(yearReview(year, app.data.jobs, app.data.usage, app.data.spools, app.spoolsById, app.data.settings))
+  const review = $derived(yearReview(year, ourJobs, ourUsage, ourSpools, app.spoolsById, app.data.settings))
   const failPct = (g: GroupStat) => (g.jobs ? Math.round((g.failed / g.jobs) * 100) : 0)
 
   const maxMonth = $derived(Math.max(1, ...stats.months.map((m) => m[1])))
@@ -176,8 +197,9 @@
 
   async function exportCsv() {
     const rows = [
-      [t('Start'), t('Ende'), t('Name'), t('Ergebnis'), t('Bewertung'), t('Dauer (min)'), t('Filament (g)'), t('Kosten'), t('Gebucht'), t('Spulen')],
+      [t('Start'), t('Ende'), t('Name'), t('Ergebnis'), t('Bewertung'), t('Testdruck'), t('Drucker'), t('Dauer (min)'), t('Filament (g)'), t('Kosten'), t('Gebucht'), t('Spulen')],
       ...jobs.map((j) => [j.startedAt, j.endedAt, j.name, (j.endOpen ? t('Ende offen') : t(resultLabel[j.result])), j.rating === 'good' ? t('gut') : j.rating === 'bad' ? t('Ausschuss') : '',
+        j.test ? t('ja') : t('nein'), printerName(j.printerId),
         j.durationSec ? Math.round(j.durationSec / 60) : '', Math.round(jobGrams(j) * 10) / 10, Math.round(jobCost(j) * 100) / 100, j.booked ? t('ja') : t('nein'),
         j.filaments.map((f) => (f.spoolId ? `#${app.spoolsById.get(f.spoolId)?.number ?? '?'}` : '-') + ` ${f.grams}g`).join(', ')]),
     ]
@@ -198,6 +220,13 @@
       <button class:on={tab === 'usage'} onclick={() => (tab = 'usage')}>{t('Buchungen')}</button>
       <button class:on={tab === 'media'} onclick={() => (tab = 'media')}>{t('Aufnahmen')}{#if allVideos.length}<span class="count">{allVideos.length}</span>{/if}</button>
     </div>
+    {#if canFilter}
+      <select class="input narrow" bind:value={() => only, (v) => (printerFilter = v)} aria-label={t('Drucker')}>
+        <option value="">{t('Alle Drucker')}</option>
+        {#each app.data.printers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+        {#if hasLost}<option value="-">{t('Ohne oder entfernter Drucker')}</option>{/if}
+      </select>
+    {/if}
     <select class="input narrow" bind:value={range}>
       <option value={30}>{t('30 Tage')}</option>
       <option value={90}>{t('90 Tage')}</option>
@@ -210,7 +239,7 @@
   {#if tab === 'jobs'}
     <div class="page-tools">
       <button class="chip" class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('Alle')}</button>
-      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>{t('Nicht gebucht')} <span class="count">{app.pendingReviews.filter((j) => inRange(j.startedAt)).length}</span></button>
+      <button class="chip" class:on={filter === 'open'} onclick={() => (filter = 'open')}>{t('Nicht gebucht')} <span class="count">{app.pendingReviews.filter((j) => fits(j.printerId) && inRange(j.startedAt)).length}</span></button>
       <button class="chip" class:on={filter === 'finished'} onclick={() => (filter = 'finished')}>{t('Fertig')}</button>
       <button class="chip" class:on={filter === 'failed'} onclick={() => (filter = 'failed')}>{t('Fehlgeschlagen')}</button>
     </div>
@@ -233,6 +262,7 @@
               <div class="grow main">
                 <strong class="ellipsis">{j.name}</strong>
                 <span class="muted small">{date(j.startedAt, true)}{j.durationSec ? `, ${duration(j.durationSec)}` : ''}{j.printerId ? `, ${app.data.printers.find((p) => p.id === j.printerId)?.name ?? ''}` : ''}</span>
+                {#if j.test}<span class="tst small"><Icon name="flask" size={13} /> {t('Testdruck, zählt nicht in der Erfolgsquote')}</span>{/if}
                 {#if j.errorText && j.result !== 'finished'}
                   <span class="jerr small" title={j.errorCode ?? ''}><Icon name="alert" size={13} /> {j.errorText}</span>
                 {/if}
@@ -277,6 +307,9 @@
               {:else}
                 <span class="booked"></span>
               {/if}
+              {#if j.result !== 'running'}
+                <button class="btn ghost icon sm" class:tston={j.test} aria-pressed={!!j.test} title={j.test ? t('Kein Testdruck: wieder in der Erfolgsquote zählen') : t('Als Testdruck markieren: zählt nicht in der Erfolgsquote')} onclick={() => app.run('jobs.test', { id: j.id, test: !j.test })}><Icon name="flask" size={15} /></button>
+              {:else}<span class="tstgap"></span>{/if}
               <button class="btn ghost icon sm" title={t('Löschen')} onclick={() => del(j)}><Icon name="trash" size={15} /></button>
             </li>
           {/each}
@@ -466,6 +499,19 @@
 {#if viewer}<MediaViewer {...viewer} onclose={() => (viewer = null)} />{/if}
 
 <style>
+  .tst {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--accent-text, var(--muted));
+  }
+  .tston {
+    color: var(--accent-text, var(--accent));
+    background: var(--raised);
+  }
+  .tstgap {
+    width: 30px;
+  }
   .why {
     align-self: flex-start;
     padding: 1px 9px;

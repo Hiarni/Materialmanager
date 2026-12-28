@@ -7,6 +7,8 @@ namespace Materialmanager.Printer;
 /// <summary>Was ein Drucker über seine Verbindung kann. Die Oberfläche zeigt nur, was davon geht.</summary>
 public sealed class PrinterCaps
 {
+    /// <summary>Nimmt Befehle an. false = nur mitlesen: kein Start, keine Pause, kein Abbrechen.</summary>
+    public bool Control { get; set; } = true;
     /// <summary>Licht lässt sich schalten.</summary>
     public bool Light { get; set; }
     /// <summary>levels = vier Stufen (Bambu), percent = frei in Prozent, none = nicht steuerbar.</summary>

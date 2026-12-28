@@ -33,8 +33,23 @@
     if (r !== undefined) edit = null
   }
 
+  // Aufgeklappter Wartungsverlauf; nach „Erledigt“ geht er auf, damit sich eine Notiz ergänzen lässt
+  let open = $state<string | null>(null)
+  async function done(m: MaintView) {
+    const r = await app.run('maint.done', { id: m.id }, t('„{name}“ erledigt', { name: t(m.name) }))
+    if (r !== undefined) open = m.id
+  }
+  async function note(m: MaintView, e: { id: string; note: string }) {
+    const r = await app.prompt(t('Notiz zu „{name}“', { name: t(m.name) }), '', e.note, undefined, undefined, true)
+    if (r != null) await app.run('maint.note', { id: m.id, entry: e.id, note: r })
+  }
+  async function undo(m: MaintView, e: { id: string; at: string }, newest: boolean) {
+    const ok = await app.confirm(t('Eintrag löschen?'), newest ? t('„{name}“ zählt dann wieder ab dem Mal davor.', { name: t(m.name) }) : t('Der Eintrag vom {date} verschwindet aus dem Wartungsverlauf.', { date: date(e.at) }), t('Löschen'), true)
+    if (ok) await app.run('maint.undo', { id: m.id, entry: e.id })
+  }
+
   async function remove(m: MaintView) {
-    const ok = await app.confirm(t('Aufgabe entfernen?'), t('„{name}“ wird nicht mehr erinnert.', { name: t(m.name) }), t('Entfernen'), true)
+    const ok = await app.confirm(t('Aufgabe entfernen?'), m.log?.length ? t('An „{name}“ wird nicht mehr erinnert, der Wartungsverlauf dazu geht verloren.', { name: t(m.name) }) : t('„{name}“ wird nicht mehr erinnert.', { name: t(m.name) }), t('Entfernen'), true)
     if (ok) await app.run('maint.delete', { id: m.id })
   }
 </script>
@@ -72,9 +87,22 @@
             <div class="bar"><i style:width="{Math.min(100, m.ratio * 100)}%"></i></div>
           </div>
           <span class="state small" class:warnc={m.due}>{left(m)}</span>
-          <button class="btn sm" class:primary={m.due} onclick={() => app.run('maint.done', { id: m.id }, t('„{name}“ erledigt', { name: t(m.name) }))}><Icon name="check" size={14} /> {t('Erledigt')}</button>
+          <button class="btn sm ghost" aria-expanded={open === m.id} disabled={!m.log?.length} title={m.log?.length ? t('Wartungsverlauf') : t('Noch nichts festgehalten')} onclick={() => (open = open === m.id ? null : m.id)}><Icon name="history" size={14} /> <span class="num">{m.log?.length ?? 0}</span></button>
+          <button class="btn sm" class:primary={m.due} onclick={() => done(m)}><Icon name="check" size={14} /> {t('Erledigt')}</button>
           <button class="btn icon sm ghost" title={t('Bearbeiten')} onclick={() => (edit = { id: m.id, name: m.name, hours: m.everyHours, days: m.everyDays })}><Icon name="edit" size={14} /></button>
           <button class="btn icon sm ghost" title={t('Entfernen')} onclick={() => remove(m)}><Icon name="trash" size={14} /></button>
+          {#if open === m.id && m.log?.length}
+            <ol class="log">
+              {#each [...m.log].reverse() as e, i (e.id)}
+                <li>
+                  <span class="num">{date(e.at)}</span>
+                  <span class="muted small num">{t('bei {n} Druckstunden', { n: num(e.hours) })}</span>
+                  <button class="nt small grow ellipsis" class:faint={!e.note} title={t('Notiz ändern')} onclick={() => note(m, e)}>{e.note || t('Notiz hinzufügen')}</button>
+                  <button class="btn icon sm ghost" title={i === 0 ? t('Zurücknehmen') : t('Eintrag löschen')} onclick={() => undo(m, e, i === 0)}><Icon name={i === 0 ? 'refresh' : 'trash'} size={13} /></button>
+                </li>
+              {/each}
+            </ol>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -112,12 +140,45 @@
   }
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding: 10px 0;
     border-top: 1px solid var(--line);
   }
+  .log {
+    flex-basis: 100%;
+    list-style: none;
+    margin: 0;
+    padding: 2px 0 4px 14px;
+    border-left: 2px solid var(--line);
+    max-height: 260px;
+    overflow-y: auto;
+  }
+  .log li {
+    flex-wrap: nowrap;
+    gap: 14px;
+    padding: 4px 0;
+    border-top: 0;
+  }
+  .nt {
+    min-width: 0;
+    padding: 4px 6px;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .nt:hover {
+    background: var(--raised);
+  }
+  .nt.faint {
+    color: var(--faint, var(--muted));
+  }
   .info {
+    flex-basis: 220px;
     display: flex;
     flex-direction: column;
     gap: 3px;

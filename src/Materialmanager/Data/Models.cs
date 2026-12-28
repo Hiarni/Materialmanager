@@ -140,6 +140,20 @@ public sealed class MaintTask
     public bool Notified { get; set; }
     /// <summary>Schon aufs Handy gemeldet, während der Hinweis von Windows noch auf das Ende der Ruhezeit wartet.</summary>
     public bool Pushed { get; set; }
+    /// <summary>Wann sie erledigt wurde, das Neueste zuletzt.</summary>
+    public List<MaintDone> Log { get; set; } = [];
+}
+
+public sealed class MaintDone
+{
+    public string Id { get; set; } = Now.Id();
+    public string At { get; set; } = Now.Iso();
+    /// <summary>Druckstunden des Druckers in diesem Moment.</summary>
+    public double Hours { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>Stand davor: damit lässt sich ein versehentliches „Erledigt“ zurücknehmen.</summary>
+    public string PrevAt { get; set; } = "";
+    public double PrevHours { get; set; }
 }
 
 public sealed class UsageEntry
@@ -191,6 +205,10 @@ public sealed class PrintJob
     public string? Rating { get; set; }
     /// <summary>Warum der Druck misslang: ein Kürzel aus failures.ts (adhesion, clog …) oder eigener Text.</summary>
     public string? FailReason { get; set; }
+    /// <summary>Aus dem Verlauf des Druckers nachgetragen: sein Ende steht fest.</summary>
+    public bool FromPrinter { get; set; }
+    /// <summary>Testdruck: zählt nicht in Erfolgsquote und Fehldrucken, der Verbrauch bleibt.</summary>
+    public bool Test { get; set; }
     /// <summary>Düsen, die beim Start im Drucker steckten (Ids).</summary>
     public List<string> Nozzles { get; set; } = [];
     /// <summary>Kamerafoto am Ende des Drucks (Datei unter AppPaths.Photos).</summary>
@@ -284,6 +302,10 @@ public sealed class PrinterConfig
     /// <summary>Spulenplätze, wenn der Drucker keine meldet (z. B. 5 bei einer MMU); 0 = einer je Düse.</summary>
     public int Slots { get; set; }
     public bool Enabled { get; set; } = true;
+    /// <summary>Nur mitlesen (Bambu Lab ohne Entwicklermodus): das Programm schickt dem Drucker keine Befehle.</summary>
+    public bool ReadOnly { get; set; }
+    /// <summary>Bis zu diesem Druckende (Uhr des Druckers, Unix-Sekunden) ist sein eigener Verlauf abgeglichen; 0 = noch nie.</summary>
+    public double HistoryMark { get; set; }
     /// <summary>Druckstunden der aus dem Verlauf gekürzten Drucke: Wartung zählt sonst ab 3000 Drucken nicht mehr weiter.</summary>
     public double TrimmedHours { get; set; }
 }

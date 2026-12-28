@@ -206,6 +206,14 @@
   const speedNames = ['', t('Leise'), t('Standard||Tempo'), t('Sport'), t('Turbo')]
 </script>
 
+{#snippet readOnly()}
+  <div class="ro">
+    <Icon name="eye" size={16} />
+    <span class="small grow">{t('Nur mitlesen: Pausieren, Abbrechen und Licht bedienst du am Drucker oder in Bambu Handy.')}</span>
+    <button class="btn sm" onclick={() => (setup = { config: cfg })}>{t('Umstellen')}</button>
+  </div>
+{/snippet}
+
 <section class="page">
   <header class="page-head">
     <h1>{t('Drucker')}</h1>
@@ -232,7 +240,7 @@
           <h2>{t('Dein Drucker, ohne Cloud')}</h2>
           <p>{t('Verbunden zeigt der Materialmanager live, was der Drucker macht und welche Spulen eingelegt sind, und bucht den Verbrauch nach jedem Druck automatisch ab. Alles läuft direkt im Heimnetz, ohne Konto.')}</p>
           <p>{t('Geht mit allen Bambu-Lab-Modellen, mit Druckern unter Klipper (Creality K1, Qidi, Sovol, Voron …), mit Prusa über PrusaLink und mit allem, was an OctoPrint hängt.')}</p>
-          <p class="muted">{t('Bambu-Lab-Drucker brauchen dafür den LAN-Modus mit eingeschaltetem Entwicklermodus. Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem.')}</p>
+          <p class="muted">{t('Bambu-Lab-Drucker lassen sich mitlesen, während Bambu Handy und die Cloud weiterlaufen. Zum Steuern brauchen sie den LAN-Modus mit Entwicklermodus. Ohne Verbindung funktionieren Spulen, Dateien und Warteschlange trotzdem.')}</p>
           <button class="btn primary" onclick={() => (setup = { config: null })}><Icon name="plus" size={16} /> {t('Drucker verbinden')}</button>
         </div>
         <div class="art">
@@ -279,6 +287,7 @@
                 <dt>{t('Schicht')}</dt><dd class="num">{t('{a} von {b}', { a: st.layer, b: st.totalLayers })}</dd>
                 {#if job}<dt>{t('Filament')}</dt><dd class="num">{grams(job.filaments.reduce((a, f) => a + f.grams, 0), 1)}</dd>{/if}
               </dl>
+              {#if !st.caps.control}{@render readOnly()}{:else}
               <div class="ctrl">
                 {#if st.stage === 'PAUSE'}
                   <button class="btn primary" onclick={() => cmd('resume')}><Icon name="play" size={16} /> {t('Fortsetzen')}</button>
@@ -298,6 +307,10 @@
                   </label>
                 {/if}
               </div>
+              {/if}
+            {:else if online && !st.caps.control}
+              <p class="muted">{t('Bereit für den nächsten Druck. Starte ihn in Bambu Studio oder Bambu Handy, er erscheint hier von selbst.')}</p>
+              {@render readOnly()}
             {:else if online}
               <p class="muted">{t('Bereit für den nächsten Druck. Starte ihn aus der Warteschlange oder unter „Dateien“.')}</p>
               <div class="ctrl"><button class="btn" onclick={() => app.go('queue')}><Icon name="queue" size={16} /> {t('Zur Warteschlange')}</button></div>
@@ -456,7 +469,7 @@
                     <span class="faint small num">{bytes(f.size)}</span>
                     <span class="faint small">{date(f.modified)}</span>
                     {#if /\.(3mf|b?gcode)$/i.test(f.name)}<button class="btn icon sm ghost" title={t('In die Warteschlange laden')} disabled={downloading.includes(f.path)} onclick={() => downloadRemote(f)}><Icon name="download" size={15} /></button>{/if}
-                    <button class="btn icon sm ghost" title={t('Vom Drucker löschen')} onclick={() => deleteRemote(f)}><Icon name="trash" size={15} /></button>
+                    {#if st.caps.control}<button class="btn icon sm ghost" title={t('Vom Drucker löschen')} onclick={() => deleteRemote(f)}><Icon name="trash" size={15} /></button>{/if}
                   {/if}
                 </li>
               {:else}
@@ -485,6 +498,17 @@
 {#if skipOpen && id}<SkipObjects printerId={id} onclose={() => (skipOpen = false)} />{/if}
 
 <style>
+  .ro {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 560px;
+    margin-top: 14px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--raised);
+    color: var(--muted);
+  }
   .dot {
     width: 7px;
     height: 7px;

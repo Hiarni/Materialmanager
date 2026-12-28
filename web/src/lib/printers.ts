@@ -48,6 +48,9 @@ export function takesFile(p: PrinterConfig | PrinterStatus, name: string): boole
   return p.kind === 'prusalink' ? /\.b?gcode$/i.test(name) : /\.gcode$/i.test(name)
 }
 
+/** Nimmt der Drucker Befehle an, oder liest das Programm nur mit? */
+export const canControl = (p: PrinterConfig | null | undefined) => !(isBambu(p) && p?.readOnly)
+
 /** Lässt sich die Datei auf einem der eingerichteten Drucker drucken? Ohne Drucker gilt Bambu Lab. */
 export function printable(e: FileEntry, printers: PrinterConfig[]): boolean {
   if (e.kind !== '3mf' && e.kind !== 'gcode') return false

@@ -73,6 +73,8 @@ export interface MaintView {
   daysSince: number
   ratio: number
   due: boolean
+  /** Wann erledigt, das Neueste zuletzt */
+  log?: { id: string; at: string; hours: number; note: string }[]
 }
 
 export interface UsageEntry {
@@ -126,6 +128,8 @@ export interface PrintJob {
   rating?: 'good' | 'bad' | null
   /** Kürzel aus failures.ts oder eigener Text */
   failReason?: string | null
+  /** Testdruck: zählt nicht in der Erfolgsquote */
+  test?: boolean
   /** Düsen, die beim Start im Drucker steckten */
   nozzles?: string[]
   photo?: boolean
@@ -185,6 +189,15 @@ export interface PrinterConfig {
   /** Spulenplätze bei Druckern, die keine melden; 0 = einer je Düse */
   slots?: number
   enabled: boolean
+  /** Nur mitlesen (Bambu Lab): das Programm schickt keine Befehle */
+  readOnly?: boolean
+}
+
+/** Im Netz gefundener Drucker */
+export interface FoundPrinter {
+  ip: string
+  serial: string
+  name: string
 }
 
 export interface SlotLink {
@@ -606,6 +619,8 @@ export interface AmsState {
 
 /** Was ein Drucker über seine Verbindung kann. */
 export interface PrinterCaps {
+  /** Nimmt Befehle an; false = nur mitlesen */
+  control: boolean
   light: boolean
   speed: 'levels' | 'percent' | 'none'
   skip: boolean

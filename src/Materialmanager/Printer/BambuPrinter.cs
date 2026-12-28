@@ -243,11 +243,11 @@ public sealed class BambuPrinter : PrinterLink
     {
         var m = ex.Message;
         if (ex is MQTTnet.Adapter.MqttConnectingFailedException || m.Contains("NotAuthorized") || m.Contains("BadUserNameOrPassword"))
-            return "Anmeldung abgelehnt: Zugangscode prüfen und am Drucker LAN-Modus mit Entwicklermodus einschalten.";
+            return "Anmeldung abgelehnt: Bitte den Zugangscode am Drucker prüfen. Stimmt er, dort den LAN-Modus mit Entwicklermodus einschalten.";
         if (m.Contains("timed out", StringComparison.OrdinalIgnoreCase) || ex is TimeoutException || ex is OperationCanceledException)
             return "Keine Antwort vom Drucker. IP-Adresse prüfen und ob der Drucker eingeschaltet ist.";
         if (m.Contains("refused", StringComparison.OrdinalIgnoreCase))
-            return "Der Drucker lehnt die Verbindung ab. Ist der Entwicklermodus im LAN-Modus eingeschaltet?";
+            return "Der Drucker lehnt die Verbindung ab. Bitte die IP-Adresse prüfen. Stimmt sie, dort den LAN-Modus mit Entwicklermodus einschalten.";
         return m;
     }
 
@@ -392,7 +392,8 @@ public sealed class BambuPrinter : PrinterLink
             Id = Config.Id,
             Name = Config.Name,
             Model = Config.Model,
-            Caps = new PrinterCaps { Light = true, Speed = "levels", Skip = true, Ams = true, StartOptions = true, Files = [".3mf"] },
+            Caps = Config.ReadOnly ? new PrinterCaps { Control = false, Ams = true, Files = [".3mf"] }
+                : new PrinterCaps { Light = true, Speed = "levels", Skip = true, Ams = true, StartOptions = true, Files = [".3mf"] },
             Link = Link,
             LinkError = LinkError,
             LastSeen = LastSeen?.ToString("s"),
@@ -698,8 +699,12 @@ public sealed class BambuPrinter : PrinterLink
 
     // ---------------------------------------------------------------- Befehle
 
+    /// <summary>Fragt die Nachricht nur den Stand ab? Alles andere ändert etwas am Drucker.</summary>
+    public static bool OnlyAsks(JsonObject msg) => msg.All(kv => kv.Key is "pushing" or "info");
+
     private async Task Send(JsonObject msg)
     {
+        if (Config.ReadOnly && !OnlyAsks(msg)) throw new PrinterStorage.RejectedException("Für diesen Drucker ist „Nur mitlesen“ eingestellt. Befehle gehen erst mit „Mitlesen und steuern“.");
         if (!_client.IsConnected) throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
         foreach (var kv in msg)
             if (kv.Value is JsonObject inner && !inner.ContainsKey("sequence_id"))

@@ -13,6 +13,8 @@
   let { printerId, tray, onclose }: { printerId: string; tray: TrayState; onclose: () => void } = $props()
 
   let query = $state('')
+  // Nur mitlesen: ans Fach lässt sich nichts senden
+  const control = $derived(app.printers[printerId]?.caps.control !== false)
   let push = $state(!tray.rfid && !tray.manual)
   let chosen = $state<string | null>(tray.spoolId)
 
@@ -37,7 +39,8 @@
   const isDefault = $derived(live.caliIdx == null || live.caliIdx < 0)
   const linked = $derived(!!chosen && chosen === tray.spoolId)
   const kModeText = $derived(
-    app.data.settings.kMode === 'off' ? t('Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).')
+    !control ? t('Dieser Drucker wird nur mitgelesen, der K-Wert im Fach bleibt, wie er ist.')
+    : app.data.settings.kMode === 'off' ? t('Beim Übernehmen wird kein K-Wert gesetzt (unter Einstellungen → Druck und Verbrauch ausgeschaltet).')
     : !stored ? t('Ohne gespeicherten Wert bleibt der K-Wert im Fach, wie er ist.')
     : app.data.settings.kMode === 'select' && stored.caliIdx != null ? t('Beim Übernehmen wählt die App das Kalibrierprofil {n} im Drucker.', { n: stored.caliIdx })
     : t('Beim Übernehmen schreibt die App den gespeicherten Wert direkt ins Fach.'),
@@ -52,8 +55,11 @@
     await app.run('printer.applyK', { id: printerId, slot: tray.slot }, t('K-Wert ans Fach gesendet'))
   }
 
+  // In ein leeres Fach geht die Zuordnung nur zusammen mit dem Senden
+  const blocked = $derived(!control && tray.empty && !tray.manual && !!chosen)
   async function save() {
-    const r = await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: push && !!chosen }, chosen ? t('Spule zugeordnet') : t('Zuordnung entfernt'))
+    if (blocked) return
+    const r = await app.run('printer.linkTray', { id: printerId, slot: tray.slot, spoolId: chosen, push: control && push && !!chosen }, chosen ? t('Spule zugeordnet') : t('Zuordnung entfernt'))
     if (r !== undefined) onclose()
   }
 
@@ -117,13 +123,15 @@
       </div>
       <div class="kact">
         {#if linked && trayK != null}<button class="btn sm" onclick={learnK} title={t('Den Wert aus dem Fach an der Spule speichern')}>{t('An Spule merken')}</button>{/if}
-        {#if linked && stored}<button class="btn sm" onclick={applyK} title={t('Den gespeicherten Wert jetzt ins Fach senden')}>{t('Ins Fach senden')}</button>{/if}
+        {#if linked && stored && control}<button class="btn sm" onclick={applyK} title={t('Den gespeicherten Wert jetzt ins Fach senden')}>{t('Ins Fach senden')}</button>{/if}
       </div>
       <p class="faint small kfoot">{kModeText}</p>
     </div>
   {/if}
   {#if tray.manual}
     <!-- nichts zu senden -->
+  {:else if !control && !tray.rfid}
+    <p class="faint small pushc">{tray.empty ? t('Bitte die Spule zuerst einlegen und am Drucker angeben, was es ist. Das Programm liest hier nur mit.') : t('Die Zuordnung gilt nur hier. Was im Fach liegt, gibst du am Drucker an, das Programm liest nur mit.')}</p>
   {:else if !tray.rfid && !tray.empty}
     <label class="check pushc"><input type="checkbox" bind:checked={push} /><span>{t('Material, Farbe und Temperatur ans AMS senden, damit der Drucker das Fach richtig kennt')}</span></label>
   {:else if !tray.rfid && tray.empty}
@@ -134,7 +142,7 @@
     {#if !tray.manual && !tray.empty && !known}<button class="btn ghost" onclick={createFromTray}><Icon name="plus" size={16} /> {t('Als neue Spule anlegen')}</button>{/if}
     <span class="grow"></span>
     <button class="btn ghost" onclick={onclose}>{t('Abbrechen')}</button>
-    <button class="btn primary" onclick={save}>{t('Übernehmen')}</button>
+    <button class="btn primary" disabled={blocked} onclick={save}>{t('Übernehmen')}</button>
   {/snippet}
 </Modal>
 
