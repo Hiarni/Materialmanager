@@ -99,6 +99,16 @@ public sealed class PrinterHttp : IDisposable
         return b.Uri;
     }
 
+    /// <summary>Mehr liest das Programm nicht in den Speicher (Dateien gehen gleich auf die Platte).</summary>
+    public const int MaxAnswer = 32_000_000;
+
+    /// <summary>Lädt eine Antwort ganz in den Speicher, aber nie mehr als <see cref="MaxAnswer"/>.</summary>
+    public static async Task Buffer(HttpContent content, CancellationToken ct)
+    {
+        try { await content.LoadIntoBufferAsync(MaxAnswer, ct); }
+        catch (HttpRequestException ex) { throw new IOException(ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded ? "Die Antwort ist zu groß. Bitte die Adresse prüfen." : ex.Message, ex); }
+    }
+
     /// <summary>Pfad für eine Adresse, jeder Teil für sich verschlüsselt.</summary>
     public static string Escape(string path) => string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
 
@@ -127,9 +137,12 @@ public sealed class PrinterHttp : IDisposable
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             limit.CancelAfter(TimeSpan.FromSeconds(30));
-            try { text = await r.Content.ReadAsStringAsync(limit.Token); }
+            try
+            {
+                await Buffer(r.Content, limit.Token);
+                text = await r.Content.ReadAsStringAsync(limit.Token);
+            }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Keine Antwort vom Drucker."); }
-            catch (HttpRequestException ex) { throw new IOException(ex.Message, ex); }
         }
         if (text.Length == 0) return null;
         try { return JsonNode.Parse(text); }
@@ -140,7 +153,8 @@ public sealed class PrinterHttp : IDisposable
     /// <param name="body">Baut den Inhalt; wird nach einer Anmelde-Aufforderung ein zweites Mal gerufen.</param>
     public async Task<HttpResponseMessage> Send(HttpMethod method, string path, Func<HttpContent>? body, Action<HttpRequestHeaders>? headers, TimeSpan limit, CancellationToken ct)
     {
-        var uri = new Uri(Base, path.TrimStart('/'));
+        // Adressen vom Drucker selbst enthalten einen Unterpfad (http://server/prusa/) schon
+        var uri = new Uri(Base, Base.AbsolutePath.Length > 1 && path.StartsWith(Base.AbsolutePath, StringComparison.Ordinal) ? path : path.TrimStart('/'));
         for (var again = false; ; again = true)
         {
             using var req = new HttpRequestMessage(method, uri);
@@ -187,6 +201,7 @@ public sealed class PrinterHttp : IDisposable
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(5));
+            await Buffer(r.Content, limit.Token);
             var text = await r.Content.ReadAsStringAsync(limit.Token);
             // Moonraker: error.message, OctoPrint: error, PrusaLink: title und text
             var n = text.StartsWith('{') ? JsonNode.Parse(text) as JsonObject : null;
@@ -278,7 +293,9 @@ public sealed class FileUpload : HttpContent
             form.Add(c);
         }
         var file = new FileUpload(path, progress, stall);
-        file.Headers.ContentDisposition = new("form-data") { Name = "\"file\"", FileName = $"\"{name}\"" };
+        // Selbst gesetzt und als UTF-8 geschickt: .NET macht aus Umlauten sonst „=?utf-8?B?…?=“
+        file.Headers.TryAddWithoutValidation("Content-Disposition", $"form-data; name=\"file\"; filename=\"{name}\"");
+        form.HeaderEncodingSelector = (_, _) => Encoding.UTF8;
         form.Add(file);
         return form;
     }
@@ -313,6 +330,7 @@ public abstract class RemoteStore(PrinterConfig cfg) : IDisposable
         try
         {
             using var r = await Http.Send(method, path, () => body(stall), headers, TimeSpan.FromHours(6), stall.Token);
+            await PrinterHttp.Buffer(r.Content, stall.Token);
             var text = await r.Content.ReadAsStringAsync(stall.Token);
             return text.StartsWith('{') ? JsonNode.Parse(text) : null;
         }

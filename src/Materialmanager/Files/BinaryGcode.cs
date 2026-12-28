@@ -7,7 +7,7 @@ namespace Materialmanager.Files;
 /// dahinter wird nicht gelesen. Aufbau: github.com/prusa3d/libbgcode, doc/specifications.md.</summary>
 public static class BinaryGcode
 {
-    private const int MaxBlock = 16_000_000;
+    private const int MaxBlock = 16_000_000, MaxTotal = 32_000_000, MaxBlocks = 500;
 
     public sealed record Block(int Type, byte[] Data, int Format, int Width, int Height);
 
@@ -22,7 +22,8 @@ public static class BinaryGcode
             if (!r.ReadBytes(4).AsSpan().SequenceEqual("GCDE"u8)) throw new InvalidDataException("Keine gültige .bgcode-Datei.");
             r.ReadUInt32();
             var checksum = r.ReadUInt16() == 1 ? 4 : 0;
-            while (fs.Position + 8 <= fs.Length)
+            var total = 0L;
+            while (fs.Position + 8 <= fs.Length && blocks.Count < MaxBlocks)
             {
                 int type = r.ReadUInt16(), compression = r.ReadUInt16();
                 if (type == 1) break;   // ab hier nur noch G-Code
@@ -31,6 +32,10 @@ public static class BinaryGcode
                 if (type == 5) (format, width, height) = (r.ReadUInt16(), r.ReadUInt16(), r.ReadUInt16());
                 else r.ReadUInt16();
                 if (stored > MaxBlock || size > MaxBlock) break;
+                // Nur, was hier jemand liest: 2 Slicer, 3 Drucker, 4 Druck, 5 Vorschau
+                if (type is < 2 or > 5) { fs.Seek(stored + checksum, SeekOrigin.Current); continue; }
+                // Eine kleine Datei könnte sich sonst auf mehrere GB entpacken
+                if ((total += size) > MaxTotal) break;
                 var raw = r.ReadBytes((int)stored);
                 if (raw.Length < stored) break;
                 fs.Seek(checksum, SeekOrigin.Current);

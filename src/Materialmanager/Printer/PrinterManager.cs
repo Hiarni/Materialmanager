@@ -1705,13 +1705,13 @@ public sealed class PrinterManager : IAsyncDisposable
     public ScheduledPrint Schedule(ScheduledPrint sp)
     {
         if (!File.Exists(sp.Path)) throw new InvalidOperationException("Die Datei gibt es nicht mehr.");
-        Get(sp.PrinterId);
         if (!DateTime.TryParse(sp.At, out var at)) throw new InvalidOperationException("Die Startzeit ist ungültig.");
         if (at < DateTime.Now.AddMinutes(-1)) throw new InvalidOperationException("Die Startzeit liegt in der Vergangenheit.");
         sp.Id = Now.Id();
         sp.At = Now.Iso(at);
         // Material je Fach merken, damit ein inzwischen getauschtes Fach den Druck nicht verdirbt
-        var trays = _printers.TryGetValue(sp.PrinterId, out var pr) ? pr.Status().Ams.SelectMany(a => a.Trays).Concat(pr.Status().External).ToList() : [];
+        var now = StatusOf(Get(sp.PrinterId));   // mit den von Hand zugeordneten Spulen
+        var trays = now.Ams.SelectMany(a => a.Trays).Concat(now.External).ToList();
         sp.SlotTypes = sp.Slots.Select(s => s == null ? null : trays.FirstOrDefault(t => t.Slot == s && !t.Empty)?.Type).ToList();
         sp.State = "waiting";
         sp.SentAt = null;

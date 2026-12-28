@@ -213,6 +213,7 @@ public sealed class CameraStream : IDisposable
                 {
                     using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     limit.CancelAfter(TimeSpan.FromSeconds(15));
+                    await PrinterHttp.Buffer(r.Content, limit.Token);
                     Show(await r.Content.ReadAsByteArrayAsync(limit.Token));
                     missed = 0;
                 }

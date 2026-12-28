@@ -246,6 +246,43 @@ public class OtherPrinterTests
         Assert.Contains(web.Seen, q => q.Body.Contains("M220 S125"));
     }
 
+    [Fact]
+    public async Task UploadKeepsUmlautsInTheName()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "mm-" + Guid.NewGuid().ToString("N") + ".gcode");
+        try
+        {
+            await File.WriteAllTextAsync(file, "G28\n");
+            using var form = FileUpload.Form(file, "Lüfter groß.gcode", null, null, ("print", "false"));
+            var body = Encoding.UTF8.GetString(await form.ReadAsByteArrayAsync());
+            Assert.Contains("Content-Disposition: form-data; name=\"file\"; filename=\"Lüfter groß.gcode\"\r\n", body);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task AnAddressWithAPathIsNotDoubled()
+    {
+        using var web = new FakePrinter(_ => (200, "{}"));
+        using var http = new PrinterHttp(Cfg("prusalink", web.Address + "/prusa"));
+        foreach (var path in new[] { "api/a", "/api/b", "/prusa/api/c", "/prusage/d" }) await http.Get(path);
+        Assert.Equal(["/prusa/api/a", "/prusa/api/b", "/prusa/api/c", "/prusa/prusage/d"], web.Seen.Select(q => q.Path));
+    }
+
+    [Fact]
+    public async Task AnEndlessAnswerIsRefused()
+    {
+        using var web = new FakePrinter(_ => (200, new string('x', PrinterHttp.MaxAnswer + 1)));
+        using var http = new PrinterHttp(Cfg("octoprint", web.Address));
+        Assert.Contains("zu groß", (await Assert.ThrowsAsync<IOException>(() => http.Get("api/job"))).Message);
+        var cfg = Cfg("moonraker", "http://localhost:9");
+        var said = new TaskCompletionSource<string>();
+        using var cam = new CameraStream(cfg, "http", null, null, new CameraSource(null, web.Address + "/live.mp4"));
+        cam.Failed += e => said.TrySetResult(e);
+        cam.Start();
+        Assert.Contains("zu groß", await said.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     // ---------------------------------------------------------------- Ganzer Druck mit Buchung
 
     /// <summary>Klipper-Drucker, dessen Druck man von außen weiterschaltet.</summary>
@@ -345,6 +382,28 @@ public class OtherPrinterTests
             await run(store, m);
         }
         finally { store.Dispose(); Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task APlannedPrintNoticesAnotherSpool()
+    {
+        using var k = new KlipperJob();
+        await WithManager(k, async (store, m) =>
+        {
+            await Task.CompletedTask;
+            store.Write(d => d.Spools.Add(new Spool { Id = "petg", Material = "PETG" }));
+            var file = Path.Combine(Path.GetTempPath(), "mm-" + Guid.NewGuid().ToString("N") + ".gcode");
+            File.WriteAllText(file, "G28\n");
+            try
+            {
+                var sp = m.Schedule(new ScheduledPrint { PrinterId = "p", Path = file, At = Now.Iso(DateTime.Now.AddHours(1)), Slots = ["ext:0"] });
+                Assert.Equal(["PLA"], sp.SlotTypes);
+                Assert.Null(PrinterManager.SlotMismatch(sp, m.All()[0]));
+                store.Write(d => d.SlotLinks.Single(l => l.PrinterId == "p").SpoolId = "petg");
+                Assert.Contains("PETG", PrinterManager.SlotMismatch(sp, m.All()[0]));
+            }
+            finally { File.Delete(file); }
+        });
     }
 
     [Fact]
@@ -717,6 +776,24 @@ public class OtherPrinterTests
     }
 
     [Fact]
+    public void ABinaryGcodeBombIsCutOff()
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write("GCDE"u8); w.Write(1u); w.Write((ushort)0);
+        void Zeros(int type, int size)
+        {
+            using var o = new MemoryStream();
+            using (var z = new ZLibStream(o, CompressionLevel.Fastest, true)) z.Write(new byte[size]);
+            w.Write((ushort)type); w.Write((ushort)1); w.Write((uint)size); w.Write((uint)o.Length); w.Write((ushort)0); w.Write(o.ToArray());
+        }
+        Zeros(0, 15_000_000);   // Sorte, die niemand braucht: übergangen
+        for (var i = 0; i < 6; i++) Zeros(2, 15_000_000);
+        var head = WithFile(".bgcode", ms.ToArray(), BinaryGcode.Head);
+        Assert.Equal((2, 30_000_000), (head.Count, head.Sum(b => b.Data.Length)));
+    }
+
+    [Fact]
     public void CuraNamesOnlyTheLength()
     {
         var info = WithFile(".gcode", Encoding.UTF8.GetBytes(";FLAVOR:Marlin\n;TIME:3600\n;Filament used: 4.0m\n;Layer height: 0.2\nG28\n"), f => ModelReader.Read(f));
@@ -772,6 +849,7 @@ public class OtherPrinterTests
         var cfg = Cfg("moonraker", "http://drucker-eva.local");
         var text = new Scrubber(cfg).Clean(J("""{"status":{"print_stats":{"filename":"Geschenk Eva.gcode"},"exclude_object":{"current_object":"Evas_Teil","objects":[{"name":"Evas_Teil"}],"excluded_objects":["Evas_Teil"]}},"note":"http://drucker-eva.local geheim"}"""))!.ToJsonString();
         foreach (var secret in new[] { "Geschenk", "Evas_Teil", "drucker-eva", "geheim" }) Assert.DoesNotContain(secret, text);
+        Assert.DoesNotContain("eva.muster", new Scrubber(Cfg("octoprint")).Clean(J("""{"job":{"user":"eva.muster"}}"""))!.ToJsonString());
         // Bei Bambu ist „name“ auch der Name eines Bauteils und muss lesbar bleiben
         Assert.Contains("ota", new Scrubber(new PrinterConfig()).Clean(J("""{"name":"ota"}"""))!.ToJsonString());
     }

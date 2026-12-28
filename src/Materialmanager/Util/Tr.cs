@@ -53,6 +53,7 @@ public static class Tr
         ["Das kann dieser Drucker über seine Verbindung nicht."] = "This printer cannot do that over its connection.",
         ["Diesen Namen gibt es im Netzwerk nicht. Bitte die IP-Adresse eintragen."] = "This name does not exist on the network. Please enter the IP address.",
         ["Der Drucker ist unter dieser Adresse nicht erreichbar. Adresse, Port und Netzwerk prüfen."] = "The printer cannot be reached at this address. Check address, port and network.",
+        ["Die Antwort ist zu groß. Bitte die Adresse prüfen."] = "The reply is too large. Please check the address.",
         ["Keine Antwort vom Drucker."] = "No reply from the printer.",
         ["Keine Antwort vom Drucker. Adresse prüfen und ob er eingeschaltet ist."] = "No reply from the printer. Check the address and whether it is turned on.",
         ["Unter dieser Adresse antwortet etwas anderes. Bitte Drucksystem, Adresse und Port prüfen."] = "Something else answers at this address. Please check system, address and port.",

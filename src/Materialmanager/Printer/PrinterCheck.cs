@@ -67,7 +67,7 @@ public sealed class Scrubber
                 if (key == "excluded_objects" || _web && key == "current_object") return Name(v.ToString());
                 var isText = v.TryGetValue<string>(out var text);
                 text ??= v.ToJsonString();
-                if (Drop.Contains(key)) return text is "" or "0" ? v.DeepClone() : "***";
+                if (Drop.Contains(key) || _web && key == "user") return text is "" or "0" ? v.DeepClone() : "***";
                 if (Serials.Contains(key)) return Placeholder("SN", text) ?? v.DeepClone();
                 if (Ids.Contains(key)) return Placeholder("ID", text) ?? v.DeepClone();
                 // „param“ trägt meist Befehle, bei „gcode_file“ aber den Pfad der Datei
