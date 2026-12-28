@@ -489,7 +489,8 @@ public sealed class PrinterManager : IAsyncDisposable
         lock (_jobGate)
         {
             var (running, runningName, runningPct, storedSeen) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
-                ? (rj.Id, rj.Name, rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin, rj.SeenPaused)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
+                // Bis 1.3.0 stand bei Klipper der Fortschritt nach Zeit am Druck: nicht mit der Dateistelle vergleichen
+                ? (rj.Id, rj.Name, st.Kind == "moonraker" && rj.PercentOfFile != true ? null : rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin, rj.SeenPaused)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
             var runningId = running;
             // Letzte Meldung zum laufenden Druck und Zeitpunkt dieser Meldung (nach dem Aufwachen kommt erst der alte Stand)
             Sighting? lastSeen = running != null && _seen.TryGetValue(running, out var inMem) ? inMem : storedSeen;
@@ -538,7 +539,7 @@ public sealed class PrinterManager : IAsyncDisposable
                     _store.WriteQuiet(d =>
                     {
                         if (d.Jobs.FirstOrDefault(j => j.Id == jid) is not { } j) return;
-                        j.Percent = pct; j.SeenAt = at; j.SeenRemainingMin = rem; j.SeenPaused = paused;
+                        j.Percent = pct; j.PercentOfFile = true; j.SeenAt = at; j.SeenRemainingMin = rem; j.SeenPaused = paused;
                     });
                 }
                 // Erst ab der ersten Schicht: davor (Aufheizen, Kalibrieren) steht oft noch das Fach vom vorigen Druck drin. Nicht in der
@@ -570,12 +571,12 @@ public sealed class PrinterManager : IAsyncDisposable
                 runningName = w.Status.File;
                 var wid = running;
                 // In der Vorbereitung bleibt der Wert am Druck: 0 beim neuen, der alte Stand beim fortgesetzten
-                if (w.Status.Stage is "RUNNING" or "PAUSE") _store.WriteQuiet(d => { if (d.Jobs.FirstOrDefault(j => j.Id == wid) is { } j) j.Percent = w.Status.Percent; });
+                if (w.Status.Stage is "RUNNING" or "PAUSE") _store.WriteQuiet(d => { if (d.Jobs.FirstOrDefault(j => j.Id == wid) is { } j) (j.Percent, j.PercentOfFile) = (w.Status.Percent, true); });
                 runningPct = _store.Read(d => d.Jobs.FirstOrDefault(j => j.Id == wid)?.Percent);
             }
             if (!printing && running != null)
             {
-                var result = Plan(true, runningName, runningPct, st).FinishAs ?? EndResult(st);
+                var result = Plan(true, runningName, runningPct, st, lastSeen, reportAt).FinishAs ?? EndResult(st);
                 Finish(running, result, st, out var late);
                 // Spät erkannt (PC schlief, Drucker war aus): das Teil ist längst abgekühlt
                 if (result == "finished" && !late && _store.Read(d => d.Settings.CoolNotify)) _coolWatch[st.Id] = (DateTime.Now, runningName ?? st.File);
@@ -723,9 +724,11 @@ public sealed class PrinterManager : IAsyncDisposable
         // Ende einer anderen Datei (in der Lücke am Drucker oder per Handy gedruckt): deren Ergebnis gilt nicht für unseren Druck
         // (kurz vor Schluss zuletzt gesehen: fertig, wie bei einem neuen Durchlauf derselben Datei)
         if (OtherFile(runningName, st)) return (runningPct >= 95 ? "finished" : "cancelled", false);
-        // „Bereit“ statt „fertig“: nur Bambu Lab meldet „fertig“ bis zum nächsten Druck. Bei den anderen ist es weg, sobald man
-        // das Ende am Display bestätigt; einen Abbruch melden sie eigens
-        return (st.Stage == "IDLE" && st.Kind != "bambu" && runningPct >= 95 ? "finished" : EndResult(st), false);
+        // „Bereit“ statt „fertig“: bei Klipper und PrusaLink ist „fertig“ weg, sobald man das Ende am Display bestätigt; einen
+        // Abbruch melden sie eigens. Bambu Lab und OctoPrint bleiben bei „fertig“, dort heißt „bereit“ abgebrochen.
+        // Nach einer Lücke kann auch der Strom weg gewesen sein: dann entscheidet AfterGap (oder der Nutzer)
+        var confirmed = st.Stage == "IDLE" && st.Kind is "moonraker" or "prusalink" && runningPct >= 95 && !LateEnd(reportAt ?? DateTime.Now, seen);
+        return (confirmed ? "finished" : EndResult(st), false);
     }
 
     /// <summary>Meldet der Drucker eine andere Datei als die des laufenden Drucks? Ohne Dateinamen gilt es als dieselbe.</summary>
@@ -1285,7 +1288,12 @@ public sealed class PrinterManager : IAsyncDisposable
             if (job.StartSlots is { } chosen && f.Id - 1 >= 0 && f.Id - 1 < chosen.Count) slot = chosen[f.Id - 1];
             // Fremd gestartet: das Fach, das der Drucker meldet (der alte Wert eines vorigen Drucks fällt am Material auf), sonst raten
             if (slot == null && mapping.ElementAtOrDefault(f.Id - 1) is { } mapped && trays.Any(t => t.Slot == mapped && SameType(t.Type, f.Type))) slot = mapped;
-            if (slot == null) jf.Guessed = (slot = BestTray(trays, f, used)?.Slot) != null;
+            if (slot == null)
+            {
+                slot = BestTray(trays, f, used)?.Slot;
+                // Ein einziger Platz und das Material passt: da gibt es nichts zu raten, egal welche Nummer das Filament in der Datei hat
+                jf.Guessed = slot != null && !(trays.Count == 1 && trays[0].Manual && SameType(trays[0].Type, f.Type));
+            }
             if (slot != null)
             {
                 used.Add(slot);

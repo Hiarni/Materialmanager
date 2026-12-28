@@ -378,10 +378,11 @@ public class OtherPrinterTests
         finally { store.Dispose(); Directory.Delete(dir, true); }
     }
 
-    private static async Task WithManager(KlipperJob k, Func<Store, PrinterManager, Task> run)
+    private static async Task WithManager(KlipperJob k, Func<Store, PrinterManager, Task> run, Action<AppData>? prepare = null)
     {
         var dir = Directory.CreateTempSubdirectory("mm-q-").FullName;
         var store = StoreFor(k, dir);
+        if (prepare != null) store.Write(prepare);
         try
         {
             using var lib = new Library(store);
@@ -488,8 +489,62 @@ public class OtherPrinterTests
     [InlineData("moonraker", 97, "finished")]
     [InlineData("prusalink", 60, "cancelled")]
     [InlineData("bambu", 97, "cancelled")]       // meldet „fertig“ bis zum nächsten Druck
-    public void ReadyShortlyBeforeTheEndMeansFinished(string kind, int percent, string expected) =>
-        Assert.Equal((expected, false), PrinterManager.Plan(true, "a", percent, new PrinterStatus { Kind = kind, Stage = "IDLE" }));
+    [InlineData("octoprint", 97, "cancelled")]   // steht nach dem Ende bei 100 %, nach einem Abbruch bei 0
+    [InlineData("moonraker", 97, "cancelled", 30)]   // nach einer Lücke: vielleicht Stromausfall, AfterGap entscheidet
+    public void ReadyShortlyBeforeTheEndMeansFinished(string kind, int percent, string expected, int minutesAgo = 0)
+    {
+        var now = DateTime.Now;
+        Assert.Equal((expected, false), PrinterManager.Plan(true, "a", percent, new PrinterStatus { Kind = kind, Stage = "IDLE" }, new(now.AddMinutes(-minutesAgo), 2), now));
+    }
+
+    [Fact]
+    public async Task ALaterFilamentOfTheFileInTheOnlyPlaceIsNotAGuess()
+    {
+        using var k = new KlipperJob { Meta = _ => (200, """{"result":{"estimated_time":200,"filament_weight_total":20.5,"filament_weights":[0,0,20.5],"filament_type":"PLA;PLA;PLA"}}""") };
+        await WithManager(k, async (store, m) =>
+        {
+            (k.File, k.Progress, k.State) = ("Halter.gcode", 0.4, "printing");
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.FileFetched)), "läuft");
+            (k.State, k.Progress) = ("complete", 1);
+            await Until(() => store.Read(d => d.Jobs[0].Booked), "gebucht");
+            Assert.Equal(479.5, store.Read(d => d.Spools[0].Remaining));
+        });
+    }
+
+    [Theory]
+    [InlineData(null, 1)]    // aus 1.3.0: 70 % nach Zeit, in der Datei erst 45 %
+    [InlineData(true, 2)]    // Dateistelle: wirklich ein neuer Durchlauf
+    public async Task AProgressByTimeIsNotComparedWithTheFile(bool? ofFile, int jobs)
+    {
+        using var k = new KlipperJob();
+        (k.File, k.Progress, k.State) = ("Vase.gcode", 0.45, "printing");
+        await WithManager(k, async (store, m) =>
+        {
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.Percent == 45)), "läuft");
+            Assert.Equal(jobs, store.Read(d => d.Jobs.Count));
+        }, d => d.Jobs = [new PrintJob { Id = "alt", Name = "Vase.gcode", PrinterId = "p", Percent = 70, PercentOfFile = ofFile, SeenAt = Now.Iso(DateTime.Now.AddMinutes(-2)), SeenRemainingMin = 40 }]);
+    }
+
+    [Theory]
+    [InlineData(false, 5, 0, 1)]
+    [InlineData(false, 5, 3, 3)]
+    [InlineData(true, 5, 1, 5)]    // die erkannte MMU behält ihre fünf
+    [InlineData(true, 5, 0, 5)]
+    public async Task ThePrinterSaysHowManyPlacesRemain(bool mmu, int before, int after, int expected)
+    {
+        using var web = new FakePrinter(q => q.Path switch
+        {
+            "/api/version" => (200, """{"firmware":"6.1"}"""),
+            "/api/v1/status" => (200, """{"printer":{"state":"IDLE"}}"""),
+            "/api/v1/info" => (200, $$"""{"mmu":{{(mmu ? "true" : "false")}}}"""),
+            _ => (404, "{}"),
+        });
+        await using var p = (HttpPrinter)PrinterLink.Create(Cfg("prusalink", web.Address, before));
+        Assert.Equal(0, p.PlacesWith(Cfg("prusalink", web.Address, after)));   // noch nicht verbunden
+        await Connected(p);
+        Assert.Equal(expected, p.PlacesWith(Cfg("prusalink", web.Address, after)));
+        Assert.Equal(0, p.PlacesWith(Cfg("octoprint", web.Address, after)));
+    }
 
     [Fact]
     public async Task AFileWithoutAmountsIsReadOnlyOnce()
