@@ -444,7 +444,7 @@ public abstract class HttpPrinter : PrinterLink
 
     /// <summary>Wie viele Spulenplätze hätte dieser Drucker mit den Angaben <paramref name="cfg"/>? 0, wenn er es gerade nicht sagen kann.</summary>
     public int PlacesWith(PrinterConfig cfg) =>
-        Link == "online" && Config.Kind == cfg.Kind && Read(RawSnapshot(), cfg) is { Stage: not ("OFFLINE" or "UNKNOWN" or "INIT" or "") } st ? st.External.Count : 0;
+        Link == "online" && Config.Kind == cfg.Kind && Config.Host == cfg.Host && Read(RawSnapshot(), cfg) is { Stage: not ("OFFLINE" or "UNKNOWN" or "INIT" or "") } st ? st.External.Count : 0;
 
     /// <summary>Spulenplätze: so viele, wie der Drucker Düsen hat, oder wie eingestellt (z. B. MMU mit 5).</summary>
     public static List<TrayState> SpoolSlots(PrinterConfig cfg, int tools) =>

@@ -488,9 +488,9 @@ public sealed class PrinterManager : IAsyncDisposable
         var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
         lock (_jobGate)
         {
-            var (running, runningName, runningPct, storedSeen) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
+            var (running, runningName, runningPct, storedSeen, byTime) = _store.Read(d => d.Jobs.FirstOrDefault(j => j.PrinterId == st.Id && j.Result == "running") is { } rj
                 // Bis 1.3.0 stand bei Klipper der Fortschritt nach Zeit am Druck: nicht mit der Dateistelle vergleichen
-                ? (rj.Id, rj.Name, st.Kind == "moonraker" && rj.PercentOfFile != true ? null : rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin, rj.SeenPaused)) : ((string?)null, (string?)null, (int?)null, (Sighting?)null));
+                ? (rj.Id, rj.Name, rj.Percent, StoredSighting(rj.SeenAt, rj.SeenRemainingMin, rj.SeenPaused), st.Kind == "moonraker" && rj.PercentOfFile != true) : ((string?)null, (string?)null, (int?)null, (Sighting?)null, false));
             var runningId = running;
             // Letzte Meldung zum laufenden Druck und Zeitpunkt dieser Meldung (nach dem Aufwachen kommt erst der alte Stand)
             Sighting? lastSeen = running != null && _seen.TryGetValue(running, out var inMem) ? inMem : storedSeen;
@@ -498,7 +498,7 @@ public sealed class PrinterManager : IAsyncDisposable
 
             if (printing && !string.IsNullOrWhiteSpace(st.File))
             {
-                if (running != null && Plan(true, runningName, runningPct, st, lastSeen, reportAt).FinishAs is { } before)
+                if (running != null && Plan(true, runningName, runningPct, st, lastSeen, reportAt, byTime).FinishAs is { } before)
                 {
                     Finish(running, before, st, out _);
                     running = null;
@@ -704,8 +704,9 @@ public sealed class PrinterManager : IAsyncDisposable
         DateTime.TryParse(seenAt, out var at) ? new Sighting(at, remainingMin ?? 0, paused) : null;
 
     /// <summary>Was eine Druckermeldung für den laufenden Druck heißt: beenden (mit welchem Ergebnis) und ob ein neuer beginnt.</summary>
+    /// <param name="byTime">Der gespeicherte Fortschritt zählt anders als der gemeldete: ein kleinerer Wert allein sagt dann nichts.</param>
     public static (string? FinishAs, bool Start) Plan(bool hasRunning, string? runningName, int? runningPct, PrinterStatus st,
-        Sighting? seen = null, DateTime? reportAt = null)
+        Sighting? seen = null, DateTime? reportAt = null, bool byTime = false)
     {
         var printing = st.Stage is "RUNNING" or "PREPARE" or "PAUSE" or "SLICING";
         if (printing && !string.IsNullOrWhiteSpace(st.File))
@@ -714,7 +715,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (hasRunning && OtherFile(runningName, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
             // Gleiche Datei, aber der Fortschritt ist deutlich zurück: während einer Verbindungslücke fertig geworden
             // und neu gestartet. Der Fortschritt eines Drucks sinkt nie.
-            if (hasRunning && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
+            if (hasRunning && !byTime && NewRunOfSameFile(runningPct, st)) return (runningPct >= 95 ? "finished" : "cancelled", true);
             // Gleiche Datei, aber die zuletzt angekündigte Restzeit ist seit über 30 Minuten um: in der Lücke fertig
             // geworden und neu gestartet, auch wenn der Fortschritt dabei nicht weit genug zurückging
             if (hasRunning && OverdueRun(seen, st, reportAt, runningPct)) return ("finished", true);
@@ -771,7 +772,7 @@ public sealed class PrinterManager : IAsyncDisposable
         // Der Fehlschlag einer anderen Datei sagt nichts über unseren Druck: dann entscheidet die Restzeit
         var stale = result != "finished" && LateEnd(now, seen);
         if (stage == "FAILED" && !otherFile) return (result, stale);
-        var flipped = ResultAfterGap(result, seen, now);
+        var flipped = ResultAfterGap(result, seen, now, percent);
         if (flipped != result) return stage != "IDLE" ? (flipped, false) : gapOurs ? (flipped, !otherFile) : (result, true);
         if (result == "cancelled" && percent == 0 && seen == null) return (result, true);
         return (result, stale);
@@ -779,8 +780,8 @@ public sealed class PrinterManager : IAsyncDisposable
 
     /// <summary>„Bereit“, die Restzeit ist um, und zu diesem Druck sagt der Drucker nichts mehr (er war aus): fertig geworden
     /// oder vom Stromausfall abgebrochen? Das weiß nur der Nutzer.</summary>
-    public static bool EndUnseen(string result, string stage, Sighting? seen, DateTime now, bool otherFile) =>
-        !otherFile && stage == "IDLE" && ResultAfterGap(result, seen, now) != result;
+    public static bool EndUnseen(string result, string stage, Sighting? seen, DateTime now, bool otherFile, int? percent = null) =>
+        !otherFile && stage == "IDLE" && ResultAfterGap(result, seen, now, percent) != result;
 
     /// <summary>Antwort auf „Wurde der Druck fertig?“: Ergebnis, Ende und Mengen danach richten.</summary>
     public static void AnswerEndIn(AppData d, PrintJob j, bool finished)
@@ -828,9 +829,9 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>„Bereit“ nach einer Lücke: war die Restzeit um, ist der Druck fertig. Nicht, wenn er zuletzt pausiert war:
-    /// in der Pause läuft die Restzeit nicht ab.</summary>
-    public static string ResultAfterGap(string result, Sighting? seen, DateTime now) =>
-        result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && s.RemainingMin > 0 && !s.Paused
+    /// in der Pause läuft die Restzeit nicht ab. Restzeit 0 heißt „unbekannt“, außer ganz am Schluss (End-Makro).</summary>
+    public static string ResultAfterGap(string result, Sighting? seen, DateTime now, int? percent = null) =>
+        result == "cancelled" && seen is { } s && now - s.At > TimeSpan.FromMinutes(10) && (s.RemainingMin > 0 || percent >= 95) && !s.Paused
             && s.At.AddMinutes(s.RemainingMin) <= now ? "finished" : result;
 
     /// <summary>Die laufende Meldung kommt mehr als 30 Minuten nach dem zuletzt angekündigten Ende: ein neuer Durchlauf.
@@ -1291,8 +1292,9 @@ public sealed class PrinterManager : IAsyncDisposable
             if (slot == null)
             {
                 slot = BestTray(trays, f, used)?.Slot;
-                // Ein einziger Platz und das Material passt: da gibt es nichts zu raten, egal welche Nummer das Filament in der Datei hat
-                jf.Guessed = slot != null && !(trays.Count == 1 && trays[0].Manual && SameType(trays[0].Type, f.Type));
+                // Der Drucker hat nur einen Platz und das Material passt: da gibt es nichts zu raten, egal welche Nummer das Filament
+                // in der Datei hat. Alle Plätze zählen, auch leere: bei einer MMU mit einer Spule kann es ein anderer gewesen sein
+                jf.Guessed = slot != null && !(st.Ams.Count == 0 && st.External is [{ Manual: true } only] && SameType(only.Type, f.Type));
             }
             if (slot != null)
             {
@@ -1507,7 +1509,7 @@ public sealed class PrinterManager : IAsyncDisposable
         var other = OtherFile(_store.Read(d => d.Jobs.FirstOrDefault(x => x.Id == jobId)?.Name), st);
         // Nach einem Programmneustart erst beim Ende gesehen: neuere Firmware nennt die Fächer auch dort noch
         if (!other && st.Mapping.Any(x => x != null)) _mapping.TryAdd(jobId, st.Mapping);
-        var open = EndUnseen(result, st.Stage, seen, now, other);
+        var open = EndUnseen(result, st.Stage, seen, now, other, storedPct);
         (result, var askShare) = AfterGap(result, st.Stage, storedPct, seen, gapOurs, now, other);
         late = LateEnd(now, seen);
         var lateEnd = late;

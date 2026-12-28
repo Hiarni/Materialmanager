@@ -511,6 +511,43 @@ public class OtherPrinterTests
         });
     }
 
+    [Fact]
+    public async Task TheOnlySpoolOfSeveralPlacesIsStillAGuess()
+    {
+        using var k = new KlipperJob { Meta = _ => (200, """{"result":{"estimated_time":200,"filament_weight_total":20.5,"filament_weights":[0,0,20.5],"filament_type":"PLA;PLA;PLA"}}""") };
+        await WithManager(k, async (store, m) =>
+        {
+            var asked = false;
+            m.Notify += (ev, _) => asked |= ev == "job.review";
+            (k.File, k.Progress, k.State) = ("Halter.gcode", 0.4, "printing");
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.FileFetched)), "läuft");
+            (k.State, k.Progress) = ("complete", 1);
+            await Until(() => asked, "nachgefragt");
+            Assert.Equal((false, 500.0), store.Read(d => (d.Jobs.Single().Booked, d.Spools[0].Remaining)));
+        }, d => d.Printers[0].Slots = 5);
+    }
+
+    [Fact]
+    public async Task AFinishedMacroBeforeAGapIsAskedAbout()
+    {
+        using var k = new KlipperJob();   // „bereit“, das Ende ist am Display schon bestätigt
+        await WithManager(k, async (store, m) =>
+        {
+            await Until(() => store.Read(d => d.Jobs[0].Result != "running"), "beendet");
+            Assert.True(store.Read(d => d.Jobs[0].EndOpen));
+        }, d => d.Jobs = [new PrintJob { Id = "alt", Name = "Vase.gcode", PrinterId = "p", Percent = 100, PercentOfFile = true, SeenAt = Now.Iso(DateTime.Now.AddMinutes(-30)), SeenRemainingMin = 0 }]);
+    }
+
+    [Fact]
+    public void AProgressByTimeStillShowsAnOverdueOrFinishedPrint()
+    {
+        var now = DateTime.Now;
+        PrinterStatus Runs(string file, int pct) => new() { Kind = "moonraker", Stage = "RUNNING", File = file, Percent = pct };
+        Assert.Equal((null, false), PrinterManager.Plan(true, "a", 70, Runs("a", 45), new(now.AddMinutes(-2), 40), now, byTime: true));
+        Assert.Equal(("finished", true), PrinterManager.Plan(true, "a", 60, Runs("a", 10), new(now.AddHours(-10), 120), now, byTime: true));
+        Assert.Equal(("finished", true), PrinterManager.Plan(true, "a", 97, Runs("b", 5), new(now.AddMinutes(-2), 1), now, byTime: true));
+    }
+
     [Theory]
     [InlineData(null, 1)]    // aus 1.3.0: 70 % nach Zeit, in der Datei erst 45 %
     [InlineData(true, 2)]    // Dateistelle: wirklich ein neuer Durchlauf
@@ -544,6 +581,7 @@ public class OtherPrinterTests
         await Connected(p);
         Assert.Equal(expected, p.PlacesWith(Cfg("prusalink", web.Address, after)));
         Assert.Equal(0, p.PlacesWith(Cfg("octoprint", web.Address, after)));
+        Assert.Equal(0, p.PlacesWith(Cfg("prusalink", "http://anderer.local", after)));
     }
 
     [Fact]
