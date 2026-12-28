@@ -143,6 +143,7 @@ public sealed class BambuPrinter : IAsyncDisposable
     private long _seq;
     private Task? _loop;
     private DateTime _lastPushall = DateTime.MinValue;
+    private int _detailTries;
 
     public PrinterConfig Config { get; private set; }
     public string Link { get; private set; } = "off";
@@ -284,7 +285,9 @@ public sealed class BambuPrinter : IAsyncDisposable
             }
             missing = LacksDetails(_raw["print"] as JsonObject);
         }
-        askAll |= missing && DateTime.UtcNow - _lastPushall > TimeSpan.FromSeconds(30);
+        // Höchstens dreimal: vielleicht kennt der Drucker die Angaben selbst nicht
+        if (!missing) _detailTries = 0;
+        else if (_detailTries < 3 && DateTime.UtcNow - _lastPushall > TimeSpan.FromSeconds(30)) { _detailTries++; askAll = true; }
         LastSeen = DateTime.Now;
         if (Link != "online") SetLink("online", null);
         try { Received?.Invoke(this, text); }

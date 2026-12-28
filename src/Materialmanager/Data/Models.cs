@@ -78,8 +78,10 @@ public sealed class PaEntry
     /// <summary>Der passende Wert: von Hand vor gelernt, dann genau diese Seite vor „beide“. Ohne gefragte Seite zählt die Hauptdüse.</summary>
     public static PaEntry? Find(List<PaEntry> list, string printerId, string nozzle, int? extruder)
     {
-        return list.Where(x => x.PrinterId == printerId && x.Nozzle == nozzle && (extruder == null || x.Extruder == null || x.Extruder == extruder))
-            .OrderByDescending(x => x.Source == "manual").ThenByDescending(x => x.Extruder == extruder).ThenBy(x => x.Extruder ?? -1).FirstOrDefault();
+        var fit = list.Where(x => x.PrinterId == printerId && x.Nozzle == nozzle);
+        return extruder == null
+            ? fit.OrderBy(x => x.Extruder ?? -1).FirstOrDefault()
+            : fit.Where(x => x.Extruder == null || x.Extruder == extruder).OrderByDescending(x => x.Source == "manual").ThenByDescending(x => x.Extruder == extruder).FirstOrDefault();
     }
 
     /// <summary>Den gemeldeten Wert ausdrücklich übernehmen, auch statt eines von Hand eingetragenen. Galt der für beide Seiten, bleibt er der anderen.</summary>
@@ -88,8 +90,14 @@ public sealed class PaEntry
         list.RemoveAll(x => x.PrinterId == e.PrinterId && x.Nozzle == e.Nozzle && x.Extruder == e.Extruder);
         if (e.Extruder is int side && list.FirstOrDefault(x => x.PrinterId == e.PrinterId && x.Nozzle == e.Nozzle && x.Extruder == null && x.Source == "manual") is { } both)
         {
-            list.RemoveAll(x => x.PrinterId == e.PrinterId && x.Nozzle == e.Nozzle && x.Extruder == 1 - side && x.Source != "manual");
-            both.Extruder = 1 - side;
+            // Hat die andere Seite schon einen eigenen von Hand, gilt der weiter
+            var other = list.FirstOrDefault(x => x.PrinterId == e.PrinterId && x.Nozzle == e.Nozzle && x.Extruder == 1 - side);
+            if (other?.Source == "manual") list.Remove(both);
+            else
+            {
+                if (other != null) list.Remove(other);
+                both.Extruder = 1 - side;
+            }
         }
         Learn(list, e);
     }

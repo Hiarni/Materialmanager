@@ -834,7 +834,11 @@ public sealed class TrackPlanTests
         PaEntry.Replace(pa, E(0, 0.025));
         Assert.Equal((0.025, 0.04, 2), (PaEntry.Find(pa, "p", "0.4", 0)!.K, PaEntry.Find(pa, "p", "0.4", 1)!.K, pa.Count));
         // Ohne gefragte Seite (Profil für Bambu Studio): die Hauptdüse
-        Assert.Equal(0.02, PaEntry.Find([E(1, 0.03), E(0, 0.02)], "p", "0.4", null)!.K);
+        Assert.Equal(0.02, PaEntry.Find([E(1, 0.03, "manual"), E(0, 0.02)], "p", "0.4", null)!.K);
+        // Links hat schon einen eigenen Wert von Hand: der bleibt, wenn rechts der Drucker übernommen wird
+        pa = [E(null, 0.04, "manual"), E(1, 0.05, "manual")];
+        PaEntry.Replace(pa, E(0, 0.02));
+        Assert.Equal((0.02, 0.05, 2), (PaEntry.Find(pa, "p", "0.4", 0)!.K, PaEntry.Find(pa, "p", "0.4", 1)!.K, pa.Count));
     }
 
     [Fact]

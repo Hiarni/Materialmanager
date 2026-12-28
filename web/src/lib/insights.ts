@@ -400,7 +400,8 @@ export function normNozzle(raw: string | number | null | undefined): string {
 export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string, extruder?: number | null) {
   const n = normNozzle(nozzle)
   const side = extruder ?? null
-  const rank = (e: PaEntry) => (e.source === 'manual' ? 0 : 10) + ((e.extruder ?? null) === side ? 0 : 2 + (e.extruder ?? -1))
+  // Ohne gefragte Seite: erst der für beide, dann die Hauptdüse
+  const rank = (e: PaEntry) => (side == null ? e.extruder ?? -1 : (e.source === 'manual' ? 0 : 2) + (e.extruder === side ? 0 : 1))
   return s?.pa?.filter((e) => e.printerId === printerId && normNozzle(e.nozzle) === n && (side == null || e.extruder == null || e.extruder === side))
     .sort((a, b) => rank(a) - rank(b))[0] ?? null
 }
