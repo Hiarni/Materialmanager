@@ -1,6 +1,6 @@
 // Auswertungen, die nur aus vorhandenen Daten rechnen: Kosten je Datei, „Reicht die Spule?“,
 // Nachkauf-Prognose, Zeitplan der Warteschlange und Statistik nach Marke/Material/Projekt.
-import type { AppState, FileEntry, FilamentUse, Nozzle, PrintJob, PrinterStatus, Settings, Spool, StocktakeItem, TrayState, UsageEntry } from './types'
+import type { AppState, FileEntry, FilamentUse, Nozzle, PaEntry, PrintJob, PrinterStatus, Settings, Spool, StocktakeItem, TrayState, UsageEntry } from './types'
 import { colorDistance } from './util'
 import { sameType, supportGap } from './match'
 
@@ -396,12 +396,13 @@ export function normNozzle(raw: string | number | null | undefined): string {
   return Number.isFinite(d) && d > 0 && d < 5 ? String(+d.toFixed(2)) : ''
 }
 
-/** Gespeicherter K-Wert einer Spule für Drucker und Düse: erst der für diese Seite, sonst der ohne Seite. */
+/** Gespeicherter K-Wert einer Spule für Drucker und Düse: von Hand vor gelernt, dann genau diese Seite vor „beide“ (wie im Programm). */
 export function savedK(s: Spool | null | undefined, printerId: string, nozzle: string, extruder?: number | null) {
   const n = normNozzle(nozzle)
-  const fit = s?.pa?.filter((e) => e.printerId === printerId && normNozzle(e.nozzle) === n) ?? []
   const side = extruder ?? null
-  return fit.find((e) => (e.extruder ?? null) === side) ?? fit.find((e) => side == null || e.extruder == null) ?? null
+  const rank = (e: PaEntry) => (e.source === 'manual' ? 0 : 10) + ((e.extruder ?? null) === side ? 0 : 2 + (e.extruder ?? -1))
+  return s?.pa?.filter((e) => e.printerId === printerId && normNozzle(e.nozzle) === n && (side == null || e.extruder == null || e.extruder === side))
+    .sort((a, b) => rank(a) - rank(b))[0] ?? null
 }
 
 export interface StocktakeView {

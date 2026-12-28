@@ -262,7 +262,7 @@ public sealed class BambuPrinter : IAsyncDisposable
     {
         var text = Encoding.UTF8.GetString(payload.ToArray());
         if (JsonNode.Parse(text) is not JsonObject msg) return;
-        var askAll = false;
+        var (askAll, missing) = (false, false);
         lock (_gate)
         {
             foreach (var kv in msg.ToList())
@@ -282,7 +282,9 @@ public sealed class BambuPrinter : IAsyncDisposable
                 if (kv.Key == "print" && before is "RUNNING" or "PAUSE" or "PREPARE" or "SLICING" && part["gcode_state"]?.ToString() is "FINISH" or "FAILED" or "IDLE" && !part.ContainsKey("mapping"))
                     ForgetMapping(_raw["print"] as JsonObject);
             }
+            missing = LacksDetails(_raw["print"] as JsonObject);
         }
+        askAll |= missing && DateTime.UtcNow - _lastPushall > TimeSpan.FromSeconds(30);
         LastSeen = DateTime.Now;
         if (Link != "online") SetLink("online", null);
         try { Received?.Invoke(this, text); }
@@ -341,6 +343,11 @@ public sealed class BambuPrinter : IAsyncDisposable
             if (!part.ContainsKey(k)) print?.Remove(k);
         return !part.ContainsKey("subtask_name");
     }
+
+    /// <summary>Ein Fach meldet „Filament bekannt“, die Angaben dazu fehlen aber: P1/A1 schicken nach dem Neueinlesen nur den Zustand.</summary>
+    public static bool LacksDetails(JsonObject? print) =>
+        print?["ams"] is JsonObject ams && ams["ams"] is JsonArray units && units.OfType<JsonObject>().Any(u => u["tray"] is JsonArray trays
+            && trays.OfType<JsonObject>().Any(t => !t.ContainsKey("tray_type") && Int(t, "state") is int state && (state & 0x1F) == (1 | 2 | 8)));
 
     private static void ForgetMapping(JsonObject? print)
     {
@@ -617,7 +624,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         return "rtsp";
     }
 
-    private static TrayState ParseTray(JsonObject t, string slot, int amsId, int trayId)
+    public static TrayState ParseTray(JsonObject t, string slot, int amsId, int trayId)
     {
         var type = Str(t, "tray_type") ?? "";
         var tr = new TrayState
@@ -646,7 +653,7 @@ public sealed class BambuPrinter : IAsyncDisposable
         if (tr.Colors.Count == 0 && tr.Color.Length > 0) tr.Colors.Add(tr.Color);
         tr.Rfid = tr.Uuid != null;
         if (tr.Empty) tr.Remain = -1;
-        tr.Unidentified = tr.Empty && Int(t, "state") is int state && IsUnidentified(state);
+        tr.Unidentified = tr.Empty && Int(t, "state") is int state && (state & 1) == 1;
         return tr;
     }
 

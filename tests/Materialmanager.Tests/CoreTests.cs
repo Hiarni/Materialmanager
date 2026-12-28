@@ -786,6 +786,20 @@ public sealed class TrackPlanTests
         var now = new DateTime(2026, 12, 28, 12, 0, 0);
         Assert.True(PrinterManager.Settling(now, now.AddSeconds(30)));
         Assert.False(PrinterManager.Settling(now, now.AddMinutes(1)));
+        // Unbekannt, gleich danach liest der Drucker den Chip: immer noch eine Spule, deren Filament fehlt
+        static JsonObject O(string json) => (JsonObject)JsonNode.Parse(json)!;
+        var raw = O("""{"ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","state":11}]}]}}""");
+        TrayState After(int state)
+        {
+            BambuPrinter.Merge(raw, O($"{{\"ams\":{{\"ams\":[{{\"id\":\"0\",\"tray\":[{{\"id\":\"0\",\"state\":{state}}}]}}]}}}}"));
+            return BambuPrinter.ParseTray((JsonObject)raw["ams"]!["ams"]![0]!["tray"]![0]!, "ams:0:0", 0, 0);
+        }
+        foreach (var state in new[] { 9, 25, 13 }) Assert.Equal((true, true), (After(state).Empty, After(state).Unidentified));
+        Assert.False(BambuPrinter.LacksDetails(raw));
+        // Wieder bekannt, aber nur der Zustand kam: alles anfordern
+        After(11);
+        Assert.True(BambuPrinter.LacksDetails(raw));
+        Assert.False(After(10).Unidentified);
     }
 
     [Theory]
@@ -815,7 +829,12 @@ public sealed class TrackPlanTests
         // Von Hand für beide eingetragen bleibt stehen
         pa = [E(null, 0.04, "manual")];
         PaEntry.Learn(pa, E(0, 0.02));
-        Assert.Equal(0.04, PaEntry.Find(pa, "p", "0.4", 1)!.K);
+        Assert.Equal((0.04, 0.04), (PaEntry.Find(pa, "p", "0.4", 0)!.K, PaEntry.Find(pa, "p", "0.4", 1)!.K));
+        // „Wert übernehmen“ am rechten Fach: rechts gilt der Drucker, links weiter der eigene
+        PaEntry.Replace(pa, E(0, 0.025));
+        Assert.Equal((0.025, 0.04, 2), (PaEntry.Find(pa, "p", "0.4", 0)!.K, PaEntry.Find(pa, "p", "0.4", 1)!.K, pa.Count));
+        // Ohne gefragte Seite (Profil für Bambu Studio): die Hauptdüse
+        Assert.Equal(0.02, PaEntry.Find([E(1, 0.03), E(0, 0.02)], "p", "0.4", null)!.K);
     }
 
     [Fact]

@@ -178,6 +178,10 @@ public class StocktakeTests
         (opened, input) = (Copy(), Copy());
         input.SpoolWeight = 210;
         Assert.Equal(210, Inventory.SaveIn(d, input, 400, opened).SpoolWeight);
+        // Inzwischen wurde ein Druck gebucht, die Waage zeigt genau den Stand vom Öffnen: die Waage gilt
+        (opened, input) = (Copy(), Copy());
+        d.Spools[0].Remaining = 350;
+        Assert.Equal(400, Inventory.SaveIn(d, input, 400, opened, weighed: true).Remaining);
         // Eine Kopie wurde nie bei einer Inventur gesehen
         Assert.All(Inventory.DuplicateIn(d, "a", 1).Concat(Inventory.DuplicateIn(d, "a", 1, asEntered: true)), c => Assert.Null(c.CheckedAt));
     }

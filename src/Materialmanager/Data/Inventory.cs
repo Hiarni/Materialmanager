@@ -17,7 +17,8 @@ public sealed class Inventory
         var existing = d.Spools.FirstOrDefault(s => s.Id == input.Id);
         if (existing != null && baseRemaining is double b && Math.Abs(input.Remaining - b) < 0.05)
         {
-            input.Remaining = existing.Remaining;
+            // Gewogen gilt die Waage, auch wenn zufällig dieselbe Zahl herauskommt
+            if (!weighed) input.Remaining = existing.Remaining;
             input.LastUsedAt = existing.LastUsedAt;
         }
         if (existing != null && opened != null)

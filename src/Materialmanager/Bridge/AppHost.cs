@@ -1013,8 +1013,7 @@ public sealed class AppHost : IAsyncDisposable
             {
                 var sp = d.Spools.FirstOrDefault(x => x.Id == tray.SpoolId);
                 if (sp == null) return;
-                if (PaEntry.Find(sp.Pa, printerId, nozzle, tray.Extruder) is { } old && old.Extruder == tray.Extruder) sp.Pa.Remove(old);
-                PaEntry.Learn(sp.Pa, new PaEntry { PrinterId = printerId, Nozzle = nozzle, Extruder = tray.Extruder, K = Math.Round(tray.K.Value, 4), CaliIdx = tray.CaliIdx is >= 0 ? tray.CaliIdx : null, Source = "printer" });
+                PaEntry.Replace(sp.Pa, new PaEntry { PrinterId = printerId, Nozzle = nozzle, Extruder = tray.Extruder, K = Math.Round(tray.K.Value, 4), CaliIdx = tray.CaliIdx is >= 0 ? tray.CaliIdx : null, Source = "printer" });
             });
             return Math.Round(tray.K.Value, 4);
         });
