@@ -155,6 +155,9 @@ public sealed class PrinterHttp : IDisposable
     {
         // Adressen vom Drucker selbst enthalten einen Unterpfad (http://server/prusa/) schon
         var uri = new Uri(Base, Base.AbsolutePath.Length > 1 && path.StartsWith(Base.AbsolutePath, StringComparison.Ordinal) ? path : path.TrimStart('/'));
+        // Der Drucker nennt selbst Adressen (Download): nur bei ihm abrufen, die Anmeldung geht mit
+        if (Uri.Compare(uri, Base, UriComponents.SchemeAndServer, UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) != 0)
+            throw new PrinterStorage.RejectedException("Der Drucker verweist auf ein anderes Gerät. Das wird nicht abgerufen.");
         for (var again = false; ; again = true)
         {
             using var req = new HttpRequestMessage(method, uri);

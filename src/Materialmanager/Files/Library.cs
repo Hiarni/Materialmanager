@@ -787,6 +787,8 @@ public sealed class Library : IDisposable
     /// endgültigen Löschen nach. Auf Netzlaufwerken und Wechseldatenträgern hat die Oberfläche das schon gesagt.</summary>
     private static void Recycle(string path)
     {
+        // Mehr kann der Papierkorb von Windows nicht; endgültig löschen wäre etwas anderes als gewollt
+        if (System.IO.Path.GetFullPath(path).Length >= 260) throw new IOException("Der Pfad ist zu lang für den Papierkorb. Bitte Datei oder Ordner kürzer benennen.");
         const ushort FofSilent = 0x4, FofNoConfirmation = 0x10, FofAllowUndo = 0x40, FofNoConfirmMkdir = 0x200, FofWantNukeWarning = 0x4000;
         var flags = (ushort)(FofSilent | FofNoConfirmation | FofAllowUndo | FofNoConfirmMkdir);
         if (!IsNetworkPath(path)) flags |= FofWantNukeWarning;

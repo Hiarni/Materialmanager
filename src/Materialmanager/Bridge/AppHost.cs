@@ -188,7 +188,9 @@ public sealed class AppHost : IAsyncDisposable
                 : p.Stage == "RUNNING" ? p.Name + Tr.T($": druckt, {p.Percent} %, noch {rest}, fertig {end}", $": printing, {p.Percent} %, {rest} left, done at {end}")
                 : p.Stage == "PAUSE" ? p.Name + Tr.T($": pausiert bei {p.Percent} %", $": paused at {p.Percent} %")
                 : p.Stage is "PREPARE" or "SLICING" ? p.Name + Tr.T(": bereitet vor", ": preparing")
-                : p.Stage == "FAILED" ? p.Name + Tr.T(": Druck fehlgeschlagen", ": print failed")
+                : p.Stage == "FAILED" ? p.Name + (PrinterManager.EndResult(p) == "cancelled" ? Tr.T(": Druck abgebrochen", ": print cancelled") : Tr.T(": Druck fehlgeschlagen", ": print failed"))
+                : p.Stage == "BUSY" ? p.Name + Tr.T(": beschäftigt", ": busy")
+                : p.Stage is "OFFLINE" or "UNKNOWN" or "INIT" ? p.Name + Tr.T(": nicht bereit", ": not ready")
                 : p.Name + Tr.T(": bereit", ": ready");
             if (p.Link == "online")
             {
@@ -832,13 +834,14 @@ public sealed class AppHost : IAsyncDisposable
             Store.Write(d =>
             {
                 var hours = Data.Maintenance.PrinterHours(d, printerId);
+                var ams = PrinterManager.IsBambu(d.Printers.FirstOrDefault(x => x.Id == printerId) ?? new());
                 (string name, double? h, int? days)[] defaults =
                 [
                     // Neue Aufgaben in der Sprache der Oberfläche anlegen
                     (Tr.T("Druckplatte reinigen", "Clean the build plate"), 50, null),
                     (Tr.T("Düse prüfen und reinigen", "Check and clean the nozzle"), 200, null),
                     (Tr.T("Führungen reinigen und schmieren", "Clean and lubricate the rails"), 300, null),
-                    (Tr.T("Trockenmittel im AMS prüfen", "Check the desiccant in the AMS"), null, 30),
+                    .. ams ? new (string, double?, int?)[] { (Tr.T("Trockenmittel im AMS prüfen", "Check the desiccant in the AMS"), null, 30) } : [],
                 ];
                 foreach (var (name, h, days) in defaults)
                     if (!d.Maintenance.Any(x => x.PrinterId == printerId && x.Name == name))

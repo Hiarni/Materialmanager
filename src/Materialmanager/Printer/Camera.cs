@@ -241,7 +241,7 @@ public sealed class CameraStream : IDisposable
             using (r) throw new IOException($"Die Kamera antwortet mit Fehler {(int)r.StatusCode}. Adresse der Kamera prüfen.");
         }
         catch (HttpRequestException) { throw new IOException("Die Kamera ist unter ihrer Adresse nicht erreichbar."); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException("Die Kamera antwortet nicht."); }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException && !ct.IsCancellationRequested) { throw new IOException("Die Kamera antwortet nicht."); }
     }
 
     private async Task ReadStream(HttpResponseMessage r, CancellationToken ct)

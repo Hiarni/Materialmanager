@@ -29,7 +29,10 @@ public sealed class WebRemote : IDisposable
     private LoginGuard _guard = new();
     private readonly SemaphoreSlim _snapGate = new(2);
     /// <summary>Letztes Kamerabild je Drucker: mehrere Handys und überlappende Abrufe teilen sich einen ffmpeg-Lauf.</summary>
-    private readonly Dictionary<string, (DateTime At, Task<byte[]?> Task)> _snaps = [];
+    private readonly Dictionary<string, Task<(byte[]? Jpg, DateTime At)>> _snaps = [];
+    /// <summary>Gleichzeitige Verbindungen: ein Handy braucht höchstens sechs, stumme halten ihren Platz bis zu 10 Sekunden.</summary>
+    private readonly SemaphoreSlim _open = new(MaxOpen);
+    public const int MaxOpen = 64;
     private readonly string _sessionFile;
     private readonly IPAddress _bind;
 
@@ -248,7 +251,8 @@ public sealed class WebRemote : IDisposable
                 try { await Task.Delay(500, ct); } catch { break; }
                 continue;
             }
-            _ = Task.Run(() => Handle(c, ct));
+            if (!_open.Wait(0)) { c.Dispose(); continue; }
+            _ = Task.Run(async () => { try { await Handle(c, ct); } finally { _open.Release(); } });
         }
     }
 
@@ -565,25 +569,26 @@ public sealed class WebRemote : IDisposable
         var id = Uri.UnescapeDataString(r.Query.Split('&').Select(x => x.Split('=', 2)).FirstOrDefault(x => x[0] == "id")?.ElementAtOrDefault(1) ?? "");
         // Nur bekannte Drucker: eine erfundene ID legte sonst einen Eintrag im Zwischenspeicher an
         if (!_printers.All().Any(p => p.Id == id)) { await Send(s, 404, "text/plain", "No image"u8.ToArray()); return; }
-        Task<byte[]?> task;
+        Task<(byte[]? Jpg, DateTime At)> task;
         lock (_snaps)
         {
-            var now = DateTime.UtcNow;
             // Ein laufender Abruf wird geteilt, ein fertiges Bild gilt 3 Sekunden
-            if (_snaps.TryGetValue(id, out var c) && (!c.Task.IsCompleted || now - c.At < TimeSpan.FromSeconds(3))) task = c.Task;
-            else _snaps[id] = (now, task = GatedSnapshot(id));
+            if (_snaps.TryGetValue(id, out var c) && SnapHolds(c, DateTime.UtcNow)) task = c;
+            else _snaps[id] = task = GatedSnapshot(id);
         }
-        byte[]? jpg;
-        try { jpg = await task; }
-        catch { jpg = null; }
+        var (jpg, _) = await task;
         if (jpg == null) await Send(s, 404, "text/plain", "No image"u8.ToArray());
         else await Send(s, 200, "image/jpeg", jpg);
     }
 
-    private async Task<byte[]?> GatedSnapshot(string id)
+    /// <summary>Gezählt ab dem fertigen Bild: ein Abruf über RTSP dauert selbst schon Sekunden.</summary>
+    public static bool SnapHolds(Task<(byte[]? Jpg, DateTime At)> snap, DateTime now) => !snap.IsCompleted || snap.IsCompletedSuccessfully && now - snap.Result.At < TimeSpan.FromSeconds(3);
+
+    private async Task<(byte[]? Jpg, DateTime At)> GatedSnapshot(string id)
     {
-        if (!await _snapGate.WaitAsync(8000)) return null;
-        try { return await _printers.Snapshot(id); }
+        if (!await _snapGate.WaitAsync(8000)) return (null, DateTime.UtcNow);
+        try { return (await _printers.Snapshot(id), DateTime.UtcNow); }
+        catch { return (null, DateTime.UtcNow); }
         finally { _snapGate.Release(); }
     }
 

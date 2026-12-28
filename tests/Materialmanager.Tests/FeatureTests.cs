@@ -1289,7 +1289,8 @@ public class PhoneRound17Tests
     {
         Assert.Contains("if(camBusy||document.hidden||!data)return;", Src("Util/WebRemotePage.cs"));
         var w = Src("Util/WebRemote.cs");
-        Assert.Contains("!c.Task.IsCompleted || now - c.At < TimeSpan.FromSeconds(3)", w);
+        // Die Regel selbst: RestoreAndCommandTests.APictureCountsFromWhenItIsReady
+        Assert.Contains("SnapHolds(c, DateTime.UtcNow)) task = c;", w);
     }
 }
 
