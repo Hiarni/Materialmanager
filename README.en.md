@@ -6,7 +6,9 @@
 
 # Materialmanager
 
-**Filament, models and Bambu Lab printers in one place. Fully local, no account.**
+**Filament, models and 3D printers in one place. Fully local, no account.**
+
+For Bambu Lab, Klipper, Prusa and OctoPrint
 
 Spools by brand and type · shopping list with refills · nozzles and hotends · print files with archive, queue and downloads · printers on the home network with video recording · phone page · usage, costs and maintenance
 
@@ -26,9 +28,9 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 ## Quick start
 
 1. From [Releases](../../releases/latest) run the **setup** (`Materialmanager-Setup-…exe`, installs for your own account) or unzip the **ZIP** (portable) and start `Materialmanager.exe`.
-2. Under **Spulen** (spools) add your first spools: pick brand and filament from the list, enter the weight. The brand then shows up as its own tile.
-3. Under **Druckdateien → Archiv** (print files, archive) add the folder with your 3D models (default: `Documents\3D-Druck`).
-4. Optionally connect your printer on the home network under **Drucker** (see below).
+2. Under **Spools** add your first spools: pick brand and filament from the list, enter the weight. The brand then shows up as its own tile.
+3. Under **Print files → Archive** add the folder with your 3D models (default: `Documents\3D-Druck`).
+4. Optionally connect your printer on the home network under **Printers** (see below).
 
 > On a SmartScreen warning: *More info* → *Run anyway*.
 
@@ -49,18 +51,18 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, projects and tags, cost per file, duplicate files detected by content, list with selectable columns |
 | **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive; waiting prints show the reason. Shows which filament to load before which print and reorders for fewer swaps if you like |
 | **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
-| **Printer** | Live status, temperatures, AMS slots linked to spools and K-value, pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check and a suggestion for the opened spool that is still enough, printer errors (HMS) as plain text |
+| **Printer** | All Bambu Lab models, plus Klipper, PrusaLink and OctoPrint. Live status, temperatures, AMS slots linked to spools and K-value (own spool places without AMS), pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check and a suggestion for the opened spool that is still enough, printer errors (HMS) as plain text. What is available depends on the printer |
 | **Printer test** | Checks connection, commands, AMS, nozzles, storage and camera one after another. Report without access data to pass on, optionally with a recording of the messages of a whole print |
 | **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
 | **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; scan the label of a spool, then weigh, move or mark it as empty; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Own section in the sidebar: installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
-| **Usage** | Booked after each print from the grams in the 3MF, partially on cancel; after a spool change or with an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
+| **Usage** | Booked after each print from the grams in the 3MF or G-code, partially on cancel; after a spool change or with an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
 | **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool. Failed prints with a reason; the statistics show with which type, brand or nozzle it piles up |
 | **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
 | **Notifications** | Cards at the bottom right for finished or failed prints, “part can come off”, low spools, maintenance and updates, with quiet hours |
-| **Customise** | Tables with columns to show, hide, move, resize and sort; interface size, row height and card size; language English or German; command search with Ctrl + K; everything is saved and can be reset |
+| **Customise** | Tables with columns to show, hide, move, resize and sort; color scheme dark, light or warm with your own accent color; interface size, row height and card size; language English or German; command search with Ctrl + K; everything is saved and can be reset |
 | **Updates** | Checks for new versions, shows the changelog and installs signed packages only |
 
 <table>
@@ -89,6 +91,10 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 <td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Weighing and moving a spool on the phone"></td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/setup.png" alt="Connecting a printer, here with Klipper"></td>
+<td><img src="docs/screenshots/warm.png" alt="Overview in the warm color scheme"></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/settings.png" alt="Settings"></td>
 <td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Tray menu"><br><br><img src="docs/screenshots/toast.png" width="368" alt="Notification card"></td>
 </tr>
@@ -96,11 +102,31 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 
 ## Connecting a printer
 
-Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code under **Printers** in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
+Choose brand and model under **Printers → Connect printer**. The app then shows the fields and steps that fit and tests the connection.
+
+### Bambu Lab
+
+Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
 
 - In developer mode the printer is not connected to the Bambu cloud. The phone app then only works on the same network.
 - Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
-- Without a connection everything works except live status, camera, recordings and printing directly. Usage is then booked via “Printed” in the queue.
+
+### Klipper, Prusa and OctoPrint
+
+| System | Printers | What to enter |
+|---|---|---|
+| **Klipper** (Moonraker) | Voron, RatRig, Creality K1, K2 and Ender-3 V3, Qidi, Sovol, Elegoo Neptune 4 and others | Address as for Mainsail or Fluidd, API key only if the printer asks for it |
+| **PrusaLink** | CORE One, XL, MK4S, MK4, MK3.9, MK3.5, MINI+ | Address and password from *Settings → Network → PrusaLink* |
+| **OctoPrint** | any printer connected to it | Address and API key |
+
+- These printers do not report which spool is loaded. Assign it once on the printer page, then every print is booked on it.
+- They print G-code from your own slicer, PrusaLink also `.bgcode`.
+- Printers with their own closed protocols do not work, for example Elegoo Centauri Carbon, FlashForge or Anycubic Kobra 3 and S1.
+- New in 1.3.0 and so far only tested against simulated servers, not yet on a real printer. Please stay with the first print and report problems as an [issue](../../issues).
+
+### Camera, and working without a connection
+
+Without a connection everything works except live status, camera, recordings and printing directly. Usage is then booked via “Printed” in the queue.
 
 For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by gyan.dev, a checked version with a fixed checksum) and keeps it current through the app update. If you already have an ffmpeg installed, you can pick it under **Settings → Programs**.
 
@@ -113,7 +139,7 @@ For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by
 
 ## License and legal
 
-GNU General Public License v3.0, see [LICENSE](LICENSE). ffmpeg (GPL-3.0, build by gyan.dev) is included for the camera; notices for all third-party parts in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not an official Bambu Lab product. Brand and product names belong to their owners and are used for description only.
+GNU General Public License v3.0, see [LICENSE](LICENSE). ffmpeg (GPL-3.0, build by gyan.dev) is included for the camera; notices for all third-party parts in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not an official product of Bambu Lab, Prusa or any other printer maker. Brand and product names belong to their owners and are used for description only.
 
 ## Building
 
@@ -130,6 +156,6 @@ dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 
 
 Result: `dist\Materialmanager.exe`, a single file. Setup: `iscc /DAppVersion=<version> /DSourceDir=..\dist installer\Materialmanager.iss`.
 
-- `src/Materialmanager`: Windows app (.NET 10, WinForms with WebView2). Data, files, Bambu connection (MQTTnet, FluentFTP), camera, tray, updates.
+- `src/Materialmanager`: Windows app (.NET 10, WinForms with WebView2). Data, files, connection to Bambu Lab (MQTTnet, FluentFTP), Klipper, PrusaLink and OctoPrint (HTTP), camera, tray, updates.
 - `web`: interface (Svelte 5, Vite, three.js), embedded into the EXE. `npm run dev` also runs without the app, then with sample data.
 - `MM_DEVTOOLS=1` enables the developer tools in the app, `MM_DEBUG=1` writes JavaScript errors to the log.

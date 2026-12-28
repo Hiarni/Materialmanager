@@ -8,6 +8,27 @@
 
 </div>
 
+## 1.3.0
+
+- Weitere Drucker: neben allen Bambu-Lab-Modellen jetzt auch Klipper (Voron, Creality K1 und K2, Qidi, Sovol, Elegoo Neptune 4 und andere), Prusa über PrusaLink und Drucker mit OctoPrint, mit Status, Dateien, Druckstart, Kamera und Verbrauch
+- Drucker verbinden: Hersteller und Modell wählen, das Programm zeigt dazu die passenden Felder und Schritte
+- Spulenplätze für Drucker ohne AMS: Spule einmal zuordnen, dann bucht jeder Druck von ihr ab
+- G-Code von PrusaSlicer, Cura und anderen, auch `.bgcode`: Druckzeit und Filament werden gelesen, dazu das Vorschaubild, wenn die Datei eines enthält
+- Farbschema „Warm“: ein zweites helles Design in Leinen und Braun, auch für Menü und Hinweise
+- AMS-Einheiten heißen wie das Gerät, zum Beispiel AMS Lite, AMS 2 Pro oder AMS HT
+- 1 Fehlerbehebung
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-1.svg" alt="1 Fehlerbehebung – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Darstellung-8B5CF6?style=flat-square" alt="Darstellung"></picture> | Im hellen Farbschema sind Warnungen, Erfolgs- und Fehlertexte, Nebentexte und Schrift in der Akzentfarbe gut lesbar, Regler haben keine schwarze Spur mehr |
+
+</details>
+
 ## 1.2.0
 
 - Inventur: Spulen je Ort oder im ganzen Bestand abhaken und auf Wunsch gleich wiegen, am PC oder am Handy; am Ende siehst du, was fehlt oder abweicht

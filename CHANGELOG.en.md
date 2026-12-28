@@ -8,6 +8,27 @@
 
 </div>
 
+## 1.3.0
+
+- More printers: besides all Bambu Lab models now also Klipper (Voron, Creality K1 and K2, Qidi, Sovol, Elegoo Neptune 4 and others), Prusa via PrusaLink and printers with OctoPrint, with status, files, starting prints, camera and usage
+- Connecting a printer: choose brand and model, and the app shows the fields and steps that fit
+- Spool places for printers without AMS: assign the spool once, then every print is booked on it
+- G-code from PrusaSlicer, Cura and others, including `.bgcode`: print time and filament are read, plus the preview if the file contains one
+- “Warm” color scheme: a second light design in linen and brown, also for menu and notifications
+- AMS units are named like the device, for example AMS Lite, AMS 2 Pro or AMS HT
+- 1 bug fix
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-1.svg" alt="1 bug fix – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Appearance-8B5CF6?style=flat-square" alt="Appearance"></picture> | In the light color scheme, warnings, success and error texts, secondary texts and accent-colored text are easy to read, and sliders no longer have a black track |
+
+</details>
+
 ## 1.2.0
 
 - Stocktake: tick off spools per location or across the whole stock and weigh them right away if you like, on the PC or on your phone; at the end you see what is missing or off

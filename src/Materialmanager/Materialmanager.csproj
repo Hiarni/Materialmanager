@@ -8,9 +8,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Materialmanager</AssemblyName>
     <RootNamespace>Materialmanager</RootNamespace>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Product>Materialmanager</Product>
-    <Description>Filament- und Dateiverwaltung für Bambu-Lab-Drucker, komplett lokal</Description>
+    <Description>Filament- und Dateiverwaltung für 3D-Drucker, komplett lokal</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>

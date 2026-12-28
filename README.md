@@ -6,7 +6,9 @@
 
 # Materialmanager
 
-**Filament, Modelle und Bambu-Lab-Drucker an einem Ort. Komplett lokal, ohne Konto.**
+**Filament, Modelle und 3D-Drucker an einem Ort. Komplett lokal, ohne Konto.**
+
+Für Bambu Lab, Klipper, Prusa und OctoPrint
 
 Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends · Druckdateien mit Archiv, Warteschlange und Downloads · Drucker im Heimnetz mit Videoaufnahme · Handy-Seite · Verbrauch, Kosten und Wartung
 
@@ -49,18 +51,18 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 | **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen, Liste mit wählbaren Spalten |
 | **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv; bei wartenden Drucken steht der Grund. Zeigt, welches Filament vor welchem Druck einzulegen ist, und sortiert auf Wunsch auf weniger Wechsel um |
 | **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis |
-| **Drucker** | Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert, Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse und Vorschlag für die angebrochene Spule, die noch reicht, Fehlermeldungen (HMS) als verständlicher Text |
+| **Drucker** | Alle Modelle von Bambu Lab, dazu Klipper, PrusaLink und OctoPrint. Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert (ohne AMS eigene Spulenplätze), Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, Druck starten mit Prüfung der Düse und Vorschlag für die angebrochene Spule, die noch reicht, Fehlermeldungen (HMS) als verständlicher Text. Was davon geht, hängt vom Drucker ab |
 | **Druckertest** | Prüft Verbindung, Befehle, AMS, Düsen, Speicher und Kamera der Reihe nach. Bericht ohne Zugangsdaten zum Weitergeben, auf Wunsch mit Mitschnitt der Meldungen eines ganzen Drucks |
 | **Zeitplan** | Eine Datei zu einer Uhrzeit starten; vorher wird geprüft, ob der Drucker frei ist und nichts mehr auf der Platte liegt |
 | **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
 | **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Etikett einer Spule scannen, dann wiegen, umräumen oder als leer eintragen; Hinweise aufs Handy über ntfy oder Telegram |
 | **Düsen** | Eigener Bereich in der Seitenleiste: eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
-| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
+| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF oder des G-Codes gebucht, bei Abbruch anteilig; bei einem Spulenwechsel oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde; ohne Drucker über „Gedruckt“ |
 | **Verlauf** | Drucke mit Bewertung, Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule. Fehldrucke mit Grund; die Statistik zeigt, bei welcher Sorte, Marke oder Düse er sich häuft |
 | **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist |
 | **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
 | **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, „Teil kann runter“, knappen Spulen, Wartung und Updates, mit Ruhezeit |
-| **Anpassen** | Tabellen mit Spalten zum Ein- und Ausblenden, Verschieben, Breiterziehen und Sortieren; Größe der Oberfläche, Zeilenhöhe und Kartengröße; Sprache Deutsch oder Englisch; Befehlssuche mit Strg + K; alles wird gespeichert und lässt sich zurücksetzen |
+| **Anpassen** | Tabellen mit Spalten zum Ein- und Ausblenden, Verschieben, Breiterziehen und Sortieren; Farbschema Dunkel, Hell oder Warm mit eigener Akzentfarbe; Größe der Oberfläche, Zeilenhöhe und Kartengröße; Sprache Deutsch oder Englisch; Befehlssuche mit Strg + K; alles wird gespeichert und lässt sich zurücksetzen |
 | **Updates** | Prüft auf neue Versionen, zeigt den Changelog und installiert nur signierte Pakete |
 
 <table>
@@ -89,6 +91,10 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 <td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Spule am Handy wiegen und umräumen"></td>
 </tr>
 <tr>
+<td><img src="docs/screenshots/setup.png" alt="Drucker verbinden, hier mit Klipper"></td>
+<td><img src="docs/screenshots/warm.png" alt="Übersicht im Farbschema Warm"></td>
+</tr>
+<tr>
 <td><img src="docs/screenshots/settings.png" alt="Einstellungen"></td>
 <td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Menü im Infobereich"><br><br><img src="docs/screenshots/toast.png" width="368" alt="Hinweiskarte"></td>
 </tr>
@@ -96,11 +102,31 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 
 ## Drucker verbinden
 
-Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in der App unter **Drucker** IP-Adresse, Seriennummer und Zugangscode eintragen. Die App nutzt MQTT (Port 8883), FTPS (Port 990) und für die Kamera RTSPS (Port 322) bzw. Port 6000.
+Unter **Drucker → Drucker verbinden** Hersteller und Modell wählen. Das Programm zeigt dann die Felder und Schritte, die dazu passen, und testet die Verbindung.
+
+### Bambu Lab
+
+Am Drucker den **LAN-Modus** und den **Entwicklermodus** einschalten, dann in der App IP-Adresse, Seriennummer und Zugangscode eintragen. Die App nutzt MQTT (Port 8883), FTPS (Port 990) und für die Kamera RTSPS (Port 322) bzw. Port 6000.
 
 - Im Entwicklermodus ist der Drucker nicht mit der Bambu-Cloud verbunden. Die Handy-App geht dann nur im selben Netz.
 - Ob die **H3C** den Entwicklermodus wie H2D und H2C anbietet, ist noch nicht bestätigt.
-- Ohne Verbindung geht alles außer Live-Status, Kamera, Aufnahmen und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
+
+### Klipper, Prusa und OctoPrint
+
+| System | Drucker | Was man einträgt |
+|---|---|---|
+| **Klipper** (Moonraker) | Voron, RatRig, Creality K1, K2 und Ender-3 V3, Qidi, Sovol, Elegoo Neptune 4 und andere | Adresse wie für Mainsail oder Fluidd, API-Schlüssel nur, wenn der Drucker ihn verlangt |
+| **PrusaLink** | CORE One, XL, MK4S, MK4, MK3.9, MK3.5, MINI+ | Adresse und Passwort aus *Einstellungen → Netzwerk → PrusaLink* |
+| **OctoPrint** | jeder Drucker, der daran hängt | Adresse und API-Schlüssel |
+
+- Diese Drucker melden nicht, welche Spule eingelegt ist. Man ordnet sie auf der Druckerseite einmal zu, dann bucht jeder Druck von ihr ab.
+- Gedruckt wird G-Code aus dem eigenen Slicer, bei PrusaLink auch `.bgcode`.
+- Drucker mit eigenen, geschlossenen Protokollen gehen nicht, zum Beispiel Elegoo Centauri Carbon, FlashForge oder Anycubic Kobra 3 und S1.
+- Neu in 1.3.0 und bisher nur mit nachgebauten Servern getestet, noch an keinem echten Drucker. Beim ersten Druck bitte dabeibleiben und Probleme als [Issue](../../issues) melden.
+
+### Kamera und Betrieb ohne Verbindung
+
+Ohne Verbindung geht alles außer Live-Status, Kamera, Aufnahmen und direktem Drucken. Verbrauch wird dann über „Gedruckt“ in der Warteschlange gebucht.
 
 Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build von gyan.dev, geprüfte Fassung mit fester Prüfsumme) und hält es über das Programm-Update aktuell. Wer schon ein ffmpeg installiert hat, kann es unter **Einstellungen → Programme** wählen.
 
@@ -113,7 +139,7 @@ Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build
 
 ## Lizenz und Rechtliches
 
-GNU General Public License v3.0, siehe [LICENSE](LICENSE). Mitgeliefert wird ffmpeg (GPL-3.0, Build von gyan.dev) für die Kamera; Hinweise zu allen fremden Bestandteilen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Kein offizielles Produkt von Bambu Lab. Marken- und Produktnamen gehören ihren Inhabern und dienen nur zur Beschreibung.
+GNU General Public License v3.0, siehe [LICENSE](LICENSE). Mitgeliefert wird ffmpeg (GPL-3.0, Build von gyan.dev) für die Kamera; Hinweise zu allen fremden Bestandteilen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Kein offizielles Produkt von Bambu Lab, Prusa oder einem anderen Druckerhersteller. Marken- und Produktnamen gehören ihren Inhabern und dienen nur zur Beschreibung.
 
 ## Bauen
 
@@ -130,6 +156,6 @@ dotnet publish src\Materialmanager\Materialmanager.csproj -c Release -r win-x64 
 
 Ergebnis: `dist\Materialmanager.exe`, eine einzelne Datei. Setup: `iscc /DAppVersion=<Version> /DSourceDir=..\dist installer\Materialmanager.iss`.
 
-- `src/Materialmanager`: Windows-App (.NET 10, WinForms mit WebView2). Daten, Dateien, Bambu-Anbindung (MQTTnet, FluentFTP), Kamera, Infobereich, Updates.
+- `src/Materialmanager`: Windows-App (.NET 10, WinForms mit WebView2). Daten, Dateien, Anbindung von Bambu Lab (MQTTnet, FluentFTP), Klipper, PrusaLink und OctoPrint (HTTP), Kamera, Infobereich, Updates.
 - `web`: Oberfläche (Svelte 5, Vite, three.js), wird in die EXE eingebettet. `npm run dev` läuft auch ohne die App, dann mit Beispieldaten.
 - `MM_DEVTOOLS=1` schaltet in der App die Entwicklerwerkzeuge ein, `MM_DEBUG=1` schreibt JavaScript-Fehler ins Protokoll.
