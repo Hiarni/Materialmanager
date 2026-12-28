@@ -259,7 +259,7 @@ function render(){
       ${data.control&&p.link==='online'?`<div class="btns">
         ${p.stage==='RUNNING'?`<button data-cmd="pause">${S.pause}</button>`:''}
         ${p.stage==='PAUSE'?`<button class="primary" data-cmd="resume">${S.resume}</button>`:''}
-        ${active?`<button class="danger" data-cmd="stop">${S.stop}</button>`:''}
+        ${active?`<button class="danger" data-cmd="stop" data-file="${esc(p.file)}">${S.stop}</button>`:''}
         ${p.light==null?'':`<button data-cmd="${p.light?'light-off':'light-on'}">${S.light} ${p.light?S.off:S.on}</button>`}</div>`:''}
     </div>`}).join('');
   box.querySelectorAll('button[data-cmd]').forEach(b=>b.onclick=()=>cmd(b.closest('.card').dataset.id,b.dataset.cmd,b));
@@ -273,7 +273,7 @@ function render(){
 async function cmd(id,c,b){
   if(c==='stop'&&!confirm(S.stopAsk))return;
   b.disabled=true;
-  try{await api('/api/cmd',{id,cmd:c});setTimeout(load,800)}catch(e){alert(e.message)}finally{b.disabled=false}
+  try{await api('/api/cmd',{id,cmd:c,file:b.dataset.file});setTimeout(load,800)}catch(e){alert(e.message)}finally{b.disabled=false}
 }
 const camCache={};
 function refreshCams(){document.querySelectorAll('img[data-cam]').forEach(i=>{if(camCache[i.dataset.cam])i.src=camCache[i.dataset.cam]})}

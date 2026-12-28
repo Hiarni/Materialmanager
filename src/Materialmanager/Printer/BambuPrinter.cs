@@ -782,7 +782,7 @@ public sealed class BambuPrinter : PrinterLink
         });
 
     /// <summary>Überspringt Objekte im laufenden Druck (IDs aus slice_info.config der 3MF).</summary>
-    public override Task SkipObjects(IEnumerable<int> ids)
+    public override Task SkipObjects(IEnumerable<int> ids, IReadOnlyList<string>? names = null)
     {
         var list = new JsonArray();
         foreach (var i in ids.Distinct()) list.Add(i);

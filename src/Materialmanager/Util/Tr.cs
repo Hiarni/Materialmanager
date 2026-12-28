@@ -66,6 +66,7 @@ public static class Tr
         ["Es läuft gerade kein Druck."] = "No print is running right now.",
         ["Der Drucker meldet kein Licht."] = "The printer reports no light.",
         ["Diese Objekte kennt der Drucker nicht mehr. Bitte neu öffnen."] = "The printer no longer knows these objects. Please reopen.",
+        ["Inzwischen läuft ein anderer Druck. Bitte noch einmal ansehen."] = "Another print is running by now. Please take another look.",
         ["Aus einer Sicherung eingespielt. Bitte die Druckplatte prüfen und neu planen."] = "Restored from a backup. Please check the build plate and schedule again.",
         ["Für diesen Drucker ist keine Kamera bekannt."] = "No camera is known for this printer.",
         ["Die Kameraadresse ist ungültig."] = "The camera address is invalid.",

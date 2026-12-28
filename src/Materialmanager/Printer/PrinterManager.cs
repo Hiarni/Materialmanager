@@ -864,6 +864,23 @@ public sealed class PrinterManager : IAsyncDisposable
         foreach (var (id, key) in here.EndsSeen) backup.EndsSeen[id] = key;
     }
 
+    /// <summary>Druckerdaten geändert: Zuordnungen zu Plätzen, die es nicht mehr gibt, lösen. Sonst gälten die Spulen für immer
+    /// als eingelegt.</summary>
+    public static void DropGonePlaces(AppData d, PrinterConfig before, PrinterConfig after, int nozzles)
+    {
+        if (IsBambu(before) != IsBambu(after)) d.SlotLinks.RemoveAll(l => l.PrinterId == after.Id);
+        // 0 heißt „automatisch“: wie viele es dann sind, sagt erst der Drucker
+        else if (!IsBambu(after) && after.Slots > 0 && after.Slots < before.Slots)
+            d.SlotLinks.RemoveAll(l => l.PrinterId == after.Id && IsManual(l.Slot) && int.Parse(l.Slot[4..]) >= Math.Max(after.Slots, nozzles));
+    }
+
+    /// <summary>Läuft noch der Druck, für den gefragt wurde? Die Rückfrage kann offen bleiben, bis schon der nächste druckt.</summary>
+    public static void SameJob(string? asked, PrinterStatus now)
+    {
+        if (!string.IsNullOrEmpty(asked) && !string.IsNullOrEmpty(now.File) && !Library.StripExt(asked).Equals(Library.StripExt(now.File), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Inzwischen läuft ein anderer Druck. Bitte noch einmal ansehen.");
+    }
+
     /// <summary>Der Drucker meldet „fertig“ oder „abgebrochen“ für eine Datei, die nicht sein letzter bekannter Druck ist: gedruckt,
     /// während die App nicht zusah (PC schlief, Start am Drucker oder per Handy). Sein Teil kann noch auf der Platte liegen.</summary>
     public static bool ForeignEnd(IReadOnlyList<PrintJob> jobs, IReadOnlyDictionary<string, string> endsSeen, PrinterStatus st)
@@ -1142,7 +1159,7 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Nur dort legt der Drucker selbst Zeitraffer und gedruckte 3MF ab.</summary>
-    private static bool IsBambu(PrinterConfig cfg) => cfg.Kind is "" or "bambu";
+    public static bool IsBambu(PrinterConfig cfg) => cfg.Kind is "" or "bambu";
 
     /// <summary>Automatische Aufnahme für einen Druck. Eine noch laufende automatische (Nachlauf des vorigen Drucks)
     /// endet zuerst; eine von Hand gestartete bleibt unangetastet.</summary>

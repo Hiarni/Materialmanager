@@ -78,7 +78,8 @@ public abstract class PrinterLink(PrinterConfig cfg) : IAsyncDisposable
     /// <summary>Stufe 1 bis 4 (Bambu) oder Prozent, je nach <see cref="PrinterCaps.Speed"/>.</summary>
     public virtual Task Speed(int value) => throw NotHere();
     public virtual Task SetLight(bool on) => throw NotHere();
-    public virtual Task SkipObjects(IEnumerable<int> ids) => throw NotHere();
+    /// <param name="names">Namen dazu, wie sie dem Nutzer gezeigt wurden.</param>
+    public virtual Task SkipObjects(IEnumerable<int> ids, IReadOnlyList<string>? names = null) => throw NotHere();
 
     /// <summary>Objekte des laufenden Drucks, wenn der Drucker sie selbst nennt; sonst null (dann aus der Datei).</summary>
     public virtual List<PlateObject>? Objects() => null;

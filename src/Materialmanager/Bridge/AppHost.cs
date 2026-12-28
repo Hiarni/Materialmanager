@@ -885,6 +885,7 @@ public sealed class AppHost : IAsyncDisposable
             {
                 var i = d.Printers.FindIndex(x => x.Id == cfg.Id);
                 if (i >= 0) cfg.TrimmedHours = d.Printers[i].TrimmedHours;   // zählt nur das Programm
+                if (i >= 0) PrinterManager.DropGonePlaces(d, d.Printers[i], cfg, Printers.All().FirstOrDefault(x => x.Id == cfg.Id)?.Nozzles.Count ?? 0);
                 if (i >= 0) d.Printers[i] = cfg; else d.Printers.Add(cfg);
             });
             Printers.ApplyConfigs();
@@ -910,7 +911,7 @@ public sealed class AppHost : IAsyncDisposable
             {
                 case "pause": await pr.Pause(); break;
                 case "resume": await pr.Resume(); break;
-                case "stop": await pr.Stop(); break;
+                case "stop": PrinterManager.SameJob(S(p, "file"), pr.Status()); await pr.Stop(); break;
                 case "light": await pr.SetLight(B(p, "on")); break;
                 case "speed": await pr.Speed((int)D(p, "level")); break;
                 case "refresh": await pr.PushAll(); break;
@@ -1057,7 +1058,9 @@ public sealed class AppHost : IAsyncDisposable
         {
             var ids = p.GetProperty("objects").EnumerateArray().Select(x => x.GetInt32()).ToList();
             if (ids.Count == 0) throw new InvalidOperationException("Kein Objekt gewählt.");
-            await Printers.Get(S(p, "id")).SkipObjects(ids);
+            var pr = Printers.Get(S(p, "id"));
+            PrinterManager.SameJob(S(p, "file"), pr.Status());
+            await pr.SkipObjects(ids, p.TryGetProperty("names", out var names) ? names.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : null);
             return null;
         });
         On("printer.files", async p => await PrinterStorage.List(Printers.Get(S(p, "id")).Config, S(p, "path") is { Length: > 0 } path ? path : "/"));

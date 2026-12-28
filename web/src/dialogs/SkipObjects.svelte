@@ -25,8 +25,12 @@
     load()
   })
 
+  // Druck, zu dem die Liste gehört
+  let file = ''
+
   async function load() {
     error = ''
+    file = app.printers[printerId]?.file ?? ''
     try {
       const r = await call<{ plate: number; objects: Obj[] }>('printer.objects', { id: printerId })
       objects = r.objects
@@ -53,7 +57,7 @@
     if (!ok) return
     busy = true
     try {
-      await call('printer.skip', { id: printerId, objects: picked })
+      await call('printer.skip', { id: printerId, objects: picked, names: (objects ?? []).filter((o) => picked.includes(o.id)).map((o) => o.name), file })
       app.toast(tn(picked.length, 'Objekt wird übersprungen', '{n} Objekte werden übersprungen'), 'ok')
       onclose()
     } catch (e) {

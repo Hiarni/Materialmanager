@@ -458,12 +458,22 @@ public abstract class HttpPrinter : PrinterLink
     protected PrinterHttp Online() => Link == "online" && Http != null ? Http : throw new InvalidOperationException("Der Drucker ist nicht verbunden.");
 
     /// <summary>Befehl senden und gleich danach den neuen Stand holen.</summary>
-    /// <param name="slow">Kommt keine Antwort, gilt er als angenommen: Klipper antwortet erst, wenn das Makro durch ist.</param>
-    protected async Task Do(HttpMethod method, string path, JsonNode? body = null, bool slow = false)
+    /// <param name="probe">Kommt keine Antwort, der Drucker beantwortet aber diese Abfrage, gilt der Befehl als angenommen.</param>
+    protected async Task Do(HttpMethod method, string path, JsonNode? body = null, string? probe = null)
     {
         var http = Online();
         try { await http.Do(method, path, body, null, _cts.Token); }
-        catch (TimeoutException) when (slow) { }
+        catch (TimeoutException) when (probe != null)
+        {
+            var there = false;
+            try
+            {
+                using var r = await http.Send(HttpMethod.Get, probe, null, null, TimeSpan.FromSeconds(4), _cts.Token);
+                there = true;
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException) { }
+            if (!there) throw;
+        }
         Wake();
     }
 

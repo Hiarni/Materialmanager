@@ -591,11 +591,13 @@ public sealed class WebRemote : IDisposable
     {
         if (!settings.WebControl) { await Json(s, new { error = Tr.T("Steuern ist ausgeschaltet.", "Control is turned off.") }, 403); return; }
         string id, cmd;
+        string? file;
         try
         {
             var el = JsonDocument.Parse(r.Body).RootElement;
             id = el.GetProperty("id").GetString() ?? "";
             cmd = el.GetProperty("cmd").GetString() ?? "";
+            file = el.TryGetProperty("file", out var f) ? f.GetString() : null;
         }
         catch { await Json(s, new { error = "bad" }, 400); return; }
         try
@@ -605,7 +607,7 @@ public sealed class WebRemote : IDisposable
             {
                 case "pause": await p.Pause(); break;
                 case "resume": await p.Resume(); break;
-                case "stop": await p.Stop(); break;
+                case "stop": PrinterManager.SameJob(file, p.Status()); await p.Stop(); break;
                 case "light-on": await p.SetLight(true); break;
                 case "light-off": await p.SetLight(false); break;
                 default: await Json(s, new { error = "unknown" }, 400); return;

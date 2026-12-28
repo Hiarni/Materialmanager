@@ -228,13 +228,16 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
 
     // ---------------------------------------------------------------- Befehle
 
-    private Task Script(string gcode) => Do(HttpMethod.Post, "printer/gcode/script", new JsonObject { ["script"] = gcode }, slow: true);
+    /// <summary>Klipper antwortet erst, wenn das Makro durch ist. Dauert es zu lange, zeigt diese Abfrage, ob der Drucker noch da ist.</summary>
+    private const string Probe = "server/info";
 
-    public override Task Pause() => Do(HttpMethod.Post, "printer/print/pause", slow: true);
-    public override Task Resume() => Do(HttpMethod.Post, "printer/print/resume", slow: true);
-    public override Task Stop() => Do(HttpMethod.Post, "printer/print/cancel", slow: true);
+    private Task Script(string gcode) => Do(HttpMethod.Post, "printer/gcode/script", new JsonObject { ["script"] = gcode }, probe: Probe);
+
+    public override Task Pause() => Do(HttpMethod.Post, "printer/print/pause", probe: Probe);
+    public override Task Resume() => Do(HttpMethod.Post, "printer/print/resume", probe: Probe);
+    public override Task Stop() => Do(HttpMethod.Post, "printer/print/cancel", probe: Probe);
     public override Task Speed(int value) => Script($"M220 S{Math.Clamp(value, 10, 300)}");
-    public override Task StartFile(string remote) => Do(HttpMethod.Post, "printer/print/start?filename=" + Uri.EscapeDataString(remote.TrimStart('/')), slow: true);
+    public override Task StartFile(string remote) => Do(HttpMethod.Post, "printer/print/start?filename=" + Uri.EscapeDataString(remote.TrimStart('/')), probe: Probe);
 
     public override Task SetLight(bool on)
     {
@@ -246,10 +249,12 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
 
     public override List<PlateObject>? Objects() => ObjectNames(RawSnapshot()["status"]).Select((n, i) => new PlateObject(i + 1, n)).ToList();
 
-    public override Task SkipObjects(IEnumerable<int> ids)
+    public override Task SkipObjects(IEnumerable<int> ids, IReadOnlyList<string>? names = null)
     {
-        var names = ObjectNames(RawSnapshot()["status"]);
-        var wanted = ids.Distinct().Select(i => names.ElementAtOrDefault(i - 1)).ToList();
+        var known = ObjectNames(RawSnapshot()["status"]);
+        // Die Nummer ist nur die Stelle in der Liste, und die verschiebt sich, wenn Klipper ein Objekt dazunimmt: der Name gilt
+        var wanted = names != null ? names.Distinct().Select(n => known.Contains(n) ? n : null).ToList()
+            : ids.Distinct().Select(i => known.ElementAtOrDefault(i - 1)).ToList();
         if (wanted.Count == 0 || wanted.Any(n => n == null || n.Any(c => char.IsWhiteSpace(c) || c is ';' or '"'))) throw new InvalidOperationException("Diese Objekte kennt der Drucker nicht mehr. Bitte neu öffnen.");
         return Script(string.Join('\n', wanted.Select(n => "EXCLUDE_OBJECT NAME=" + n)));
     }

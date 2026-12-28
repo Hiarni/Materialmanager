@@ -102,8 +102,10 @@
   }
 
   async function stop() {
+    // Die Rückfrage kann offen bleiben, bis schon der nächste Druck läuft: das Programm vergleicht
+    const file = st?.file ?? ''
     const ok = await app.confirm(t('Druck abbrechen?'), t('Der laufende Druck wird beendet und lässt sich nicht fortsetzen.'), t('Druck abbrechen'), true)
-    if (ok) cmd('stop')
+    if (ok) cmd('stop', { file })
   }
 
   async function loadStorage(path = storagePath) {
