@@ -120,7 +120,7 @@ public sealed class PrusaLinkPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
         return await FromFile(Online(), link, binary ? ".bgcode" : ".gcode", binary ? 4_000_000 : null, ct);
     }
 
-    /// <summary>Datei (oder nur ihren Anfang) holen und die Angaben daraus lesen.</summary>
+    /// <summary>Datei (oder nur ihren Anfang) holen und die Angaben daraus lesen. Ohne Filamente: gelesen, nennt aber keinen Verbrauch.</summary>
     internal static async Task<PrintDetails?> FromFile(PrinterHttp http, string link, string ext, long? firstBytes, CancellationToken ct)
     {
         var tmp = Path.Combine(Directory.CreateDirectory(Path.Combine(AppPaths.Local, "vom-drucker")).FullName, Guid.NewGuid().ToString("N") + ext);
@@ -128,7 +128,7 @@ public sealed class PrusaLinkPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
         {
             await http.Download(link, tmp, firstBytes, ct);
             var use = ModelReader.Read(tmp).Filaments.Where(f => f.Grams > 0 || f.Meters > 0).ToList();
-            return use.Count == 0 ? null : new(use, ModelReader.Thumbnail(tmp));
+            return new(use, ModelReader.Thumbnail(tmp));
         }
         finally { try { File.Delete(tmp); } catch { } }
     }

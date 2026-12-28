@@ -161,7 +161,9 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
             s.PrintErrorText = Js.Str(st["webhooks"]?["state_message"])?.Trim() ?? hook;
         }
 
-        var part = Math.Clamp(Js.Num(st["display_status"]?["progress"]) is > 0 and var shown ? shown : Js.Num(st["virtual_sdcard"]?["progress"]) ?? 0, 0, 1);
+        // Immer die Stelle in der Datei: display_status zählt nach M73 (Zeit) und fällt in der Pause auf die Dateistelle zurück.
+        // Der Wert spränge danach zurück, und das hieße „neuer Druck derselben Datei“
+        var part = Math.Clamp(Js.Num(st["virtual_sdcard"]?["progress"]) ?? Js.Num(st["display_status"]?["progress"]) ?? 0, 0, 1);
         s.Percent = s.Stage == "FINISH" ? 100 : (int)(part * 100);
         if (s.Stage is "RUNNING" or "PAUSE" or "PREPARE") s.RemainingMin = Remaining(part, spent, Js.Num(meta?["estimated_time"]));
 

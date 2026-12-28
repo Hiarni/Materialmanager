@@ -921,6 +921,10 @@ public sealed class TrackPlanTests
         PrinterManager.ConfirmGuesses(late, ["ams:0:0"]);      // der Drucker nennt das geratene Fach erst später
         PrinterManager.UseRealSlot(late, [("ams:0:1", "neu")]);
         Assert.Equal("ams:0:0", late[0].Slot);
+        // Platz ohne eigene Meldung: die feste Zuordnung bestätigt nichts
+        List<JobFilament> place = [new() { Index = 1, Slot = "ext:0", Grams = 40, Guessed = true }];
+        PrinterManager.ConfirmGuesses(place, ["ext:0"]);
+        Assert.True(place[0].Guessed);
         PrinterManager.UseRealSlot(f, [("ams:0:1", "neu")]);   // genannt, nicht geraten: echter Wechsel
         Assert.Equal("ams:0:0", f[0].Slot);
         f = F();

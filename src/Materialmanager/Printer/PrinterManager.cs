@@ -58,6 +58,8 @@ public sealed class PrinterManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, (DateTime At, bool Paused)> _seenStored = new();
     /// <summary>Je Druck: Versuche, seine Datei vom Drucker zu holen, und wann der letzte war.</summary>
     private readonly ConcurrentDictionary<string, (int Count, DateTime At)> _fetchTries = new();
+    /// <summary>Drucke, deren Datei gelesen ist und keinen Verbrauch nennt: nicht noch einmal laden (der Drucker druckt gerade).</summary>
+    private readonly ConcurrentDictionary<string, byte> _noUsage = new();
     private readonly ConcurrentDictionary<string, byte> _fetching = new();
     // Während eines Drucks benutzte Fächer: wechselt das AMS auf eine Ersatzspule, stimmt die Zuordnung vom Start nicht mehr
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<(string Slot, string? SpoolId), byte>> _usedSlots = new();
@@ -655,11 +657,12 @@ public sealed class PrinterManager : IAsyncDisposable
         (real[0].Slot, real[0].SpoolId, real[0].Guessed) = (seen[0].Slot, seen[0].SpoolId, false);
     }
 
-    /// <summary>Hat der Drucker das geratene Fach später genannt, war es richtig: kein Raten mehr.</summary>
+    /// <summary>Hat der Drucker das geratene Fach später genannt, war es richtig: kein Raten mehr. Bei Plätzen, die er nicht
+    /// selbst meldet, steht die Zuordnung von vornherein fest und sagt nichts darüber, ob die Spule passt.</summary>
     public static void ConfirmGuesses(List<JobFilament> filaments, List<string?> mapping)
     {
         foreach (var f in filaments)
-            if (f.Guessed && f.Slot != null && mapping.ElementAtOrDefault(f.Index - 1) == f.Slot) f.Guessed = false;
+            if (f.Guessed && f.Slot != null && !IsManual(f.Slot) && mapping.ElementAtOrDefault(f.Index - 1) == f.Slot) f.Guessed = false;
     }
 
     /// <summary>Verbrauchsliste mit den wirklich benutzten Fächern abgleichen. Ergebnis: wurde die Spule gewechselt?</summary>
@@ -680,6 +683,7 @@ public sealed class PrinterManager : IAsyncDisposable
         _printerPath.TryRemove(jobId, out _);
         _fromStart.TryRemove(jobId, out _);
         _switchedBefore.TryRemove(jobId, out _);
+        _noUsage.TryRemove(jobId, out _);
     }
 
     /// <summary>Mengen nur aus einer gleichnamigen Datei auf dem PC: sie kann älter oder anders geslict sein als die gedruckte.</summary>
@@ -714,7 +718,10 @@ public sealed class PrinterManager : IAsyncDisposable
         if (printing || !hasRunning) return (null, false);
         // Ende einer anderen Datei (in der Lücke am Drucker oder per Handy gedruckt): deren Ergebnis gilt nicht für unseren Druck
         // (kurz vor Schluss zuletzt gesehen: fertig, wie bei einem neuen Durchlauf derselben Datei)
-        return (OtherFile(runningName, st) ? runningPct >= 95 ? "finished" : "cancelled" : EndResult(st), false);
+        if (OtherFile(runningName, st)) return (runningPct >= 95 ? "finished" : "cancelled", false);
+        // „Bereit“ statt „fertig“: nur Bambu Lab meldet „fertig“ bis zum nächsten Druck. Bei den anderen ist es weg, sobald man
+        // das Ende am Display bestätigt; einen Abbruch melden sie eigens
+        return (st.Stage == "IDLE" && st.Kind != "bambu" && runningPct >= 95 ? "finished" : EndResult(st), false);
     }
 
     /// <summary>Meldet der Drucker eine andere Datei als die des laufenden Drucks? Ohne Dateinamen gilt es als dieselbe.</summary>
@@ -1325,7 +1332,7 @@ public sealed class PrinterManager : IAsyncDisposable
             _fetchTries[jobId] = (_fetchTries.GetValueOrDefault(jobId).Count + 1, DateTime.Now);
         Task.Run(async () =>
         {
-            try { await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
+            try { if (!_noUsage.ContainsKey(jobId)) await FetchJobFileFromPrinter(cfg, jobId, file, st, shareUnknown); }
             catch (Exception ex) { Log.Info("Job", $"{file}: {ex.Message}"); }
             finally
             {
@@ -1364,6 +1371,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (string.IsNullOrEmpty(path)) return;
             if (_printers.TryGetValue(cfg.Id, out var link) && await link.Details(path) is { } info && _store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)) is { Booked: false } known)
             {
+                if (info.Filaments.Count == 0) { _noUsage[jobId] = 0; return; }
                 known.Filaments.Clear();
                 AddFilaments(known, info.Filaments, st, _mapping.GetValueOrDefault(jobId) ?? st.Mapping);
                 if (known.Filaments.Any(f => f.Grams > 0)) SaveFetched(known, info.Thumb, shareUnknown);
@@ -1500,7 +1508,8 @@ public sealed class PrinterManager : IAsyncDisposable
         if (job == null) { ForgetSlots(jobId); return; }
 
         // Nur ein geratenes Fach und nie eins im Druck gesehen: nachfragen statt von der falschen Spule buchen
-        var guess = !_usedSlots.ContainsKey(jobId) && job.Filaments.Any(f => f.Guessed && f.Grams > 0);
+        // (ein Platz, den der Drucker nicht selbst meldet, ist nie wirklich gesehen)
+        var guess = job.Filaments.Any(f => f.Guessed && f.Grams > 0 && (f.Slot != null && IsManual(f.Slot) || !_usedSlots.ContainsKey(jobId)));
 
         // Zuerst, was nicht scheitern darf: Aufnahme beenden, Foto und Hinweis, Ende melden
         if (_recs.TryGetValue(st.Id, out var rec) && !rec.Manual && rec.JobId == job.Id)

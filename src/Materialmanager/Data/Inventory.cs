@@ -44,10 +44,12 @@ public sealed class Inventory
         // Auf welcher Mehrwegspule ein Refill sitzt, weiß nur das Programm (leer gezählt, während der Editor offen war)
         if (input.Mount == "refill") input.EmptyFrom = existing.EmptyFrom;
         if (!string.Equals(existing.Location, input.Location, StringComparison.Ordinal)) AddLog(input, LocationText(input.Location));
-        if (Math.Abs(existing.Remaining - input.Remaining) > 0.05)
+        // Gewogen zählt auch ohne Unterschied: ein noch offener Druck ist darin schon enthalten (BookIn sucht den Eintrag)
+        var changed = Math.Abs(existing.Remaining - input.Remaining) > 0.05;
+        if (weighed || changed)
         {
             d.Usage.Add(new UsageEntry { SpoolId = input.Id, Grams = Math.Round(existing.Remaining - input.Remaining, 1), Kind = weighed ? "weigh" : "manual", Note = weighed ? $"Gewogen: {input.Remaining + input.SpoolWeight:0} g brutto" : "Restmenge geändert" });
-            input.LastUsedAt = Now.Iso();
+            if (changed) input.LastUsedAt = Now.Iso();
         }
         if (existing.Status != input.Status) AddLog(input, StatusText(input.Status));
         AutoStatus(d, input, count: false);

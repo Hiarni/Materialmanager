@@ -21,6 +21,8 @@ internal sealed class FakePrinter : IDisposable
     private readonly Func<Request, (int Status, string Body)> _answer;
     public ConcurrentQueue<Request> Seen { get; } = new();
     public Dictionary<string, string> Reply { get; } = [];
+    /// <summary>Diese Anfragen bleiben ohne Antwort (Verbindung steht).</summary>
+    public volatile Func<Request, bool>? Silent;
     public string Address { get; }
 
     public FakePrinter(Func<Request, (int, string)> answer)
@@ -44,6 +46,7 @@ internal sealed class FakePrinter : IDisposable
                 await c.Request.InputStream.CopyToAsync(ms);
                 var q = new Request(c.Request.HttpMethod, c.Request.RawUrl!, Encoding.Latin1.GetString(ms.ToArray()), c.Request.Headers.AllKeys.ToDictionary(k => k!, k => c.Request.Headers[k]!, StringComparer.OrdinalIgnoreCase));
                 Seen.Enqueue(q);
+                if (Silent?.Invoke(q) == true) continue;
                 var (status, body) = _answer(q);
                 c.Response.StatusCode = status;
                 foreach (var (k, v) in Reply) c.Response.Headers[k] = v;
@@ -293,6 +296,7 @@ public class OtherPrinterTests
     {
         public volatile string State = "standby", File = "";
         public double Progress;
+        public double? Shown;   // display_status (M73), wenn der Drucker es hat
         public string? Refuse;
         public Func<string, (int, string)> Meta = _ => (200, """{"result":{"estimated_time":200,"filament_weight_total":20.5,"filament_type":"PLA"}}""");
         public FakePrinter Web { get; }
@@ -300,17 +304,19 @@ public class OtherPrinterTests
         {
             "/server/info" => (200, """{"result":{"klippy_state":"ready"}}"""),
             "/printer/info" => (200, """{"result":{}}"""),
-            "/printer/objects/list" => (200, """{"result":{"objects":["print_stats","webhooks","virtual_sdcard","extruder"]}}"""),
+            "/printer/objects/list" => (200, """{"result":{"objects":["print_stats","webhooks","virtual_sdcard","display_status","extruder"]}}"""),
             "/printer/objects/query" when q.Method == "GET" => (404, "{}"),
             "/printer/objects/query" => (200, new JsonObject { ["result"] = new JsonObject { ["status"] = new JsonObject
             {
                 ["print_stats"] = new JsonObject { ["state"] = State, ["filename"] = File, ["print_duration"] = 100 },
                 ["virtual_sdcard"] = new JsonObject { ["progress"] = Progress },
+                ["display_status"] = new JsonObject { ["progress"] = Shown ?? Progress },
                 ["webhooks"] = new JsonObject { ["state"] = "ready" },
                 ["extruder"] = new JsonObject { ["temperature"] = 200, ["target"] = 200 },
             } } }.ToJsonString()),
             "/server/files/metadata" => Meta(q.Path),
             "/server/files/gcodes/Cura.gcode" => (200, ";FLAVOR:Marlin\n;TIME:600\n;Filament used: 4.0m\nG28\n"),
+            "/server/files/gcodes/Leer.gcode" => (200, "G28\nG1 X5\n"),
             "/server/files/upload" => (201, """{"item":{"path":"Teil.gcode"}}"""),
             "/printer/print/start" when Refuse != null => (400, new JsonObject { ["error"] = new JsonObject { ["code"] = 400, ["message"] = Refuse } }.ToJsonString()),
             "/printer/print/start" => Started(),
@@ -439,6 +445,79 @@ public class OtherPrinterTests
             await Until(() => store.Read(d => d.Jobs.Any(j => j.FileFetched)), "Datei gelesen");
             Assert.InRange(store.Read(d => d.Jobs.Single().Filaments.Single().Grams), 11.5, 12.5);
         });
+    }
+
+    [Fact]
+    public async Task APausedPrintStaysOnePrint()
+    {
+        // Klipper: M73 zählt nach Zeit (30 %), in der Pause meldet display_status die Stelle in der Datei (60 %)
+        using var k = new KlipperJob();
+        await WithManager(k, async (store, m) =>
+        {
+            (k.File, k.Shown, k.Progress, k.State) = ("Vase.gcode", 0.30, 0.60, "printing");
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.FileFetched)), "läuft");
+            (k.Shown, k.State) = (0.60, "paused");
+            await Until(() => m.All()[0].Stage == "PAUSE", "Pause");
+            await Task.Delay(300);
+            (k.Shown, k.Progress, k.State) = (0.31, 0.61, "printing");
+            await Until(() => store.Read(d => d.Jobs[0].Percent == 61), "läuft weiter");
+            Assert.Equal("running", store.Read(d => d.Jobs.Single().Result));
+        });
+    }
+
+    [Fact]
+    public async Task TheWrongMaterialInAPlaceIsAskedAbout()
+    {
+        using var k = new KlipperJob { Meta = _ => (200, """{"result":{"estimated_time":200,"filament_weight_total":20.5,"filament_type":"PETG","filament_colors":["#888888"]}}""") };
+        await WithManager(k, async (store, m) =>
+        {
+            store.Write(d => d.Spools[0].Colors = ["#888888"]);   // gleiche Farbe, aber PLA
+            var asked = false;
+            m.Notify += (ev, _) => asked |= ev == "job.review";
+            (k.File, k.Progress, k.State) = ("Halter.gcode", 0.4, "printing");
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.FileFetched)), "läuft");
+            Assert.Equal("ext:0", store.Read(d => d.Jobs[0].Filaments[0].Slot));
+            (k.State, k.Progress) = ("complete", 1);
+            await Until(() => asked, "nachgefragt");
+            Assert.Equal((false, 500.0), store.Read(d => (d.Jobs.Single().Booked, d.Spools[0].Remaining)));
+        });
+    }
+
+    [Theory]
+    [InlineData("prusalink", 97, "finished")]    // Ende am Display schon bestätigt
+    [InlineData("moonraker", 97, "finished")]
+    [InlineData("prusalink", 60, "cancelled")]
+    [InlineData("bambu", 97, "cancelled")]       // meldet „fertig“ bis zum nächsten Druck
+    public void ReadyShortlyBeforeTheEndMeansFinished(string kind, int percent, string expected) =>
+        Assert.Equal((expected, false), PrinterManager.Plan(true, "a", percent, new PrinterStatus { Kind = kind, Stage = "IDLE" }));
+
+    [Fact]
+    public async Task AFileWithoutAmountsIsReadOnlyOnce()
+    {
+        using var k = new KlipperJob { Meta = _ => (200, """{"result":{"estimated_time":600,"size":60}}""") };
+        await WithManager(k, async (store, m) =>
+        {
+            var asked = false;
+            m.Notify += (ev, _) => asked |= ev == "job.review";
+            (k.File, k.Progress, k.State) = ("Leer.gcode", 0.5, "printing");
+            await Until(() => k.Web.Seen.Any(q => q.Path == "/server/files/gcodes/Leer.gcode"), "gelesen");
+            await Task.Delay(300);
+            (k.State, k.Progress) = ("complete", 1);
+            await Until(() => asked, "nachgefragt");
+            Assert.Single(k.Web.Seen, q => q.Path == "/server/files/gcodes/Leer.gcode");
+        });
+    }
+
+    [Theory]
+    [InlineData("; filament used [mm] = 3500, 750\n; filament used [g] = 10.5, 2.25", 10.5, 2.25)]   // PrusaSlicer, OrcaSlicer: bis zur letzten benutzten Düse
+    [InlineData("; filament used [g] = 0, 2.25", 0, 2.25)]
+    [InlineData("; total filament weight [g] : 10.5,2.25", 0, 0)]   // Bambu Studio: nur die benutzten, welche das sind, steht hier nicht
+    public void UnusedLastFilamentsCountAsZero(string lines, double first, double second)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "mm-" + Guid.NewGuid().ToString("N") + ".gcode");
+        File.WriteAllText(file, $"G28\n{lines}\n; filament_type = PLA;PLA;PETG;PLA;PLA\n");
+        try { Assert.Equal([first, second, 0, 0, 0], ModelReader.Read(file).Filaments.Select(f => f.Grams)); }
+        finally { File.Delete(file); }
     }
 
     [Fact]

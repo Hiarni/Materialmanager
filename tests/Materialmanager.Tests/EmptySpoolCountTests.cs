@@ -123,6 +123,18 @@ public class EmptySpoolCountTests
     }
 
     [Fact]
+    public void WeighedInTheEditorWithTheSameResultStillCoversAnOpenPrint()
+    {
+        var d = new AppData();
+        var s = Add(d, "SUNLU", 165);
+        s.Remaining = 500;
+        d.Jobs.Add(new PrintJob { Id = "j", Name = "Teil", Result = "finished", EndedAt = Now.Iso(DateTime.Now.AddMinutes(-5)) });
+        Inventory.SaveIn(d, Copy(s), 500, Copy(s), weighed: true);
+        Materialmanager.Printer.PrinterManager.BookIn(d, "j", [new JobFilament { Index = 1, SpoolId = s.Id, Grams = 50 }]);
+        Assert.Equal(500, d.Spools[0].Remaining);
+    }
+
+    [Fact]
     public void ARefillEmptiedWhileTheEditorIsOpenIsCountedOnce()
     {
         var d = new AppData();

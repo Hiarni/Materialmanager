@@ -375,11 +375,13 @@ public static class ModelReader
     private static void ReadGcode(string path, ModelInfo info)
     {
         List<double> grams = [], meters = [];
+        bool gramsPerTool = false, metersPerTool = false;
         foreach (var raw in IsBinary(path) ? BinaryGcode.Lines(path) : HeadAndTail(path))
         {
             var l = raw.Trim();
             if (!l.StartsWith(';')) continue;
             var t = l.TrimStart(';', ' ');
+            var perTool = false;
             if (t.StartsWith("thumbnail begin") || t.StartsWith("thumbnail_JPG begin") || t.StartsWith("thumbnail_PNG begin")) info.HasThumb = true;
             else if (Match(t, @"^(?:estimated printing time \(normal mode\)|total estimated time|model printing time)\s*[:=]\s*(.+)$", out var time))
             {
@@ -389,14 +391,15 @@ public static class ModelReader
                 if (Match(t, @"total estimated time\s*[:=]\s*([^;]+)", out var total) && ParseDuration(total) is > 0 and var all) info.PrintSec = all;
             }
             else if (Match(t, @"^total filament weight(?: \[g\])?\s*[:=]\s*([\d.,\s]+)", out var w) ||
-                     Match(t, @"^filament used \[g\]\s*=\s*([\d.,\s]+)", out w))
+                     (perTool = Match(t, @"^filament used \[g\]\s*=\s*([\d.,\s]+)", out w)))
             {
                 grams = w.Split(',').Select(x => ToDouble(x.Trim()) ?? 0).ToList();
+                gramsPerTool = perTool;
                 info.Grams = grams.Sum();
             }
             // PrusaSlicer in Millimetern, Cura in Metern („Filament used: 1.2m, 0.4m“)
             else if (Match(t, @"^filament used \[mm\]\s*=\s*([\d.,\s]+)", out var mm))
-                meters = mm.Split(',').Select(x => (ToDouble(x.Trim()) ?? 0) / 1000).ToList();
+                (meters, metersPerTool) = (mm.Split(',').Select(x => (ToDouble(x.Trim()) ?? 0) / 1000).ToList(), true);
             else if (Match(t, @"^Filament used:\s*([\d.]+m(?:\s*,\s*[\d.]+m)*)\s*$", out var m))
                 meters = m.Split(',').Select(x => ToDouble(x.Trim().TrimEnd('m')) ?? 0).ToList();
             else if (Match(t, @"^TIME:\s*(\d+(?:\.\d+)?)\s*$", out var secs)) info.PrintSec ??= (int)(ToDouble(secs) ?? 0);
@@ -424,6 +427,9 @@ public static class ModelReader
         // Ohne Angabe zum Filament (Cura): je Düse ein Eintrag, damit sich der Verbrauch buchen lässt
         if (info.Filaments.Count == 0)
             for (var i = 0; i < Math.Max(grams.Count, meters.Count); i++) info.Filaments.Add(new FilamentUse { Id = i + 1 });
+        // Je Düse eine Zahl, aber nur bis zur letzten benutzten (PrusaSlicer, OrcaSlicer): die übrigen brauchten nichts
+        if (gramsPerTool) Pad(grams, info.Filaments.Count);
+        if (metersPerTool) Pad(meters, info.Filaments.Count);
         if (info.Filaments.Count == 1) (info.Filaments[0].Grams, info.Filaments[0].Meters) = (grams.Sum(), meters.Sum());
         else
             for (var i = 0; i < info.Filaments.Count; i++)
@@ -433,6 +439,11 @@ public static class ModelReader
                 if (meters.Count == info.Filaments.Count) info.Filaments[i].Meters = meters[i];
             }
         info.Plates.Add(new PlateInfo { Index = 1, Sliced = true, PrintSec = info.PrintSec, Grams = info.Grams, Thumb = info.HasThumb, Filaments = info.Filaments.ToList() });
+    }
+
+    private static void Pad(List<double> list, int count)
+    {
+        if (list.Count > 0) while (list.Count < count) list.Add(0);
     }
 
     private static bool IsBinary(string path) => path.EndsWith(".bgcode", StringComparison.OrdinalIgnoreCase);
