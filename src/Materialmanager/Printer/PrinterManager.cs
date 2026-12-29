@@ -401,6 +401,11 @@ public sealed class PrinterManager : IAsyncDisposable
         var known = store.Snapshot(d => d.Jobs.Where(j => j.PrinterId == printerId).ToList());
         // Auch laufende und schon abgeglichene Einträge zuordnen: sonst bekäme ein anderer Druck derselben Datei ihren Platz
         var match = PrinterHistory.Match(known, past, now);
+        // Unser laufender Druck begann als voriger Lauf derselben Datei (PC war aus): jetzt gilt der Beginn des laufenden.
+        // Nicht nach einem Stromausfall: da gehört der abgebrochene Eintrag zu ihm
+        foreach (var (p, j) in match.Where(m => m.Key.Result.Length == 0 && m.Value.Result == "running" && match.Count(x => x.Value == m.Value) == 1))
+            if (DateTime.TryParse(j.StartedAt, out var from) && p.Start > from.AddMinutes(10))
+                store.Write(d => { if (d.Jobs.FirstOrDefault(x => x.Id == j.Id) is { Result: "running" } r) (r.StartedAt, r.OffSec) = (Now.Iso(p.Start), null); });
         foreach (var p in past.Where(p => PrinterHistory.Fresh(p, mark)).OrderBy(p => p.Start))
         {
             var mine = match.GetValueOrDefault(p);

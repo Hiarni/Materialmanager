@@ -452,6 +452,51 @@ public class OtherPrinterTests
     }
 
     [Fact]
+    public async Task APrintSlidingOntoTheNextPageIsAddedOnce()
+    {
+        // Während des Lesens kam ein Eintrag dazu: der letzte der ersten Seite steht auch am Anfang der zweiten
+        var all = Enumerable.Range(0, 120).Select(i => PastJob($"T{i}.gcode", "completed", 1 + i)).ToList();
+        using var k = new KlipperJob { Pages = path => string.Join(",", path.Contains("start=100") ? all.Skip(99) : all.Take(100)) };
+        await WithManager(k, async (store, _) =>
+        {
+            await Until(() => store.Read(d => d.Jobs.Count) >= 120, "alle nachgetragen");
+            await Task.Delay(200);
+            Assert.Equal(120, store.Read(d => d.Jobs.Count));
+        }, d => d.Printers.Single().HistoryMark = UnixAgo(400));
+    }
+
+    [Fact]
+    public async Task AClockRunningBehindDoesNotBringOldPrintsBack()
+    {
+        // Der Drucker hat seine Uhr nach dem Einschalten noch nicht gestellt
+        using var k = new KlipperJob { History = () => PastJob("Alt.gcode", "completed", 60) };
+        k.Web.Reply["Date"] = DateTimeOffset.UtcNow.AddDays(-30).ToString("r");
+        var mark = UnixAgo(48);
+        await WithManager(k, async (store, _) =>
+        {
+            await Until(() => k.Web.Seen.Any(q => q.Path.StartsWith("/server/history")), "gefragt");
+            await Task.Delay(500);
+            Assert.Equal((mark, 0), store.Read(d => ((long)d.Printers.Single().HistoryMark, d.Jobs.Count)));
+        }, d => d.Printers.Single().HistoryMark = mark);
+    }
+
+    [Fact]
+    public async Task WhatTheUserBookedIsNoLongerCorrected()
+    {
+        using var k = new KlipperJob();
+        await WithManager(k, (store, m) =>
+        {
+            foreach (var auto in new[] { true, false })
+            {
+                store.Write(d => d.Jobs = [new PrintJob { Id = "a", PrinterId = "p", Result = "finished", EndLate = true, StartedAt = Now.Iso(), EndedAt = Now.Iso() }]);
+                m.Book("a", [new JobFilament { Index = 1, Grams = 5, SpoolId = "s" }], auto);
+                Assert.Equal(auto ? true : null, store.Read(d => d.Jobs.Single().EndLate));
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task AWrongPrinterClockNeitherBringsOldPrintsNorBlocksNewOnes()
     {
         // Erster Kontakt, bevor der Drucker seine Uhr gestellt hat: sein neuester Eintrag liegt für ihn in der Zukunft

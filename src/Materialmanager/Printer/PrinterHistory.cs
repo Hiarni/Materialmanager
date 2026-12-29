@@ -69,16 +69,19 @@ public static class PrinterHistory
                 var apart = Math.Abs((from - p.Start).TotalMinutes);
                 // Derselbe Beginn zählt mehr als eine lange Überschneidung: bei offenem Ende reicht unser Eintrag bis zum Wiedersehen.
                 // Ein Drucker druckt nur eins, deshalb genügt der Beginn auch bei anderem Namen (beim Hochladen geändert)
-                if (apart <= (same ? 10 : 3)) pairs.Add((p, j, (same ? 2e12 : 1e12) - apart, same));
-                else if (same && both > 0 && both >= shorter / 2) pairs.Add((p, j, Math.Max(0, Both(to)) * 1e5 + both, true));   // sicher Gesehenes zuerst
+                var fits = same && both > 0 && both >= shorter / 2;
+                // Was jetzt läuft, ist der laufende Eintrag, auch wenn unserer noch vom vorigen Lauf derselben Datei stammt
+                if (j.Result == "running" && p.Result.Length == 0 && (fits || apart <= (same ? 10 : 3))) pairs.Add((p, j, 4e12, same));
+                else if (apart <= (same ? 10 : 3)) pairs.Add((p, j, (same ? 2e12 : 1e12) - apart, same));
+                else if (fits) pairs.Add((p, j, Math.Max(0, Both(to)) * 1e5 + both, true));   // sicher Gesehenes zuerst
             }
         var found = new Dictionary<PastPrint, PrintJob>(ReferenceEqualityComparer.Instance);
         var taken = new HashSet<string>();
         foreach (var (p, j, _, _) in pairs.OrderByDescending(x => x.Fit))
             if (!found.ContainsKey(p) && taken.Add(j.Id)) found[p] = j;
         // Fortgesetzt: der zweite Eintrag liegt ganz in unserem Druck, und der erste wurde nicht fertig. Nicht bei offenem Ende oder
-        // einem nie laufend gesehenen: die reichen nur bis zum Wiedersehen
-        foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" || x.J.SeenAt != null)).OrderBy(x => x.P.Start))
+        // einem nie laufend gesehenen: die reichen nur bis zum Wiedersehen. Was noch läuft, setzt nur einen Fehlschlag fort
+        foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" ? x.P.Result == "failed" : x.J.SeenAt != null)).OrderBy(x => x.P.Start))
             if (!found.ContainsKey(p) && !found.Any(f => f.Value == j && f.Key.Result == "finished") && Within(p, j)) found[p] = j;
         return found;
 

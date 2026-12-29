@@ -189,6 +189,36 @@ public class WatchOnlyTests
         Assert.Equal(50, jobs.Single(j => j.Id == "erster").Filaments.Single().Grams);
     }
 
+    [Theory]
+    [InlineData("finished")]
+    [InlineData("cancelled")]
+    public void TheRunningPrintIsNotTheOneFromYesterday(string first)
+    {
+        // Lauf 1 zuletzt beim Aufheizen gesehen; beim Programmstart druckt dieselbe Datei schon zum dritten Mal
+        var j = Mine("läuft", "Halter.gcode", 8, null, "running");
+        j.SeenAt = Now.Iso(Day.AddHours(31));
+        List<PastPrint> past = [Past("Halter.gcode", first, 8, 10), Past("Halter.gcode", "finished", 14, 16), Past("Halter.gcode", "", 30, 30)];
+        Assert.Equal([("Halter.gcode", first, "2026-12-28T08:00:00"), ("Halter.gcode", "finished", "2026-12-28T14:00:00"), ("Halter.gcode", "running", "2026-12-29T06:00:00")],
+            Imported([j], past, 31).OrderBy(x => x.StartedAt).Select(x => (x.Name, x.Result, x.StartedAt)));
+        // Nach einem Stromausfall fortgesetzt: ein Druck, Beginn bleibt
+        j = Mine("läuft", "Halter.gcode", 8, null, "running");
+        j.SeenAt = Now.Iso(Day.AddHours(12));
+        Assert.Equal("2026-12-28T08:00:00", Assert.Single(Imported([j], [Past("Halter.gcode", "failed", 8, 10), Past("Halter.gcode", "", 11, 11)], 12)).StartedAt);
+    }
+
+    [Fact]
+    public void OnlyAnUnfinishedPrintSeenRunningIsContinued()
+    {
+        // Unser geschätztes Ende reicht über den zweiten Lauf hinaus
+        var j = Mine("a", "Halter.gcode", 8, 12);
+        j.SeenAt = Now.Iso(Day.AddHours(9));
+        Assert.Equal(2, Imported([j], [Past("Halter.gcode", "finished", 8, 9.5), Past("Halter.gcode", "finished", 10, 11.5)], 20).Count);
+        // Nie laufend gesehen: „Ende“ ist nur das Wiedersehen
+        var heating = Mine("a", "Halter.gcode", 8, 20, "cancelled");
+        heating.EndSeenAt = heating.EndedAt;
+        Assert.Equal(2, Imported([heating], [Past("Halter.gcode", "cancelled", 8, 8.1), Past("Halter.gcode", "finished", 14, 16)], 20).Count);
+    }
+
     [Fact]
     public void AnOpenEndIsAnsweredForUnfinishedPrintsToo()
     {
@@ -247,8 +277,9 @@ public class WatchOnlyTests
         Assert.Equal("finished", Imported([Guess("failed", false)], [Past("Halter.gcode", "finished", 8, 10)], 12).Single().Result);
         Assert.Equal(("failed", 15), Imported([Guess("failed", false)], [cancelled], 12).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
         // Selbst gebucht, bewertet oder beantwortet, oder das Ende gesehen: bleibt
-        foreach (var kept in new[] { Guess("finished", true, j => j.EndLate = null), Guess("finished", false, j => j.Rating = "good"), Guess("finished", false, j => j.EndOpen = false) })
+        foreach (var kept in new[] { Guess("finished", true, j => j.EndLate = null), Guess("finished", false, j => j.Rating = "good"), Guess("finished", false, j => j.EndOpen = false), Guess("finished", false, j => j.FromPrinter = true) })
             Assert.Equal(("finished", 50), Imported([kept], [cancelled], 12).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
+        Assert.Equal(("cancelled", 50), Imported([Guess("cancelled", false, j => j.FailReason = "Haftung")], [Past("Halter.gcode", "finished", 8, 10)], 12).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
         // Beim Aufheizen zuletzt gesehen und auf 0 g gekürzt
         var none = Mine("a", "Halter.gcode", 8, 8.1, "cancelled");
         (none.EndSeenAt, none.Percent) = (Now.Iso(Day.AddHours(8.2)), 0);

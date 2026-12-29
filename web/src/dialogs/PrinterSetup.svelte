@@ -40,8 +40,8 @@
   // Dieselbe Nummer unter zwei Adressen: eine davon kann sich nur als dieser Drucker ausgeben
   const twice = $derived(!!found?.some((f) => found!.some((x) => x.serial === f.serial && x.ip !== f.ip)))
   function take(f: FoundPrinter) {
-    // Der Zugangscode gehört zu einem Drucker: nie an einen anderen schicken
-    if (p.serial.trim() && p.serial.trim().toUpperCase() !== f.serial) p.accessCode = ''
+    // Der Zugangscode gehört zu einem Drucker: nie an einen anderen schicken, auch nicht an einen, der sich nur als er ausgeben könnte
+    if ((p.serial.trim() && p.serial.trim().toUpperCase() !== f.serial) || found?.some((x) => x.serial === f.serial && x.ip !== f.ip)) p.accessCode = ''
     test = null
     p.host = f.ip
     p.serial = f.serial
