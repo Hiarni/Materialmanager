@@ -51,15 +51,15 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 | **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, drag and drop, notes, projects and tags, cost per file, duplicate files detected by content, list with selectable columns |
 | **Queue** | Plain folders on disk, choose the folder right on the page, drag files in, order by dragging, check whether the filament suffices, then into the archive; waiting prints show the reason. Shows which filament to load before which print and reorders for fewer swaps if you like |
 | **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the queue or the archive, optionally with a notification |
-| **Printer** | All Bambu Lab models, plus Klipper, PrusaLink and OctoPrint. Live status, temperatures, AMS slots linked to spools and K-value (own spool places without AMS), pause, cancel, speed, light, camera, skip objects, printer storage, start prints with a nozzle check and a suggestion for the opened spool that is still enough, printer errors (HMS) as plain text. What is available depends on the printer |
+| **Printer** | All Bambu Lab models, plus Klipper, PrusaLink and OctoPrint. Live status, temperatures, AMS slots linked to spools and K-value (own spool places without AMS), pause, cancel, speed, light, camera, skip objects, printer storage, with Bambu Lab read only alongside the cloud if you like, start prints with a nozzle check and a suggestion for the opened spool that is still enough, printer errors (HMS) as plain text. What is available depends on the printer |
 | **Printer test** | Checks connection, commands, AMS, nozzles, storage and camera one after another. Report without access data to pass on, optionally with a recording of the messages of a whole print |
 | **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
 | **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old recordings go after days or by size |
 | **Phone** | Own page in the home network with print status, camera picture and AMS, protected by a PIN, also via Tailscale; scan the label of a spool, then weigh, move or mark it as empty; notifications to your phone via ntfy or Telegram |
 | **Nozzles** | Own section in the sidebar: installed hotends and spare nozzles with diameter, material, flow and state (new, used, installed, retired), print hours per nozzle, install and remove with one click, notice when a spare is missing |
-| **Usage** | Booked after each print from the grams in the 3MF or G-code, partially on cancel; after a spool change, with the wrong material or an unclear amount the app asks, and also whether a print finished after a power cut; without a printer via “Printed” |
-| **History** | Prints with rating, statistics by month, material and colour, material and electricity costs, history per spool. Failed prints with a reason; the statistics show with which type, brand or nozzle it piles up |
-| **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due |
+| **Usage** | Booked after each print from the grams in the 3MF or G-code, partially on cancel; after a spool change, with the wrong material or an unclear amount the app asks, and also whether a print finished after a power cut. Klipper prints that ran without the PC are added later and wait for your confirmation; without a printer via “Printed” |
+| **History** | Prints with rating, filter by printer, test prints do not count in the success rate. Statistics by month, material and colour, material and electricity costs, history per spool. Failed prints with a reason; the statistics show with which type, brand or nozzle it piles up |
+| **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when something is due, plus a history with date, print hours and note |
 | **Tray** | Own menu with print status, closing and minimizing to the tray, start with Windows, progress in the taskbar |
 | **Notifications** | Cards at the bottom right for finished or failed prints, “part can come off”, low spools, maintenance and updates, with quiet hours |
 | **Customise** | Tables with columns to show, hide, move, resize and sort; color scheme dark, light or warm with your own accent color; interface size, row height and card size; language English or German; command search with Ctrl + K; everything is saved and can be reset |
@@ -84,11 +84,15 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 </tr>
 <tr>
 <td><img src="docs/screenshots/downloads.png" alt="Downloads"></td>
-<td><img src="docs/screenshots/history.png" alt="History with rating and costs"></td>
+<td><img src="docs/screenshots/history.png" alt="History with rating, costs and printer filter"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/stocktake.png" alt="Stocktake of a shelf"></td>
 <td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Weighing and moving a spool on the phone"></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/setup-bambu.png" alt="Finding a Bambu Lab printer and reading only"></td>
+<td><img src="docs/screenshots/maintenance.png" alt="Maintenance with history"></td>
 </tr>
 <tr>
 <td><img src="docs/screenshots/setup.png" alt="Connecting a printer, here with Klipper"></td>
@@ -106,9 +110,17 @@ Choose brand and model under **Printers → Connect printer**. The app then show
 
 ### Bambu Lab
 
-Turn on **LAN mode** and **developer mode** on the printer, then enter IP address, serial number and access code in the app. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
+First choose what the app may do:
 
-- In developer mode the printer is not connected to the Bambu cloud. The phone app then only works on the same network.
+| | **Read only** | **Read and control** |
+|---|---|---|
+| On the printer | LAN mode can stay off | **LAN mode** and **developer mode** on |
+| Bambu Handy and cloud | keep working | phone app only on the same network, no cloud |
+| In the app | status, AMS slots, usage and history | plus start prints, pause, cancel, light, write to slots |
+
+**Search network** fills in IP address and serial number, the printer shows the access code under *Settings → Network*. You can also enter everything by hand. The app uses MQTT (port 8883), FTPS (port 990) and for the camera RTSPS (port 322) or port 6000.
+
+- “Read only” is new since 1.4.0 and not yet checked on a real printer. **Test connection** shows whether your firmware allows it.
 - Whether the **H3C** offers developer mode like the H2D and H2C is not confirmed yet.
 
 ### Klipper, Prusa and OctoPrint

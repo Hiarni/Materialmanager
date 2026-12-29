@@ -8,6 +8,28 @@
 
 </div>
 
+## 1.4.0
+
+- Bambu Lab “Read only”: status, slots and usage in the app while Bambu Handy and the cloud keep working, without LAN mode or developer mode
+- “Search network” finds Bambu Lab printers on your home network and fills in IP address and serial number
+- Klipper: prints that ran while the PC was off are added from the printer's history; filament is only deducted once you confirm
+- Mark test prints: they do not count in the success rate, their filament and cost still do
+- Filter history and statistics by printer
+- Maintenance history: every completed task stays listed with date, print hours and note
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-3.svg" alt="3 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Usage-10B981?style=flat-square" alt="Usage"></picture> | Klipper: if the end of a print was only guessed after a gap, the printer's history corrects it, and wrongly booked filament returns to the spool |
+| <picture><img src="https://img.shields.io/badge/Printer-3B82F6?style=flat-square" alt="Printer"></picture> | The result of a connection test only shows for the address that was tested |
+| <picture><img src="https://img.shields.io/badge/Maintenance-F97316?style=flat-square" alt="Maintenance"></picture> | A print whose end is only noticed after “Done” no longer counts against the fresh maintenance |
+
+</details>
+
 ## 1.3.1
 
 - 18 bug fixes, no new features

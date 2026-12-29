@@ -8,6 +8,28 @@
 
 </div>
 
+## 1.4.0
+
+- Bambu Lab „Nur mitlesen“: Status, Fächer und Verbrauch im Programm, während Bambu Handy und die Cloud weiterlaufen, ohne LAN-Modus und Entwicklermodus
+- „Im Netz suchen“ findet Bambu-Lab-Drucker im Heimnetz und trägt IP-Adresse und Seriennummer ein
+- Klipper: Drucke, die liefen, während der PC aus war, kommen aus dem Verlauf des Druckers nach; abgebucht wird erst nach deiner Bestätigung
+- Testdrucke markieren: Sie zählen nicht in der Erfolgsquote, ihr Filament und ihre Kosten schon
+- Verlauf und Statistik nach Drucker filtern
+- Wartungsverlauf: Jede erledigte Aufgabe bleibt mit Datum, Druckstunden und Notiz stehen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-3.svg" alt="3 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Verbrauch-10B981?style=flat-square" alt="Verbrauch"></picture> | Klipper: War das Druckende nach einer Lücke nur geraten, berichtigt es der Verlauf des Druckers, und falsch Gebuchtes kommt auf die Spule zurück |
+| <picture><img src="https://img.shields.io/badge/Drucker-3B82F6?style=flat-square" alt="Drucker"></picture> | Das Ergebnis eines Verbindungstests erscheint nur noch bei der Adresse, die getestet wurde |
+| <picture><img src="https://img.shields.io/badge/Wartung-F97316?style=flat-square" alt="Wartung"></picture> | Ein Druck, dessen Ende erst nach „Erledigt“ bemerkt wird, zählt nicht mehr gegen die frische Wartung |
+
+</details>
+
 ## 1.3.1
 
 - 18 Fehlerbehebungen, keine neuen Funktionen
