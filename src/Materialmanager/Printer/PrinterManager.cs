@@ -335,7 +335,7 @@ public sealed class PrinterManager : IAsyncDisposable
             var mark = Mark();
             if (mark < 0 || await p.History(mark) is not { } h) return;
             var names = new List<string>();
-            var ended = new List<PrintJob>();
+            var ended = new List<(PrintJob Job, bool Unbooked)>();
             lock (_jobGate)
             {
                 // Inzwischen entfernt oder mit neuen Zugangsdaten angelegt
@@ -358,7 +358,12 @@ public sealed class PrinterManager : IAsyncDisposable
                 static double Newest(List<PastPrint> l) => l.Where(x => x.Result.Length > 0).Select(x => x.EndMark).DefaultIfEmpty(0).Max();
                 void SetMark(double to) => _store.WriteQuiet(d => { if (d.Printers.FirstOrDefault(x => x.Id == id) is { } c) c.HistoryMark = to; });
             }
-            foreach (var j in ended.Where(j => j.FilePath != null)) TidyQueue(j.Id, j.FilePath!, j.Result);
+            foreach (var (j, unbooked) in ended)
+            {
+                if (j.FilePath != null) TidyQueue(j.Id, j.FilePath, j.Result);
+                // Ein offenes Fenster hat noch die geratenen Mengen; war schon gebucht, wird neu gefragt
+                Notify?.Invoke("job.review", new { id = j.Id, settled = true, ask = unbooked });
+            }
             if (names.Count > 0) Tell(names);
         }
         catch (Exception ex)
@@ -390,7 +395,7 @@ public sealed class PrinterManager : IAsyncDisposable
     /// <summary>Verlauf eines Druckers in unseren übernehmen. Ergebnis: Namen der nachgetragenen Drucke.</summary>
     /// <param name="fill">Trägt die Mengen je Spulenplatz ein.</param>
     /// <param name="ended">Nimmt eigene Drucke auf, deren offenes Ende damit geklärt ist.</param>
-    public static List<string> Import(Store store, string printerId, List<PastPrint> past, double mark, DateTime now, Action<PrintJob, List<FilamentUse>> fill, List<PrintJob>? ended = null)
+    public static List<string> Import(Store store, string printerId, List<PastPrint> past, double mark, DateTime now, Action<PrintJob, List<FilamentUse>> fill, List<(PrintJob Job, bool Unbooked)>? ended = null)
     {
         var names = new List<string>();
         var known = store.Snapshot(d => d.Jobs.Where(j => j.PrinterId == printerId).ToList());
@@ -402,17 +407,26 @@ public sealed class PrinterManager : IAsyncDisposable
             if (mine != null && !PrinterHistory.OnlyEnd(mine))
             {
                 // „Wurde der Druck fertig?“ beantwortet der Drucker selbst
-                if (PrinterHistory.Settles(mine, p)) store.Write(d =>
+                if (!PrinterHistory.Settles(mine, p)) continue;
+                // Als „nichts gedruckt“ auf 0 g gekürzt und doch fertig: die Mengen kommen vom Drucker
+                var again = new PrintJob { PrinterId = printerId, StartSlots = mine.StartSlots };
+                if (p.Result == "finished" && mine.Filaments.All(f => f.Grams <= 0)) fill(again, p.Uses);
+                store.Write(d =>
                 {
                     if (d.Jobs.FirstOrDefault(j => j.Id == mine.Id) is not { } j || !PrinterHistory.Settles(j, p)) return;
+                    var (unbooked, before, failed) = (j.Booked, j.DurationSec ?? 0, j.Result == "failed" && p.Result != "finished");
+                    Unbook(d, j);
+                    if (again.Filaments.Count > 0) j.Filaments = again.Filaments;
                     j.EndOpen = true;
                     // Nach einem Stromausfall kennt der Drucker weder Dauer noch Menge: dann gilt, was zuletzt zu sehen war
                     var known = p.DurationSec > 0;
                     if (known && p.Share is { } s && p.Result != "finished") j.Percent = Math.Max(1, (int)Math.Round(s * 100));
                     // Nicht fertig bleibt „abgebrochen“: nur so wird ein Fortsetzen nach dem Stromausfall erkannt
                     AnswerEndIn(d, j, p.Result == "finished");
+                    if (failed) j.Result = "failed";
                     if (known) (j.EndedAt, j.DurationSec) = (Now.Iso(p.End), p.DurationSec);
-                    ended?.Add(j);
+                    Data.Maintenance.AddEarlierHours(d, printerId, p.End, ((j.DurationSec ?? 0) - before) / 3600.0);
+                    ended?.Add((j, unbooked));
                 });
                 continue;
             }
@@ -1140,6 +1154,14 @@ public sealed class PrinterManager : IAsyncDisposable
         return st.Percent > j.Percent + 5 && EstimatedStart(now, st.Percent, st.RemainingMin) > end ? null : j;
     }
 
+    /// <summary>Was für diesen Druck gezählt und gebucht wurde, zurücknehmen.</summary>
+    private static void Unbook(AppData d, PrintJob j)
+    {
+        if (j.Result == "finished" && j.EndOpen != true && d.FileNotes.FirstOrDefault(n => n.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase)) is { Printed: > 0 } note) note.Printed--;
+        foreach (var id in d.Usage.Where(u => u.Kind == "print" && u.JobId == j.Id).Select(u => u.Id).ToList()) Inventory.DeleteUsageIn(d, id, true);
+        j.Booked = false;
+    }
+
     /// <summary>Einen zu früh beendeten Druck wieder öffnen; was schon für ihn gebucht war, kommt zurück auf die Spule.</summary>
     public static void Reopen(AppData d, PrintJob j, DateTime now, int percent)
     {
@@ -1147,11 +1169,10 @@ public sealed class PrinterManager : IAsyncDisposable
         // außer der Drucker hat seither weitergedruckt
         var from = j.Result == "finished" && percent <= j.Percent + 1 ? j.SeenAt ?? j.EndedAt : j.EndedAt;
         if (DateTime.TryParse(from, out var stopped)) j.OffSec = (j.OffSec ?? 0) + (int)Math.Max(0, Since(stopped, now).TotalSeconds);
-        if (j.Result == "finished" && j.EndOpen != true && d.FileNotes.FirstOrDefault(n => n.Path.Equals(j.FilePath, StringComparison.OrdinalIgnoreCase)) is { Printed: > 0 } note) note.Printed--;
-        foreach (var id in d.Usage.Where(u => u.Kind == "print" && u.JobId == j.Id).Select(u => u.Id).ToList()) Inventory.DeleteUsageIn(d, id, true);
+        Unbook(d, j);
         (j.Result, j.EndedAt, j.EndSeenAt, j.DurationSec, j.ErrorCode, j.ErrorText) = ("running", null, null, null, null, null);
         // Ein Spulenwechsel davor bleibt vermerkt: am Ende wird nachgefragt
-        (j.Booked, j.UsageUnknown, j.FileFetched, j.EndOpen) = (false, false, false, null);
+        (j.UsageUnknown, j.FileFetched, j.EndOpen, j.EndLate) = (false, false, null, null);
         // Die Mengen sind auf den gedruckten Anteil gekürzt: neu aus der Datei lesen
         j.Filaments.Clear();
     }
@@ -1657,6 +1678,7 @@ public sealed class PrinterManager : IAsyncDisposable
             if (j == null) return;
             j.Result = result;
             j.EndOpen = open ? true : null;
+            j.EndLate = lateEnd || askShare ? true : null;
             // Danach richtet sich das Ende, wenn die Antwort kommt (in der Vorbereitung stand sie nur im Speicher)
             if (open && seen is { } last) (j.SeenAt, j.SeenRemainingMin, j.SeenPaused) = (Now.Iso(last.At), last.RemainingMin, last.Paused);
             // Meldet der Drucker schon eine andere Datei, gehört auch der Fehler zu der
@@ -1666,7 +1688,9 @@ public sealed class PrinterManager : IAsyncDisposable
                 j.ErrorCode = st.PrintErrorCode ?? hms?.Code;
                 j.ErrorText = st.PrintErrorText ?? hms?.Text;
             }
-            SetEnd(j, JobEnd(now, seen, result));
+            var end = JobEnd(now, seen, result);
+            SetEnd(j, end);
+            Data.Maintenance.AddEarlierHours(d, st.Id, end, (j.DurationSec ?? 0) / 3600.0);
             // Auf eine Ersatzspule gewechselt (AMS-Nachfüllung oder von Hand): wie viel von welcher, weiß nur der Nutzer
             // (vor dem Kürzen unten, das auf 0 g gehen kann)
             j.SpoolSwitched |= MatchUsed(jobId, j.Filaments);
@@ -1713,7 +1737,7 @@ public sealed class PrinterManager : IAsyncDisposable
             else if (open) Notify?.Invoke("job.review", new { id = job.Id });
             else if (mode == "auto" && hasUsage && !Provisional(job) && !unknownShare && !guess && !job.SpoolSwitched && job.Filaments.All(f => f.SpoolId != null || f.Grams <= 0))
             {
-                Book(job.Id, job.Filaments);
+                Book(job.Id, job.Filaments, true);
                 Notify?.Invoke("toast", new { kind = "ok", text = Tr.T($"Verbrauch für „{job.Name}“ gebucht: {job.Filaments.Sum(f => f.Grams):0} g", $"Usage for “{job.Name}” booked: {job.Filaments.Sum(f => f.Grams):0} g") });
             }
             else if (mode != "off" && hasUsage)
@@ -2227,7 +2251,12 @@ public sealed class PrinterManager : IAsyncDisposable
     }
 
     /// <summary>Bucht alle Filamente eines Drucks in einem Schritt: entweder alles oder nichts.</summary>
-    public void Book(string jobId, List<JobFilament> filaments) => _store.Write(d => BookIn(d, jobId, filaments));
+    /// <param name="auto">Von selbst: der Verlauf des Druckers darf ein geratenes Ende danach noch berichtigen.</param>
+    public void Book(string jobId, List<JobFilament> filaments, bool auto = false) => _store.Write(d =>
+    {
+        BookIn(d, jobId, filaments);
+        if (!auto) d.Jobs.First(j => j.Id == jobId).EndLate = null;
+    });
 
     /// <summary>Nach einem Stromausfall fortgesetzt, das Buchungsfenster war noch offen: gebucht wird am Ende, sonst fehlte der Rest.</summary>
     public static void NotRunning(PrintJob j)

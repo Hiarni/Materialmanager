@@ -472,6 +472,31 @@ public class OtherPrinterTests
     }
 
     [Fact]
+    public async Task AGuessedEndIsCorrectedByThePrintersHistory()
+    {
+        // Vor 5 Stunden bei 20 % zuletzt gesehen, dann schlief der PC. Am Drucker abgebrochen, seither lief eine andere Datei
+        using var k = new KlipperJob { State = "complete", File = "Vase.gcode", Progress = 1 };
+        k.History = () => string.Join(",", PastJob("Vase.gcode", "completed", 1, 2), PastJob("Halter.gcode", "cancelled", 4.5, 1).Replace("\"filament_used\":10000", "\"filament_used\":3000"));
+        await WithManager(k, async (store, _) =>
+        {
+            await Until(() => store.Read(d => d.Jobs.Count == 2 && d.Jobs[0].EndOpen == false), "geklärt und nachgetragen");
+            var j = store.Snapshot(d => d.Jobs[0]);
+            Assert.Equal(("cancelled", 30, 15, false), (j.Result, j.Percent, j.Filaments.Single().Grams, j.Booked));
+            // Von selbst gebucht und wieder zurückgenommen
+            Assert.Equal((500, 0), store.Read(d => (d.Spools.Single().Remaining, d.Usage.Count)));
+            // Die Wartung wurde erst nach beiden Drucken erledigt
+            var m = store.Read(d => Maintenance.Evaluate(d, d.Maintenance.Single()).HoursSince);
+            Assert.InRange(m, 0, 0.1);
+        }, d =>
+        {
+            d.Settings.UsageBooking = "auto";
+            d.Printers.Single().HistoryMark = UnixAgo(48);
+            d.Jobs = [new PrintJob { Id = "a", Name = "Halter.gcode", PrinterId = "p", Result = "running", StartedAt = Now.Iso(DateTime.Now.AddHours(-5.5)), SeenAt = Now.Iso(DateTime.Now.AddHours(-5)), SeenRemainingMin = 100, Percent = 20, PercentOfFile = true, FileFetched = true, Filaments = [new JobFilament { Index = 1, Grams = 50, SpoolId = "s", Type = "PLA" }] }];
+            d.Maintenance = [new MaintTask { Id = "m", PrinterId = "p", EveryHours = 50, DoneAt = Now.Iso(DateTime.Now.AddMinutes(-10)) }];
+        });
+    }
+
+    [Fact]
     public async Task AnEntryStillBeingWrittenIsReadAgain()
     {
         var asked = 0;

@@ -100,10 +100,17 @@ public static class PrinterHistory
     public static bool Counts(PastPrint p, double mark) =>
         Fresh(p, mark) && (p.Result == "finished" || p.Share > 0 && p.Uses.Count > 0 || p.Share == null && p.DurationSec > 300);
 
-    /// <summary>Kann der Verlauf das Ende dieses Drucks klären? Es ist offen, oder „abgebrochen“ war nur geraten: beim Aufheizen zuletzt
-    /// gesehen, danach stand der Drucker auf „bereit“.</summary>
-    public static bool Settles(PrintJob j, PastPrint p) =>
-        j.EndOpen == true || p.Result == "finished" && j is { Result: "cancelled", SeenAt: null, EndSeenAt: not null, FailReason: null, Booked: false, FromPrinter: false } && j.Percent is null or 0;
+    /// <summary>Kann der Verlauf das Ende dieses Drucks klären? Es ist offen, oder wir haben es nur geraten: nach einer Lücke, oder
+    /// beim Aufheizen zuletzt gesehen und danach „bereit“. Was der Nutzer beantwortet, bewertet oder gebucht hat, bleibt.</summary>
+    public static bool Settles(PrintJob j, PastPrint p)
+    {
+        if (j.EndOpen == true) return true;
+        if (j.EndOpen == false || j.FromPrinter || j.FailReason != null || j.Rating != null) return false;
+        var (ours, theirs) = (j.Result == "finished", p.Result == "finished");
+        // Beide „nicht fertig“: der Drucker kennt nur den Anteil genauer
+        if (j.EndLate == true) return ours != theirs || !ours && !j.Booked;
+        return theirs && !j.Booked && j is { Result: "cancelled", SeenAt: null, EndSeenAt: not null } && j.Percent is null or 0;
+    }
 
     /// <summary>Angaben des Druckers in einen Druck übernehmen (neu oder bisher nur mit seinem Ende bekannt).</summary>
     public static void Fill(PrintJob j, PastPrint p)

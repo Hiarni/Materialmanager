@@ -161,12 +161,16 @@ class AppStore {
       if (this.data.settings.notifyDownloads)
         this.toast(t('Neue Druckdatei: {name}', { name: d.name }), 'info', this.page === 'downloads' ? undefined : { label: t('Ansehen'), run: () => this.go('downloads') })
     })
-    on('job.review', async (d: { id: string }) => {
+    on('job.review', async (d: { id: string; settled?: boolean; ask?: boolean }) => {
       // Erst den Stand nach dem Druckende holen (Ergebnis, nur der gedruckte Anteil): das Fenster merkt sich ihn beim Öffnen
       await this.reload().catch(() => {})
       // Schon offen mit den vorläufigen Mengen, inzwischen kam die gedruckte Datei: mit den richtigen neu aufbauen
       const j = this.data.jobs.find((x) => x.id === d.id)
-      if (!this.bookDialog || (this.bookDialog.jobId === d.id && j?.fileFetched && !j.booked)) this.bookDialog = { jobId: d.id }
+      const open = this.bookDialog?.jobId === d.id
+      // Der Drucker hat das Ende selbst geklärt: ein offenes Fenster neu aufbauen, von sich aus keins öffnen (außer es war schon gebucht)
+      if (d.settled && this.data.settings.usageBooking === 'off') {
+        if (open) this.bookDialog = null
+      } else if (this.bookDialog ? open && (j?.fileFetched || d.settled) && !j?.booked : !d.settled || d.ask) this.bookDialog = { jobId: d.id }
     })
     on('job.started', (d: { name: string; printer: string }) => this.toast(t('{printer} druckt jetzt „{name}“', { printer: d.printer, name: d.name }), 'info'))
     on('job.ended', (d: { name: string; result: string; printer: string; open?: boolean }) => {

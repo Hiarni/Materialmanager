@@ -83,8 +83,12 @@
   async function runTest() {
     testing = true
     test = null
+    const asked = clean()
+    const key = (c: PrinterConfig) => JSON.stringify([c.kind, c.host, c.serial, c.accessCode, c.user])
     try {
-      test = await call('printers.test', clean())
+      const r = await call<NonNullable<typeof test>>('printers.test', asked)
+      // Inzwischen eine andere Adresse gewählt: das Ergebnis gehört nicht zu ihr
+      if (key(clean()) === key(asked)) test = r
     } catch (e) {
       app.error(e)
     } finally {

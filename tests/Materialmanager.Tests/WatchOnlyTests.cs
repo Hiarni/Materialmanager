@@ -211,6 +211,63 @@ public class WatchOnlyTests
     }
 
     [Fact]
+    public void AGuessedEndIsCorrected()
+    {
+        PrintJob Guess(string result, bool booked, Action<PrintJob>? change = null)
+        {
+            var j = Mine("a", "Halter.gcode", 8, 10, result);
+            (j.SeenAt, j.EndSeenAt, j.EndLate, j.Percent, j.Booked, j.FilePath) = (Now.Iso(Day.AddHours(8.3)), Now.Iso(Day.AddHours(12)), true, 20, booked, "x");
+            j.Filaments.Add(new JobFilament { Index = 1, Grams = 50, SpoolId = "s" });
+            change?.Invoke(j);
+            return j;
+        }
+        void Booked(AppData d)
+        {
+            d.Spools = [new Spool { Id = "s", NetWeight = 1000, Remaining = 450 }];
+            d.Usage = [new UsageEntry { SpoolId = "s", Grams = 50, Kind = "print", JobId = "a", At = Now.Iso(Day.AddHours(12)) }];
+            d.FileNotes = [new FileNote { Path = "x", Printed = 1 }];
+        }
+        var cancelled = Past("Halter.gcode", "cancelled", 8, 9) with { Share = 0.3 };
+        // „Fertig“ geraten und von selbst gebucht: kommt zurück, gefragt wird mit dem richtigen Anteil
+        double left = 0; var (usage, printed) = (-1, -1);
+        var store = new Store();
+        try
+        {
+            store.Write(d => { (d.Jobs, d.Printers, d.LastEndAt) = ([Guess("finished", true)], [new PrinterConfig { Id = "p" }], []); Booked(d); });
+            var ended = new List<(PrintJob Job, bool Unbooked)>();
+            Assert.Empty(PrinterManager.Import(store, "p", [cancelled], 1, Day.AddHours(12), (_, _) => { }, ended));
+            Assert.True(Assert.Single(ended).Unbooked);
+            (left, usage, printed) = (store.Read(d => d.Spools[0].Remaining), store.Read(d => d.Usage.Count), store.Read(d => d.FileNotes[0].Printed));
+            var j = store.Snapshot(d => d.Jobs.Single());
+            Assert.Equal(("cancelled", 30, 15, false, 3600), (j.Result, j.Percent, j.Filaments.Single().Grams, j.Booked, j.DurationSec));
+        }
+        finally { store.Dispose(); }
+        Assert.Equal((500, 0, 0), (left, usage, printed));
+        // „Fehlgeschlagen“ gehörte zum nächsten Lauf
+        Assert.Equal("finished", Imported([Guess("failed", false)], [Past("Halter.gcode", "finished", 8, 10)], 12).Single().Result);
+        Assert.Equal(("failed", 15), Imported([Guess("failed", false)], [cancelled], 12).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
+        // Selbst gebucht, bewertet oder beantwortet, oder das Ende gesehen: bleibt
+        foreach (var kept in new[] { Guess("finished", true, j => j.EndLate = null), Guess("finished", false, j => j.Rating = "good"), Guess("finished", false, j => j.EndOpen = false) })
+            Assert.Equal(("finished", 50), Imported([kept], [cancelled], 12).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
+        // Beim Aufheizen zuletzt gesehen und auf 0 g gekürzt
+        var none = Mine("a", "Halter.gcode", 8, 8.1, "cancelled");
+        (none.EndSeenAt, none.Percent) = (Now.Iso(Day.AddHours(8.2)), 0);
+        none.Filaments.Add(new JobFilament { Index = 1, Grams = 0 });
+        Assert.Equal(("finished", 10), Imported([none], [Past("Halter.gcode", "finished", 8, 8.1)], 9).Select(j => (j.Result, j.Filaments.Single().Grams)).Single());
+    }
+
+    [Fact]
+    public void ACorrectedDurationDoesNotCountAgainstLaterMaintenance()
+    {
+        var j = Mine("a", "Halter.gcode", 8, 10);
+        (j.EndOpen, j.SeenAt, j.EndSeenAt, j.DurationSec) = (true, Now.Iso(Day.AddHours(8.5)), Now.Iso(Day.AddHours(11)), 7200);
+        var task = new MaintTask { Id = "m", PrinterId = "p", EveryHours = 50, DoneAt = Now.Iso(Day.AddHours(11.5)), DoneHours = 2 };
+        var jobs = Imported([j], [Past("Halter.gcode", "finished", 8, 11)], 12, d => d.Maintenance = [task]);
+        Assert.Equal(3, task.DoneHours, 3);
+        Assert.Equal(0, Maintenance.Evaluate(new AppData { Jobs = jobs, Printers = [new PrinterConfig { Id = "p" }] }, task).HoursSince);
+    }
+
+    [Fact]
     public void APrintEndingUnseenIsNotAddedTwice()
     {
         // Beginn zu früh geschätzt, nach drei Minuten schlief der PC, abgebrochen wurde erst drei Stunden später
@@ -277,7 +334,7 @@ public class WatchOnlyTests
             var end = Now.Iso(Day.AddHours(22));
             var seen = new PrintJob { Id = "gesehen", Name = "Vase.gcode", PrinterId = "p", StartedAt = end, EndedAt = end, EndSeenAt = end, Result = "finished", Booked = true };
             store.Write(d => (d.Jobs, d.Printers) = ([open, Mine("anderer", "x", 9, 10), seen], [new PrinterConfig { Id = "p" }]));
-            var ended = new List<PrintJob>();
+            var ended = new List<(PrintJob Job, bool Unbooked)>();
             var names = PrinterManager.Import(store, "p", [Past("Vase.gcode", "finished", 14, 18), Past("Neu.gcode", "failed", 11, 12), Past("Halter.gcode", "finished", 8, 8.9)], 1, Day.AddHours(23),
                 (j, uses) => j.Filaments.AddRange(uses.Select(u => new JobFilament { Index = u.Id, Grams = u.Grams, Slot = "ext:0" })), ended);
             Assert.Equal(["Neu", "Vase"], names);
@@ -285,7 +342,7 @@ public class WatchOnlyTests
             Assert.Equal(["offen", "anderer", "gesehen"], jobs.Where(j => j.Name != "Neu.gcode").Select(j => j.Id));
             Assert.Equal("Neu.gcode", jobs[2].Name);   // der Zeit nach eingereiht, der letzte bleibt der letzte
             Assert.Equal((false, "finished", 50, 3240), (jobs[0].EndOpen, jobs[0].Result, jobs[0].Filaments.Single().Grams, jobs[0].DurationSec));
-            Assert.Equal("offen", Assert.Single(ended).Id);
+            Assert.Equal("offen", Assert.Single(ended).Job.Id);
             Assert.Equal((false, 14400, 10, Now.Iso(Day.AddHours(18))), (jobs[3].Booked, jobs[3].DurationSec, jobs[3].Filaments.Single().Grams, jobs[3].EndedAt));
         }
         finally { store.Dispose(); }

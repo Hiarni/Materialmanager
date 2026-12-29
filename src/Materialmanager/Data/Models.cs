@@ -245,6 +245,9 @@ public sealed class PrintJob
     /// <summary>Das Ende hat niemand gesehen (der Drucker war zwischendurch aus): der Nutzer wird gefragt.
     /// true = noch offen, false = beantwortet, null = nie fraglich. Bis zur Antwort ist <see cref="Result"/> nur vermutet.</summary>
     public bool? EndOpen { get; set; }
+    /// <summary>Das Ende kam erst nach einer Lücke heraus, Ergebnis und Anteil sind geschlossen: der Verlauf des Druckers darf sie
+    /// berichtigen, bis der Nutzer selbst bucht.</summary>
+    public bool? EndLate { get; set; }
     /// <summary>Die Druckdatei war nicht zu bekommen: der Verbrauch ist von Hand einzutragen.</summary>
     public bool UsageUnknown { get; set; }
     /// <summary>„Fast fertig“ und „Erste Schicht“ schon gemeldet (überstehen einen Neustart).</summary>
