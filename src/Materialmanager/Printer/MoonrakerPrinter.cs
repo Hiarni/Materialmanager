@@ -61,18 +61,25 @@ public sealed class MoonrakerPrinter(PrinterConfig cfg) : HttpPrinter(cfg)
     /// <param name="mark">Schon abgeglichen bis zu diesem Druckende. Ein langer Druck kann eine Woche davor begonnen haben.</param>
     public async Task<(List<PastPrint> Prints, double Clock)?> History(double mark, CancellationToken ct = default)
     {
-        HttpResponseMessage r;
-        // Vor dem ersten Abgleich gibt es nichts nachzutragen, da zählt nur die Uhr
-        var query = mark > 0 ? $"limit=100&order=desc&since={(long)Math.Max(0, mark - 7 * 86400)}" : "limit=1&order=desc";
-        try { r = await Online().Send(HttpMethod.Get, "server/history/list?" + query, null, null, TimeSpan.FromSeconds(20), ct); }
-        catch (PrinterStorage.RejectedException) { return null; }
-        using (r)
+        var all = new List<PastPrint>();
+        const int page = 100;
+        // Seitenweise, neueste zuerst; mehr als 3000 Drucke hält auch unser Verlauf nicht
+        for (var start = 0; ; start += page)
         {
+            // Vor dem ersten Abgleich gibt es nichts nachzutragen, da zählen nur die Uhr und der neueste Eintrag
+            var query = mark > 0 ? $"limit={page}&start={start}&order=desc&since={(long)Math.Max(0, mark - 7 * 86400)}" : "limit=1&order=desc";
+            HttpResponseMessage r;
+            try { r = await Online().Send(HttpMethod.Get, "server/history/list?" + query, null, null, TimeSpan.FromSeconds(20), ct); }
+            catch (PrinterStorage.RejectedException) { return null; }
+            using var _ = r;
             // Geht die Uhr des Druckers falsch, verrät es die Zeit seiner Antwort
             var clock = r.Headers.Date ?? DateTimeOffset.UtcNow;
             var skew = DateTimeOffset.UtcNow - clock;
             if (skew.Duration() < TimeSpan.FromSeconds(10)) skew = TimeSpan.Zero;
-            return (PrinterHistory.Read((await PrinterHttp.Read(r, ct))?["result"], skew), clock.ToUnixTimeMilliseconds() / 1000.0);
+            var result = (await PrinterHttp.Read(r, ct))?["result"];
+            // Kam inzwischen ein neuer dazu, rutscht der letzte der vorigen Seite noch einmal herein
+            all.AddRange(PrinterHistory.Read(result, skew).Where(x => !all.Any(y => y.EndMark == x.EndMark && y.File == x.File)));
+            if (mark <= 0 || (result?["jobs"] as JsonArray)?.Count is not >= page || start >= 29 * page) return (all, clock.ToUnixTimeMilliseconds() / 1000.0);
         }
     }
 

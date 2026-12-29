@@ -23,6 +23,7 @@ public static class Failures
     }
 
     /// <summary>Düsen, die gerade im Drucker stecken: später lässt sich sagen, mit welcher es schiefging.</summary>
-    public static List<string> NozzlesIn(AppData d, string printerId) =>
-        d.Nozzles.Where(n => n.State == "installed" && n.PrinterId == printerId).Select(n => n.Id).ToList();
+    /// <param name="at">Nur die, die damals schon drin waren.</param>
+    public static List<string> NozzlesIn(AppData d, string printerId, DateTime? at = null) =>
+        d.Nozzles.Where(n => n.State == "installed" && n.PrinterId == printerId && !(DateTime.TryParse(n.InstalledAt, out var since) && since > at)).Select(n => n.Id).ToList();
 }

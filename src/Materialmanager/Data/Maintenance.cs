@@ -60,6 +60,21 @@ public static class Maintenance
         m.Notified = m.Pushed = false;
     }
 
+    /// <summary>Stunden eines nachgetragenen Drucks: was erst nach ihm erledigt wurde, zählt sie nicht mit.</summary>
+    public static void AddEarlierHours(AppData d, string printerId, DateTime end, double hours)
+    {
+        foreach (var m in d.Maintenance.Where(x => x.PrinterId == printerId))
+        {
+            if (After(m.DoneAt)) m.DoneHours += hours;
+            foreach (var e in m.Log)
+            {
+                if (After(e.At)) e.Hours += hours;
+                if (After(e.PrevAt)) e.PrevHours += hours;
+            }
+        }
+        bool After(string? at) => DateTime.TryParse(at, out var t) && t >= end;
+    }
+
     /// <summary>Notiz zu einem Eintrag; leer = keine.</summary>
     public static void Note(AppData d, string id, string entry, string? note)
     {

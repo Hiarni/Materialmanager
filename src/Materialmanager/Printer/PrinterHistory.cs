@@ -9,7 +9,8 @@ namespace Materialmanager.Printer;
 /// <param name="Result">finished | failed | cancelled, leer = läuft noch</param>
 /// <param name="EndMark">Ende in der Uhr des Druckers (Unix-Sekunden).</param>
 /// <param name="Share">Gedruckter Anteil 0 bis 1, null = unbekannt.</param>
-public sealed record PastPrint(string File, string Result, DateTime Start, DateTime End, double EndMark, int DurationSec, double? Share, List<FilamentUse> Uses);
+/// <param name="Measured">Die Mengen sind schon die wirklich geförderten, nicht die der ganzen Datei.</param>
+public sealed record PastPrint(string File, string Result, DateTime Start, DateTime End, double EndMark, int DurationSec, double? Share, List<FilamentUse> Uses, bool Measured = false);
 
 /// <summary>Gleicht den Verlauf eines Druckers mit unserem ab: Was gedruckt wurde, während das Programm nicht lief, kommt nach.</summary>
 public static class PrinterHistory
@@ -31,9 +32,9 @@ public static class PrinterHistory
             double? share = result1 == "finished" ? 1 : need > 0 ? Math.Clamp(mm / need, 0, 1) : null;
             var uses = MoonrakerPrinter.Usage(meta);
             // Ohne Gewicht (Cura) oder nur mit einer Summe für mehrere Filamente: die Länge, die der Drucker wirklich gefördert hat
-            if ((uses.Count == 0 || share == null) && mm > 0)
-                (uses, share) = ([new FilamentUse { Id = 1, Meters = mm / 1000, Type = FirstType(meta) }], 1);
-            list.Add(new(file, result1, At(start), At(end), end, (int)(total > 0 ? total : end - start), share, uses));
+            var measured = (uses.Count == 0 || share == null) && mm > 0;
+            if (measured) uses = [new FilamentUse { Id = 1, Meters = mm / 1000, Type = FirstType(meta) }];
+            list.Add(new(file, result1, At(start), At(end), end, (int)(total > 0 ? total : end - start), share, uses, measured));
         }
         return list;
 
@@ -49,7 +50,7 @@ public static class PrinterHistory
     /// Drucker führt für ihn mehrere (nach einem Stromausfall fortgesetzt).</summary>
     public static Dictionary<PastPrint, PrintJob> Match(IEnumerable<PrintJob> jobs, IEnumerable<PastPrint> past, DateTime now)
     {
-        var pairs = new List<(PastPrint P, PrintJob J, double Fit)>();
+        var pairs = new List<(PastPrint P, PrintJob J, double Fit, bool Same)>();
         var mine = jobs.ToList();
         foreach (var p in past)
             foreach (var j in mine)
@@ -57,24 +58,28 @@ public static class PrinterHistory
                 if (!DateTime.TryParse(j.StartedAt, out var from)) continue;
                 var same = string.Equals(Library.StripExt(Name(j.Name)), Library.StripExt(Name(p.File)), StringComparison.OrdinalIgnoreCase);
                 // „Gedruckt, während die App nicht zusah“: vom Drucker nur das Ende bekannt, bemerkt danach
-                if (OnlyEnd(j)) { if (same && from >= p.End.AddMinutes(-5)) pairs.Add((p, j, -1 - (from - p.End).TotalDays)); continue; }
+                if (OnlyEnd(j)) { if (same && from >= p.End.AddMinutes(-5)) pairs.Add((p, j, -1 - (from - p.End).TotalDays, true)); continue; }
                 var to = j.Result != "running" && DateTime.TryParse(j.EndedAt, out var e) ? e : now;
                 var pEnd = p.Result.Length == 0 ? now : p.End;
-                var both = ((to < pEnd ? to : pEnd) - (from > p.Start ? from : p.Start)).TotalMinutes;
-                var shorter = Math.Min((to - from).TotalMinutes, (pEnd - p.Start).TotalMinutes);
+                // Nicht fertig: das Ende ist nur die letzte Meldung, bis zum Bemerken kann er noch gelaufen sein
+                var noticed = j.Result is "cancelled" or "failed" && DateTime.TryParse(j.EndSeenAt, out var n) && n > to ? n : to;
+                double Both(DateTime until) => ((until < pEnd ? until : pEnd) - (from > p.Start ? from : p.Start)).TotalMinutes;
+                var both = Both(noticed);
+                var shorter = Math.Min((noticed - from).TotalMinutes, (pEnd - p.Start).TotalMinutes);
                 var apart = Math.Abs((from - p.Start).TotalMinutes);
                 // Derselbe Beginn zählt mehr als eine lange Überschneidung: bei offenem Ende reicht unser Eintrag bis zum Wiedersehen.
                 // Ein Drucker druckt nur eins, deshalb genügt der Beginn auch bei anderem Namen (beim Hochladen geändert)
-                if (apart <= (same ? 10 : 3)) pairs.Add((p, j, (same ? 2e6 : 1e6) - apart));
-                else if (same && both > 0 && both >= shorter / 2) pairs.Add((p, j, both));
+                if (apart <= (same ? 10 : 3)) pairs.Add((p, j, (same ? 2e12 : 1e12) - apart, same));
+                else if (same && both > 0 && both >= shorter / 2) pairs.Add((p, j, Math.Max(0, Both(to)) * 1e5 + both, true));   // sicher Gesehenes zuerst
             }
         var found = new Dictionary<PastPrint, PrintJob>(ReferenceEqualityComparer.Instance);
         var taken = new HashSet<string>();
-        foreach (var (p, j, _) in pairs.OrderByDescending(x => x.Fit))
+        foreach (var (p, j, _, _) in pairs.OrderByDescending(x => x.Fit))
             if (!found.ContainsKey(p) && taken.Add(j.Id)) found[p] = j;
-        // Fortgesetzt: der zweite Eintrag liegt ganz in unserem Druck. Nicht bei offenem Ende, der reicht nur bis zum Wiedersehen
-        foreach (var (p, j, _) in pairs.Where(x => !found.ContainsKey(x.P) && x.J.EndOpen != true && !OnlyEnd(x.J)))
-            if (Within(p, j)) found.TryAdd(p, j);
+        // Fortgesetzt: der zweite Eintrag liegt ganz in unserem Druck, und der erste wurde nicht fertig. Nicht bei offenem Ende oder
+        // einem nie laufend gesehenen: die reichen nur bis zum Wiedersehen
+        foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" || x.J.SeenAt != null)).OrderBy(x => x.P.Start))
+            if (!found.ContainsKey(p) && !found.Any(f => f.Value == j && f.Key.Result == "finished") && Within(p, j)) found[p] = j;
         return found;
 
         bool Within(PastPrint p, PrintJob j)
@@ -88,9 +93,17 @@ public static class PrinterHistory
     public static bool OnlyEnd(PrintJob j) =>
         j is { Booked: true, DurationSec: null, SeenAt: null, FileFetched: false, StartedByApp: false, EndSeenAt: not null, Filaments.Count: 0 } && j.StartedAt == j.EndedAt;
 
+    /// <summary>Seit dem letzten Abgleich zu Ende gegangen?</summary>
+    public static bool Fresh(PastPrint p, double mark) => p.Result.Length > 0 && p.EndMark > mark;
+
     /// <summary>Einträge, die seit dem letzten Abgleich zu Ende gingen und etwas gedruckt haben.</summary>
     public static bool Counts(PastPrint p, double mark) =>
-        p.Result.Length > 0 && p.EndMark > mark && (p.Result == "finished" || p.Share > 0 && p.Uses.Count > 0 || p.Share == null && p.DurationSec > 300);
+        Fresh(p, mark) && (p.Result == "finished" || p.Share > 0 && p.Uses.Count > 0 || p.Share == null && p.DurationSec > 300);
+
+    /// <summary>Kann der Verlauf das Ende dieses Drucks klären? Es ist offen, oder „abgebrochen“ war nur geraten: beim Aufheizen zuletzt
+    /// gesehen, danach stand der Drucker auf „bereit“.</summary>
+    public static bool Settles(PrintJob j, PastPrint p) =>
+        j.EndOpen == true || p.Result == "finished" && j is { Result: "cancelled", SeenAt: null, EndSeenAt: not null, FailReason: null, Booked: false, FromPrinter: false } && j.Percent is null or 0;
 
     /// <summary>Angaben des Druckers in einen Druck übernehmen (neu oder bisher nur mit seinem Ende bekannt).</summary>
     public static void Fill(PrintJob j, PastPrint p)

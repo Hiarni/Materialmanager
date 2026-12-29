@@ -153,12 +153,100 @@ public class WatchOnlyTests
         try
         {
             store.Write(d => (d.Jobs, d.Printers) = ([Mine("einer", "Halter.gcode", 10, 13)], [new PrinterConfig { Id = "p" }]));
+            store.Write(d => d.Jobs[0].SeenAt = Now.Iso(Day.AddHours(13)));
             // Der Drucker führt zwei Einträge; ein späterer Druck derselben Datei ist trotzdem ein neuer
             var names = PrinterManager.Import(store, "p", [Past("Halter.gcode", "failed", 10, 10.7), Past("Halter.gcode", "finished", 11, 13), Past("Halter.gcode", "finished", 14, 16)], 1, Day.AddHours(20), (_, _) => { });
             Assert.Equal(["Halter"], names);
             Assert.Equal(["2026-12-28T10:00:00", "2026-12-28T14:00:00"], store.Read(d => d.Jobs.Select(j => j.StartedAt).ToList()));
         }
         finally { store.Dispose(); }
+    }
+
+    private static List<PrintJob> Imported(List<PrintJob> jobs, List<PastPrint> past, double now, Action<AppData>? setup = null)
+    {
+        var store = new Store();
+        try
+        {
+            store.Write(d => { (d.Jobs, d.Printers, d.LastEndAt) = (jobs, [new PrinterConfig { Id = "p" }], []); setup?.Invoke(d); });
+            PrinterManager.Import(store, "p", past, 1, Day.AddHours(now), (j, uses) => j.Filaments.AddRange(uses.Select(u => new JobFilament { Index = u.Id, Grams = u.Grams })));
+            return store.Snapshot(d => d.Jobs.ToList());
+        }
+        finally { store.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData("finished")]
+    [InlineData("cancelled")]
+    public void ASeriesAfterAPrintLastSeenHeatingIsNotLost(string guess)
+    {
+        // Beim Aufheizen ging der PC aus: unser Druck „reicht“ bis zum nächsten Morgen
+        var first = Mine("erster", "Halter.gcode", 8, 31, guess);
+        (first.EndSeenAt, first.Percent) = (Now.Iso(Day.AddHours(31)), 0);
+        first.Filaments.Add(new JobFilament { Index = 1, Grams = 50 });
+        var jobs = Imported([first], [Past("Halter.gcode", "finished", 8, 10), Past("Halter.gcode", "finished", 14, 16), Past("Halter.gcode", "finished", 17, 19)], 31);
+        Assert.Equal(3, jobs.Count);
+        Assert.All(jobs, j => Assert.Equal("finished", j.Result));
+        Assert.Equal(50, jobs.Single(j => j.Id == "erster").Filaments.Single().Grams);
+    }
+
+    [Fact]
+    public void AnOpenEndIsAnsweredForUnfinishedPrintsToo()
+    {
+        PrintJob Open()
+        {
+            var j = Mine("offen", "Halter.gcode", 8, 22);
+            (j.EndOpen, j.EndSeenAt, j.SeenAt, j.Percent) = (true, Now.Iso(Day.AddHours(22)), Now.Iso(Day.AddHours(9)), 20);
+            j.Filaments.Add(new JobFilament { Index = 1, Grams = 50 });
+            return j;
+        }
+        // Ohne Gewicht in der Datei: die Länge ist gemessen, der Anteil trotzdem 30 %
+        var j = Assert.Single(Imported([Open()], [Past("Halter.gcode", "cancelled", 8, 10) with { Share = 0.3, Measured = true }], 22));
+        Assert.Equal((false, "cancelled", 30, 15, 7200), (j.EndOpen, j.Result, j.Percent, j.Filaments.Single().Grams, j.DurationSec));
+        // Stromausfall: der Drucker kennt weder Menge noch Dauer
+        j = Assert.Single(Imported([Open()], [Past("Halter.gcode", "failed", 8, 8) with { Share = 0 }], 22));
+        Assert.Equal((false, "cancelled", 20, 10, Now.Iso(Day.AddHours(9))), (j.EndOpen, j.Result, j.Percent, j.Filaments.Single().Grams, j.EndedAt));
+        // Ganz verpasst und ohne Gewicht: gemessene Menge bleibt, wie sie ist
+        j = Assert.Single(Imported([], [Past("Halter.gcode", "cancelled", 8, 10) with { Share = 0.3, Measured = true }], 22));
+        Assert.Equal((30, 10), (j.Percent, j.Filaments.Single().Grams));
+    }
+
+    [Fact]
+    public void APrintEndingUnseenIsNotAddedTwice()
+    {
+        // Beginn zu früh geschätzt, nach drei Minuten schlief der PC, abgebrochen wurde erst drei Stunden später
+        var j = Mine("einer", "Halter.gcode", 7.08, 8.13, "cancelled");
+        (j.EndSeenAt, j.SeenAt) = (Now.Iso(Day.AddHours(12)), Now.Iso(Day.AddHours(8.13)));
+        Assert.Single(Imported([j], [Past("Halter.gcode", "cancelled", 8, 11)], 12));
+        // Ein zweiter Lauf bis zum Bemerken bekommt seinen Platz nicht
+        j.EndSeenAt = Now.Iso(Day.AddHours(30));
+        Assert.Equal(["2026-12-28T07:04:48", "2026-12-28T14:00:00"], Imported([j], [Past("Halter.gcode", "cancelled", 8, 11), Past("Halter.gcode", "finished", 14, 20)], 30).Select(x => x.StartedAt));
+    }
+
+    [Fact]
+    public void AnotherFileRightAfterACancelledOneIsItsOwnPrint()
+    {
+        var a = Mine("a", "A.gcode", 8, 12, "cancelled");
+        a.SeenAt = Now.Iso(Day.AddHours(8.005));
+        Assert.Equal(["A.gcode", "B.gcode"], Imported([a], [Past("A.gcode", "cancelled", 8, 8.01), Past("B.gcode", "finished", 8.03, 10)], 12).Select(x => x.Name));
+    }
+
+    [Fact]
+    public void AddedPrintsDoNotCountForLaterMaintenanceAndNozzles()
+    {
+        var before = new MaintTask { Id = "vorher", PrinterId = "p", EveryHours = 50, DoneAt = Now.Iso(Day.AddHours(7)) };
+        var after = new MaintTask { Id = "nachher", PrinterId = "p", EveryHours = 50 };
+        List<double> hours = [];
+        var jobs = Imported([], [Past("Lang.gcode", "finished", 8, 48)], 60, d =>
+        {
+            (d.Maintenance, d.Nozzles) = ([before, after], [new Nozzle { Id = "alt", State = "installed", PrinterId = "p", InstalledAt = Now.Iso(Day) }, new Nozzle { Id = "neu", State = "installed", PrinterId = "p", InstalledAt = Now.Iso(Day.AddHours(50)) }]);
+            Maintenance.Done(d, "nachher");
+            (after.DoneAt, after.Log[0].At) = (Now.Iso(Day.AddHours(50)), Now.Iso(Day.AddHours(50)));
+        });
+        Assert.Equal(["alt"], Assert.Single(jobs).Nozzles);
+        var check = new AppData { Jobs = jobs, Printers = [new PrinterConfig { Id = "p" }], Maintenance = [before, after] };
+        hours.AddRange(check.Maintenance.Select(t => Maintenance.Evaluate(check, t).HoursSince));
+        Assert.Equal([40, 0], hours);
+        Assert.Equal(40, after.Log.Single().Hours);
     }
 
     [Fact]
@@ -220,6 +308,7 @@ public class WatchOnlyTests
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700007200).LocalDateTime, l[0].Start.AddMilliseconds(-l[0].Start.Millisecond));
         Assert.Equal((1700003600, 3500, 24, "PETG"), (l[0].EndMark, l[0].DurationSec, l[0].Uses.Single().Grams, l[0].Uses.Single().Type));
         Assert.Equal((0.25, 1700010600), (l[1].Share, l[1].EndMark));
+        Assert.Equal((false, true), (l[1].Measured, l[3].Measured));
         Assert.Equal((5, 1, 900), (l[3].Uses.Single().Meters, l[3].Share, l[3].DurationSec));   // Datei gelöscht: die geförderte Länge zählt
         Assert.Equal([true, true, false, true, false], l.Select(x => PrinterHistory.Counts(x, 1)));
         Assert.False(PrinterHistory.Counts(l[0], 1700003600));   // schon abgeglichen

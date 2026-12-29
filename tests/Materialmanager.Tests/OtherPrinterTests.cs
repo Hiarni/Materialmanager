@@ -301,6 +301,7 @@ public class OtherPrinterTests
         public Func<string, (int, string)> Meta = _ => (200, """{"result":{"estimated_time":200,"filament_weight_total":20.5,"filament_type":"PLA"}}""");
         /// <summary>Eigener Verlauf des Druckers; null = er führt keinen.</summary>
         public volatile Func<string>? History;
+        public volatile Func<string, string>? Pages;
         public FakePrinter Web { get; }
         public KlipperJob() => Web = new FakePrinter(q => q.Path.Split('?')[0] switch
         {
@@ -316,6 +317,7 @@ public class OtherPrinterTests
                 ["webhooks"] = new JsonObject { ["state"] = "ready" },
                 ["extruder"] = new JsonObject { ["temperature"] = 200, ["target"] = 200 },
             } } }.ToJsonString()),
+            "/server/history/list" when Pages is { } h => (200, "{\"result\":{\"jobs\":[" + h(q.Path) + "]}}"),
             "/server/history/list" when History is { } h => (200, "{\"result\":{\"count\":1,\"jobs\":[" + h() + "]}}"),
             "/server/files/metadata" => Meta(q.Path),
             "/server/files/gcodes/Cura.gcode" => (200, ";FLAVOR:Marlin\n;TIME:600\n;Filament used: 4.0m\nG28\n"),
@@ -435,6 +437,50 @@ public class OtherPrinterTests
             await Until(() => store.Read(d => d.Printers.Single().HistoryMark > 1700003600), "gemerkt");
             Assert.Equal(0, store.Read(d => d.Jobs.Count));
         });
+    }
+
+    private static string PastJob(string file, string status, double hoursAgo, double hours = 0.01) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $$$"""{"filename":"{{{file}}}","status":"{{{status}}}","start_time":{{{UnixAgo(hoursAgo + hours)}}},"end_time":{{{(status == "in_progress" ? "null" : UnixAgo(hoursAgo))}}},"total_duration":{{{hours * 3600}}},"filament_used":10000,"metadata":{"filament_total":10000,"filament_weight_total":30}}""");
+    private static long UnixAgo(double hours) => DateTimeOffset.UtcNow.AddHours(-hours).ToUnixTimeSeconds();
+
+    [Fact]
+    public async Task MoreThanOnePageOfMissedPrintsIsRead()
+    {
+        var all = Enumerable.Range(0, 150).Select(i => PastJob($"T{i}.gcode", "completed", 1 + i)).ToList();
+        using var k = new KlipperJob { Pages = path => string.Join(",", all.Skip(int.Parse(System.Text.RegularExpressions.Regex.Match(path, @"[?&]start=(\d+)").Groups[1].Value)).Take(100)) };
+        await WithManager(k, async (store, _) => await Until(() => store.Read(d => d.Jobs.Count) == 150, "alle nachgetragen"), d => d.Printers.Single().HistoryMark = UnixAgo(400));
+    }
+
+    [Fact]
+    public async Task AWrongPrinterClockNeitherBringsOldPrintsNorBlocksNewOnes()
+    {
+        // Erster Kontakt, bevor der Drucker seine Uhr gestellt hat: sein neuester Eintrag liegt für ihn in der Zukunft
+        using (var k = new KlipperJob { History = () => PastJob("Alt.gcode", "completed", -24) })
+            await WithManager(k, async (store, _) => await Until(() => store.Read(d => d.Printers.Single().HistoryMark) >= UnixAgo(-23.9), "neuester Eintrag gemerkt"));
+        // Die Uhr ging früher ein Jahr vor
+        var done = PastJob("Falsch.gcode", "completed", -8000);
+        using var k2 = new KlipperJob { History = () => done };
+        await WithManager(k2, async (store, m) =>
+        {
+            await Until(() => store.Read(d => d.Printers.Single().HistoryMark) <= UnixAgo(-0.01), "Marke zurückgesetzt");
+            await Task.Delay(1100);
+            done += "," + PastJob("Neu.gcode", "completed", 0);
+            ((MoonrakerPrinter)m.Get("p")).HistoryDue = true;
+            await Until(() => store.Read(d => d.Jobs.Count) > 0, "nachgetragen");
+            Assert.Equal("Neu.gcode", store.Read(d => d.Jobs.Single().Name));
+        }, d => d.Printers.Single().HistoryMark = UnixAgo(-8760));
+    }
+
+    [Fact]
+    public async Task AnEntryStillBeingWrittenIsReadAgain()
+    {
+        var asked = 0;
+        using var k = new KlipperJob { History = () => PastJob("Eben.gcode", ++asked == 1 ? "in_progress" : "completed", 0.1) };
+        await WithManager(k, async (store, _) =>
+        {
+            await Until(() => store.Read(d => d.Printers.Single().HistoryMark) > UnixAgo(1), "beim zweiten Mal gelesen");
+            Assert.Equal(2, asked);
+        }, d => d.Printers.Single().HistoryMark = UnixAgo(48));
     }
 
     [Fact]
