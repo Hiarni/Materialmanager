@@ -48,7 +48,7 @@ public static class PrinterHistory
 
     /// <summary>Welcher unserer Drucke gehört zu welchem Eintrag? Gleicher Name und dieselbe Zeit; jeder Druck nur einmal, außer der
     /// Drucker führt für ihn mehrere (nach einem Stromausfall fortgesetzt).</summary>
-    public static Dictionary<PastPrint, PrintJob> Match(IEnumerable<PrintJob> jobs, IEnumerable<PastPrint> past, DateTime now)
+    public static Dictionary<PastPrint, PrintJob> Match(IEnumerable<PrintJob> jobs, IReadOnlyCollection<PastPrint> past, DateTime now)
     {
         var pairs = new List<(PastPrint P, PrintJob J, double Fit, bool Same)>();
         var mine = jobs.ToList();
@@ -80,9 +80,10 @@ public static class PrinterHistory
         foreach (var (p, j, _, _) in pairs.OrderByDescending(x => x.Fit))
             if (!found.ContainsKey(p) && taken.Add(j.Id)) found[p] = j;
         // Fortgesetzt: der zweite Eintrag liegt ganz in unserem Druck, und der erste wurde nicht fertig. Nicht bei offenem Ende oder
-        // einem nie laufend gesehenen: die reichen nur bis zum Wiedersehen. Was noch läuft, setzt nur einen Fehlschlag fort
-        foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" ? x.P.Result == "failed" : x.J.SeenAt != null)).OrderBy(x => x.P.Start))
-            if (!found.ContainsKey(p) && !found.Any(f => f.Value == j && f.Key.Result == "finished") && Within(p, j)) found[p] = j;
+        // einem nie laufend gesehenen: die reichen nur bis zum Wiedersehen. Was noch läuft, setzt nur Fehlschläge direkt davor fort
+        var ended = past.Where(p => p.Result is "finished" or "cancelled").Select(p => p.Start).DefaultIfEmpty(DateTime.MinValue).Max();
+        foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" ? x.P.Result == "failed" && x.P.Start > ended : x.J.SeenAt != null)).OrderBy(x => x.P.Start))
+            if (!found.ContainsKey(p) && !found.Any(f => f.Value == j && f.Key.Result == "finished") && (j.Result == "running" || Within(p, j))) found[p] = j;
         return found;
 
         bool Within(PastPrint p, PrintJob j)

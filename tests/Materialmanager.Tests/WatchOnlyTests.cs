@@ -192,6 +192,7 @@ public class WatchOnlyTests
     [Theory]
     [InlineData("finished")]
     [InlineData("cancelled")]
+    [InlineData("failed")]
     public void TheRunningPrintIsNotTheOneFromYesterday(string first)
     {
         // Lauf 1 zuletzt beim Aufheizen gesehen; beim Programmstart druckt dieselbe Datei schon zum dritten Mal
@@ -200,10 +201,14 @@ public class WatchOnlyTests
         List<PastPrint> past = [Past("Halter.gcode", first, 8, 10), Past("Halter.gcode", "finished", 14, 16), Past("Halter.gcode", "", 30, 30)];
         Assert.Equal([("Halter.gcode", first, "2026-12-28T08:00:00"), ("Halter.gcode", "finished", "2026-12-28T14:00:00"), ("Halter.gcode", "running", "2026-12-29T06:00:00")],
             Imported([j], past, 31).OrderBy(x => x.StartedAt).Select(x => (x.Name, x.Result, x.StartedAt)));
-        // Nach einem Stromausfall fortgesetzt: ein Druck, Beginn bleibt
-        j = Mine("läuft", "Halter.gcode", 8, null, "running");
-        j.SeenAt = Now.Iso(Day.AddHours(12));
-        Assert.Equal("2026-12-28T08:00:00", Assert.Single(Imported([j], [Past("Halter.gcode", "failed", 8, 10), Past("Halter.gcode", "", 11, 11)], 12)).StartedAt);
+        // Nach einem Stromausfall fortgesetzt: ein Druck, Beginn bleibt (auch ein zu spät geschätzter)
+        foreach (var start in new[] { 8, 8.5 })
+        {
+            j = Mine("läuft", "Halter.gcode", start, null, "running");
+            j.SeenAt = Now.Iso(Day.AddHours(12));
+            Assert.Equal(Now.Iso(Day.AddHours(start)), Assert.Single(Imported([j], [Past("Halter.gcode", "finished", 4, 6), Past("Halter.gcode", "failed", 8, 10), Past("Halter.gcode", "", 11, 11)], 12), x => x.Result == "running").StartedAt);
+            Assert.Equal(2, Imported([j], [Past("Halter.gcode", "finished", 4, 6), Past("Halter.gcode", "failed", 8, 10), Past("Halter.gcode", "", 11, 11)], 12).Count);
+        }
     }
 
     [Fact]

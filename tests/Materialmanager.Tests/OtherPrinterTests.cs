@@ -338,7 +338,7 @@ public class OtherPrinterTests
         {
             (d.Settings.Libraries, d.Settings.QueueFolder, d.Settings.ArchiveFolder) = ([], dir, Path.Combine(dir, "archiv"));
             (d.Settings.UsageBooking, d.Settings.JobPhoto) = ("auto", false);
-            (d.Jobs, d.Spools) = ([], [new Spool { Id = "s", Material = "PLA", Remaining = 500 }]);
+            (d.Jobs, d.Usage, d.Spools) = ([], [], [new Spool { Id = "s", Material = "PLA", Remaining = 500 }]);
             var cfg = Cfg("moonraker", k.Web.Address);
             (cfg.Name, cfg.Camera) = ("Voron", "off");
             d.Printers = [cfg];
@@ -528,7 +528,7 @@ public class OtherPrinterTests
             var j = store.Snapshot(d => d.Jobs[0]);
             Assert.Equal(("cancelled", 30, 15, false), (j.Result, j.Percent, j.Filaments.Single().Grams, j.Booked));
             // Von selbst gebucht und wieder zurückgenommen
-            Assert.Equal((500, 0), store.Read(d => (d.Spools.Single().Remaining, d.Usage.Count)));
+            Assert.Equal("500 ", store.Read(d => d.Spools.Single().Remaining + " " + string.Join("; ", d.Usage.Select(u => $"{u.Note} {u.Grams}"))));
             // Die Wartung wurde erst nach beiden Drucken erledigt
             var m = store.Read(d => Maintenance.Evaluate(d, d.Maintenance.Single()).HoursSince);
             Assert.InRange(m, 0, 0.1);
