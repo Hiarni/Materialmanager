@@ -452,6 +452,7 @@ export default {
   'Status, Fächer und Verbrauch. Bambu Handy und die Cloud laufen weiter.': 'Status, slots and usage. Bambu Handy and the cloud keep working.',
   'Suche … (7 s)': 'Searching … (7 s)',
   'Im Netz suchen': 'Search network',
+  'Achtung: Eine Seriennummer meldet sich unter zwei Adressen. Bitte mit der Adresse in den Netzwerkeinstellungen am Drucker vergleichen, bevor du den Zugangscode eingibst.': 'Careful: one serial number shows up under two addresses. Please compare with the address in the network settings on the printer before you enter the access code.',
   'Findet IP-Adresse und Seriennummer von selbst.': 'Finds the IP address and serial number by itself.',
   'schon als „{name}“ dabei': 'already added as “{name}”',
   'Keinen Drucker gefunden. Ist er eingeschaltet und im selben Netz (kein Gast-WLAN)? Fragt Windows nach der Firewall, private Netzwerke erlauben. Sonst die Angaben unten von Hand eintragen.': 'No printer found. Is it turned on and on the same network (not a guest Wi-Fi)? If Windows asks about the firewall, allow private networks. Otherwise enter the details below by hand.',

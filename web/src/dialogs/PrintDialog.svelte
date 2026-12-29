@@ -19,8 +19,9 @@
   let info = $state<ModelInfo | null>(null)
   let plateUrl = $state('')
   // Nur Drucker, die mit dieser Datei etwas anfangen können; gibt es keinen, bleiben alle zur Wahl (mit Hinweis)
-  const able = app.data.printers.filter((p) => takesFile(p, req.path) && canControl(p))
-  const choice = able.length ? able : app.data.printers
+  const takers = app.data.printers.filter((p) => takesFile(p, req.path))
+  const able = takers.filter(canControl)
+  const choice = able.length ? able : takers.length ? takers : app.data.printers
   let printerId = $state(req.printerId ?? choice.find((p) => app.printers[p.id]?.link === 'online')?.id ?? choice[0]?.id ?? '')
   let plate = $state(1)
   let slots = $state<(string | null)[]>([])

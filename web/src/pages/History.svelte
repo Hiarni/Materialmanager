@@ -148,7 +148,7 @@
   $effect(() => {
     if (years.length && !years.includes(year)) year = years[0]
   })
-  const review = $derived(yearReview(year, ourJobs, ourUsage, ourSpools, app.spoolsById, app.data.settings))
+  const review = $derived(yearReview(year, ourJobs, ourUsage, ourSpools, app.spoolsById, app.data.settings, app.data.usage))
   const failPct = (g: GroupStat) => (g.jobs ? Math.round((g.failed / g.jobs) * 100) : 0)
 
   const maxMonth = $derived(Math.max(1, ...stats.months.map((m) => m[1])))
@@ -380,7 +380,7 @@
                   <tr>
                     <td><strong>{g.name}</strong></td>
                     <td class="r num">{g.jobs}</td>
-                    <td><span class="fail"><i style:width="{failPct(g)}%" class:hi={failPct(g) >= 20}></i></span><span class="num small" class:badc={failPct(g) >= 20}>{g.failed ? `${g.failed} · ${failPct(g)} %` : '0'}</span></td>
+                    <td><span class="fail"><i style:width="{failPct(g)}%" class:hi={failPct(g) >= 20}></i></span><span class="num small" class:badc={failPct(g) >= 20}>{g.failed ? `${g.failed} · ${failPct(g)} %` : g.jobs ? '0' : '–'}</span></td>
                     <td class="r num">{grams(g.grams)}</td>
                     <td class="r num">{num(g.hours, 1)}</td>
                     <td class="r num">{g.cost > 0 ? money(g.cost, app.data.settings.currency) : '–'}</td>
@@ -415,7 +415,7 @@
               <div class="seg sm">{#each years.slice(0, 5) as y}<button class:on={year === y} onclick={() => (year = y)}>{y}</button>{/each}</div>
             {/if}
           </div>
-          {#if review.jobs}
+          {#if review.jobs || review.hours || review.grams}
             <div class="rv">
               <div><strong class="display-num">{review.jobs}</strong><span class="muted small">{t('Drucke, {n} gelungen', { n: review.ok })}</span></div>
               <div><strong class="display-num">{kg(review.grams)}<small> kg</small></strong><span class="muted small">{t('Filament verdruckt')}</span></div>

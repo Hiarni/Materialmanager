@@ -37,7 +37,12 @@
     }
   }
   const takenBy = (f: FoundPrinter) => app.data.printers.find((x) => x.id !== p.id && x.serial.toUpperCase() === f.serial)
+  // Dieselbe Nummer unter zwei Adressen: eine davon kann sich nur als dieser Drucker ausgeben
+  const twice = $derived(!!found?.some((f) => found!.some((x) => x.serial === f.serial && x.ip !== f.ip)))
   function take(f: FoundPrinter) {
+    // Der Zugangscode gehört zu einem Drucker: nie an einen anderen schicken
+    if (p.serial.trim() && p.serial.trim().toUpperCase() !== f.serial) p.accessCode = ''
+    test = null
     p.host = f.ip
     p.serial = f.serial
     serialTyped()
@@ -138,9 +143,9 @@
             </div>
             {#if found?.length}
               <ul class="hits">
-                {#each found as f (f.serial)}
+                {#each found as f (f.serial + f.ip)}
                   {@const own = takenBy(f)}
-                  {@const on = p.serial.trim().toUpperCase() === f.serial}
+                  {@const on = p.serial.trim().toUpperCase() === f.serial && p.host.trim() === f.ip}
                   <li>
                     <button type="button" class:on aria-pressed={on} disabled={!!own} onclick={() => take(f)}>
                       <Icon name={on ? 'check' : 'printer'} size={16} />
@@ -150,6 +155,7 @@
                   </li>
                 {/each}
               </ul>
+              {#if twice}<small class="twice">{t('Achtung: Eine Seriennummer meldet sich unter zwei Adressen. Bitte mit der Adresse in den Netzwerkeinstellungen am Drucker vergleichen, bevor du den Zugangscode eingibst.')}</small>{/if}
             {:else if found}
               <small>{t('Keinen Drucker gefunden. Ist er eingeschaltet und im selben Netz (kein Gast-WLAN)? Fragt Windows nach der Firewall, private Netzwerke erlauben. Sonst die Angaben unten von Hand eintragen.')}</small>
             {/if}
@@ -314,6 +320,11 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .twice {
+    display: block;
+    margin-top: 8px;
+    color: var(--warn);
   }
   .hits button {
     display: flex;

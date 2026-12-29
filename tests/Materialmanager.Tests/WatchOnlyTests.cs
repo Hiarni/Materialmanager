@@ -106,13 +106,16 @@ public class WatchOnlyTests
                 try { q = await printer.ReceiveAsync(); } catch (ObjectDisposedException) { return; } catch (SocketException) { if (printer.Client == null) return; continue; }
                 if (!Encoding.ASCII.GetString(q.Buffer).StartsWith("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\n")) continue;
                 asked++;
-                await printer.SendAsync(Encoding.UTF8.GetBytes(Hello.Replace("NOTIFY * HTTP/1.1", "HTTP/1.1 200 OK").Replace("31B8BP000000001", "31B8BPTEST00001")), q.RemoteEndPoint);
+                var hello = Hello.Replace("NOTIFY * HTTP/1.1", "HTTP/1.1 200 OK").Replace("31B8BP000000001", "31B8BPTEST00001");
+                await printer.SendAsync(Encoding.UTF8.GetBytes(hello), q.RemoteEndPoint);
+                // Ein anderes Gerät gibt sich als derselbe Drucker aus: es darf den echten nicht verdrängen
+                await printer.SendAsync(Encoding.UTF8.GetBytes(hello.Replace("192.168.1.50", "192.168.1.66")), q.RemoteEndPoint);
             }
         });
         var found = await BambuDiscovery.Search(TimeSpan.FromSeconds(3), IPAddress.Loopback);
         printer.Dispose();
         Assert.True(asked >= 1, "Die Frage kam nicht an");
-        Assert.Equal("192.168.1.50", Assert.Single(found, f => f.Serial == "31B8BPTEST00001").Ip);
+        Assert.Equal(["192.168.1.50", "192.168.1.66"], found.Where(f => f.Serial == "31B8BPTEST00001").Select(f => f.Ip));
     }
 
     // ---------------------------------------------------------------- Verlauf des Druckers

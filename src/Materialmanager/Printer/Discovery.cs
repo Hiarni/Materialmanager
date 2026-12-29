@@ -47,7 +47,8 @@ public static class BambuDiscovery
     /// <param name="only">Nur dieses Gerät fragen statt aller im Heimnetz (Test).</param>
     public static async Task<List<FoundPrinter>> Search(TimeSpan time, IPAddress? only = null, CancellationToken ct = default)
     {
-        var found = new Dictionary<string, FoundPrinter>();
+        // Meldet sich dieselbe Nummer unter zwei Adressen, ist vielleicht eine gefälscht: beide zeigen
+        var found = new Dictionary<(string Serial, string Ip), FoundPrinter>();
         var sockets = new List<UdpClient>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(time);
@@ -98,10 +99,10 @@ public static class BambuDiscovery
         }
         finally { foreach (var u in sockets) u.Dispose(); }
         ct.ThrowIfCancellationRequested();
-        return found.Values.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return found.Values.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Serial).ThenBy(f => f.Ip).ToList();
     }
 
-    private static async Task Listen(UdpClient u, Dictionary<string, FoundPrinter> found, CancellationToken ct)
+    private static async Task Listen(UdpClient u, Dictionary<(string Serial, string Ip), FoundPrinter> found, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
             try
@@ -109,7 +110,7 @@ public static class BambuDiscovery
                 var r = await u.ReceiveAsync(ct);
                 // Mehr als 50 Drucker hat niemand: eine Flut erfundener Meldungen füllt sonst die Liste
                 if (Parse(Encoding.UTF8.GetString(r.Buffer), r.RemoteEndPoint.Address) is { } f)
-                    lock (found) if (found.Count < 50) found[f.Serial] = f;
+                    lock (found) if (found.Count < 50) found[(f.Serial, f.Ip)] = f;
             }
             catch (OperationCanceledException) { return; }
             // „Port nicht erreichbar“ auf die eigene Anfrage: weiter zuhören
