@@ -1220,6 +1220,14 @@ public sealed class Library : IDisposable
         return r;
     }
 
+    /// <summary>Zurück in die Warteschlange: der Druck, nach dem sie ins Archiv kam, war doch nicht fertig.</summary>
+    public string Unarchive(string path)
+    {
+        var r = Move([path], S.QueueFolder)[0];
+        _store.Write(d => AddToQueue(d.Settings, [r]));
+        return r;
+    }
+
     private void RenameInQueue(string from, string to) =>
         _store.Write(d =>
         {

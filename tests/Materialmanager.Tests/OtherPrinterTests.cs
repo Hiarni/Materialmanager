@@ -541,6 +541,45 @@ public class OtherPrinterTests
         });
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]   // inzwischen noch einmal aus dem Archiv gedruckt: dort gehört die Datei hin
+    public async Task AFileArchivedOnAGuessReturnsToTheQueue(bool printedAgain, bool returns)
+    {
+        // Als „fertig“ geraten und die Datei weggelegt; erst danach sagt der Verlauf des Druckers „abgebrochen“
+        var known = false;
+        using var k = new KlipperJob { State = "complete", File = "Vase.gcode", Progress = 1 };
+        k.History = () => string.Join(",", new[] { PastJob("Vase.gcode", "completed", 1, 2) }.Concat(Volatile.Read(ref known) ? [PastJob("Halter.gcode", "cancelled", 4.5, 1)] : []));
+        string queued = "", other = "";
+        await WithManager(k, async (store, m) =>
+        {
+            await Until(() => store.Read(d => d.Jobs.Any(j => j.Id == "a" && j.FilePath!.Contains("archiv"))), "ins Archiv gelegt");
+            Assert.False(File.Exists(queued));
+            store.Write(d =>
+            {
+                d.Printers.Single().HistoryMark = UnixAgo(48);
+                if (printedAgain) d.Jobs.Add(new PrintJob { Id = "b", Name = "Halter", PrinterId = "x", Result = "finished", FilePath = d.Jobs.Single(j => j.Id == "a").FilePath });
+            });
+            Volatile.Write(ref known, true);
+            ((MoonrakerPrinter)m.Get("p")).HistoryDue = true;
+            await Until(() => store.Read(d => d.Jobs.Single(j => j.Id == "a").Result == "cancelled"), "berichtigt");
+            if (returns) await Until(() => File.Exists(queued) && store.Read(d => d.Settings.QueueOrder.FirstOrDefault() == queued), "wieder oben in der Warteschlange");
+            else await Task.Delay(400);
+            Assert.Equal(returns, File.Exists(queued));
+            var path = store.Read(d => d.Jobs.Single(j => j.Id == "a").FilePath!);
+            Assert.True(File.Exists(path));
+            Assert.Equal(returns ? [queued, other] : [other], store.Read(d => d.Settings.QueueOrder.ToList()));
+        }, d =>
+        {
+            (queued, other) = (Path.Combine(d.Settings.QueueFolder, "Halter.gcode"), Path.Combine(d.Settings.QueueFolder, "Andere.gcode"));
+            File.WriteAllText(queued, "G28\n");
+            File.WriteAllText(other, "G28\n");
+            (d.Settings.ArchiveAfterPrint, d.Settings.ArchiveByMonth, d.Settings.RequeueTop, d.Settings.QueueOrder) = (true, false, true, [queued, other]);
+            d.Printers.Single().HistoryMark = UnixAgo(0.5);
+            d.Jobs = [new PrintJob { Id = "a", Name = "Halter.gcode", FilePath = queued, PrinterId = "p", Result = "running", StartedAt = Now.Iso(DateTime.Now.AddHours(-5.5)), SeenAt = Now.Iso(DateTime.Now.AddHours(-5)), SeenRemainingMin = 100, Percent = 20, PercentOfFile = true, FileFetched = true, Filaments = [new JobFilament { Index = 1, Grams = 50, SpoolId = "s", Type = "PLA" }] }];
+        });
+    }
+
     [Fact]
     public async Task AnEntryStillBeingWrittenIsReadAgain()
     {

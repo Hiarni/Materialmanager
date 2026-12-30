@@ -1769,9 +1769,33 @@ public sealed class PrinterManager : IAsyncDisposable
         if (!open && job.FilePath is { } printed) _ = Task.Run(() => TidyQueue(jobId, printed, result));
     }
 
+    private readonly object _tidyGate = new();
+
     /// <summary>Nach dem Druck: Abgebrochenes wieder nach oben in die Warteschlange, Fertiges ins Archiv.</summary>
     private void TidyQueue(string jobId, string path, string result)
     {
+        // Nacheinander: wird ein geratenes Ergebnis gleich berichtigt, liegt die Datei vielleicht noch auf dem Weg ins Archiv
+        lock (_tidyGate) TidyQueueLocked(jobId, path, result);
+    }
+
+    private void TidyQueueLocked(string jobId, string path, string result)
+    {
+        if (_store.Snapshot(d => d.Jobs.FirstOrDefault(j => j.Id == jobId)) is { } job)
+        {
+            // Inzwischen berichtigt oder fortgesetzt
+            if (result == "finished" && job.Result != "finished") return;
+            path = job.FilePath ?? path;
+            // Als „fertig“ geraten und weggelegt. Hat sie seither ein anderer Druck gebraucht, bleibt sie im Archiv
+            if (result != "finished" && job.FileArchived)
+                try
+                {
+                    var used = _store.Read(d => d.Jobs.Any(j => j.Id != jobId && j.Result is "finished" or "running" && string.Equals(j.FilePath, path, StringComparison.OrdinalIgnoreCase)));
+                    if (!used && _lib.LocationOf(path) == "archive" && File.Exists(path)) path = _lib.Unarchive(path);
+                    _store.Write(d => { if (d.Jobs.FirstOrDefault(j => j.Id == jobId) is { } j) j.FileArchived = false; });
+                }
+                catch (Exception ex) { Log.Error("Warteschlange", ex); }
+        }
+
         // Abgebrochen oder fehlgeschlagen: Datei wieder nach oben in die Warteschlange
         try
         {
@@ -1791,7 +1815,7 @@ public sealed class PrinterManager : IAsyncDisposable
                 if (_lib.InfoFor(path).Plates.Count(x => x.Sliced) <= 1)
                 {
                     var moved = _lib.Archive(path);
-                    _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == jobId); if (j != null) j.FilePath = moved; });
+                    _store.Write(d => { var j = d.Jobs.FirstOrDefault(x => x.Id == jobId); if (j != null) (j.FilePath, j.FileArchived) = (moved, true); });
                 }
             }
             catch (Exception ex)

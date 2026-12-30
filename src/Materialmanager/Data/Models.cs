@@ -186,6 +186,8 @@ public sealed class PrintJob
     public string Id { get; set; } = Now.Id();
     public string Name { get; set; } = "";
     public string? FilePath { get; set; }
+    /// <summary>Die Datei kam nach diesem Druck von selbst aus der Warteschlange ins Archiv: war er doch nicht fertig, kommt sie zurück.</summary>
+    public bool FileArchived { get; set; }
     public string? PrinterId { get; set; }
     public string StartedAt { get; set; } = Now.Iso();
     public string? EndedAt { get; set; }
