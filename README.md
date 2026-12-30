@@ -36,73 +36,104 @@ Spulen nach Marke und Sorte · Einkaufsliste mit Refills · Düsen und Hotends �
 
 ## Funktionen
 
-| Bereich | Was es tut |
+### Filament
+
+| | |
 |---|---|
-| **Spulen** | Nach Marke und Sorte geordnet (Bambu Lab → PLA Basic → Spulen) oder alle auf einmal, als Regal oder Tabelle. Rest in Gramm und Metern, Wiegen mit Leergewicht je Marke, Orte, Preise, Etiketten mit QR-Code, CSV-Export und -Import |
-| **Marken** | Selbst anlegen mit Shop-Link, Notizen und eigenen Sorten; eine neue Marke entsteht auch von selbst mit der ersten Spule. Favoriten stehen immer oben, auch in der Markenauswahl. Fehlende Sorten aus der Filament-Liste mit einem Klick anlegen |
-| **Filament-Liste** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen. Je Spule ein Shop-Link, „Nachkaufen“ öffnet ihn |
-| **Wird knapp** | Warngrenze für alle oder je Spule, Prognose, wann eine Sorte leer ist, knappe Spulen mit einem Klick auf die Einkaufsliste |
-| **Einkaufsliste** | Was als Nächstes gekauft wird: Marke, Sorte, Farbe, Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material, offen, bestellt und gekauft; Gekauftes wird zur Spule im Bestand. Zeigt, ob ein Preis im Vergleich zu den eigenen Einkäufen gut ist |
-| **Refill und Spule** | Jede Spule und jeder Eintrag ist entweder mit Spule oder Refill ohne Spule; Refills fallen sofort durch Farbe und Form auf. Warnung, wenn mehr Refills kommen, als leere Mehrwegspulen da sind |
-| **Leere Refill-Spulen** | Eigener Reiter im Bestand, je Marke gezählt: Wird eine Spule leer, zählt sie von selbst mit, ein neues Refill nimmt eine wieder weg. Von Hand mit Art, Leergewicht und Lagerort ergänzbar |
-| **Inventur** | Je Ort oder im ganzen Bestand abhaken und gleich wiegen, am PC oder mit dem Handy am Regal; am Ende steht, was fehlt oder abweicht, Fehlendes wandert auf Wunsch ins Archiv |
+| **Spulen** | Nach Marke und Sorte geordnet oder alle auf einmal, als Regal oder Tabelle. Rest in Gramm und Metern, Wiegen mit Leergewicht je Marke, Orte, Preise, Etiketten mit QR-Code, CSV-Export und -Import |
+| **Marken und Filamente** | Gängige Filamente von Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament und weiteren zum Auswählen, eigene Marken und Sorten dazu. Favoriten stehen oben, je Spule ein Shop-Link zum Nachkaufen |
+| **Wird knapp** | Warngrenze für alle oder je Spule und Prognose, wann eine Sorte leer ist; mit einem Klick auf die Einkaufsliste |
+| **Einkaufsliste** | Menge, Preis, Shop-Link und Wichtigkeit, gruppiert nach Shop, Marke oder Material. Zeigt, ob ein Preis im Vergleich zu den eigenen Einkäufen gut ist; Gekauftes wird zur Spule im Bestand |
+| **Refills** | Refills ohne Spule fallen durch Farbe und Form sofort auf. Leere Mehrwegspulen zählen je Marke von selbst mit; Warnung, wenn mehr Refills kommen, als leere Spulen da sind |
+| **Inventur** | Je Ort oder im ganzen Bestand abhaken und gleich wiegen, am PC oder mit dem Handy am Regal; am Ende steht, was fehlt oder abweicht |
 | **Trocknen** | Protokoll je Spule, Erinnerung nach offenen Tagen je nach Material, Feuchte im AMS |
-| **Druckdateien** | Ein Bereich mit zwei Reitern: Archiv und Warteschlange; die Downloads stehen in der Ordnerliste daneben |
-| **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Ziehen und Ablegen, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen, Liste mit wählbaren Spalten |
-| **Warteschlange** | Normale Ordner auf der Festplatte, Ordner direkt auf der Seite wählen, Dateien hineinziehen, Reihenfolge per Ziehen, Prüfung, ob das Filament reicht, danach ins Archiv; bei wartenden Drucken steht der Grund. Zeigt, welches Filament vor welchem Druck einzulegen ist, und sortiert auf Wunsch auf weniger Wechsel um |
-| **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv, auf Wunsch mit Hinweis |
-| **Drucker** | Alle Modelle von Bambu Lab, dazu Klipper, PrusaLink und OctoPrint. Live-Status, Temperaturen, AMS-Fächer mit Zuordnung zu Spulen und K-Wert (ohne AMS eigene Spulenplätze), Pause, Abbrechen, Tempo, Licht, Kamera, Objekte überspringen, Speicher des Druckers, bei Bambu Lab auf Wunsch nur mitlesen neben der Cloud, Druck starten mit Prüfung der Düse und Vorschlag für die angebrochene Spule, die noch reicht, Fehlermeldungen (HMS) als verständlicher Text. Was davon geht, hängt vom Drucker ab |
-| **Druckertest** | Prüft Verbindung, Befehle, AMS, Düsen, Speicher und Kamera der Reihe nach. Bericht ohne Zugangsdaten zum Weitergeben, auf Wunsch mit Mitschnitt der Meldungen eines ganzen Drucks |
+
+### Druckdateien
+
+| | |
+|---|---|
+| **Archiv** | Große Vorschaubilder aus 3MF und G-Code, 3D-Ansicht für 3MF und STL, Suche, Notizen, Projekte und Schlagwörter, Kosten je Datei, doppelte Dateien am Inhalt erkennen |
+| **Warteschlange** | Normale Ordner auf der Festplatte, Dateien hineinziehen und ordnen, danach ins Archiv. Prüft, ob das Filament reicht, zeigt, was vor welchem Druck einzulegen ist, und sortiert auf Wunsch auf weniger Wechsel um |
 | **Zeitplan** | Eine Datei zu einer Uhrzeit starten; vorher wird geprüft, ob der Drucker frei ist und nichts mehr auf der Platte liegt |
-| **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; alte Aufnahmen gehen nach Tagen oder Größe weg |
-| **Handy** | Eigene Seite im Heimnetz mit Druckstatus, Kamerabild und AMS, mit PIN geschützt, auch über Tailscale; Etikett einer Spule scannen, dann wiegen, umräumen oder als leer eintragen; Hinweise aufs Handy über ntfy oder Telegram |
-| **Düsen** | Eigener Bereich in der Seitenleiste: eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss und Zustand (neu, gebraucht, eingebaut, ausgemustert), Druckstunden je Düse, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
-| **Verbrauch** | Nach jedem Druck aus den Gramm der 3MF oder des G-Codes gebucht, bei Abbruch anteilig; bei einem Spulenwechsel, falschem Material oder unklarer Menge wird nachgefragt, ebenso, ob ein Druck nach einem Stromausfall fertig wurde. Klipper-Drucke, die ohne den PC liefen, kommen nach und warten auf die Bestätigung; ohne Drucker über „Gedruckt“ |
-| **Verlauf** | Drucke mit Bewertung, nach Drucker filterbar, Testdrucke zählen nicht in der Erfolgsquote. Statistik nach Monat, Material und Farbe, Material- und Stromkosten, Verlauf je Spule. Fehldrucke mit Grund; die Statistik zeigt, bei welcher Sorte, Marke oder Düse er sich häuft |
-| **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen und Hinweis, wenn etwas fällig ist, dazu ein Verlauf mit Datum, Druckstunden und Notiz |
-| **Infobereich** | Eigenes Menü mit Druckstatus, Schließen und Minimieren in den Infobereich, Start mit Windows, Fortschritt in der Taskleiste |
-| **Hinweise** | Karten unten rechts bei fertigem oder fehlgeschlagenem Druck, „Teil kann runter“, knappen Spulen, Wartung und Updates, mit Ruhezeit |
-| **Anpassen** | Tabellen mit Spalten zum Ein- und Ausblenden, Verschieben, Breiterziehen und Sortieren; Farbschema Dunkel, Hell oder Warm mit eigener Akzentfarbe; Größe der Oberfläche, Zeilenhöhe und Kartengröße; Sprache Deutsch oder Englisch; Befehlssuche mit Strg + K; alles wird gespeichert und lässt sich zurücksetzen |
+| **Downloads** | Neue 3MF-, STL- und STEP-Dateien aus dem Download-Ordner, mit einem Klick in die Warteschlange oder ins Archiv |
+
+### Drucker
+
+| | |
+|---|---|
+| **Drucker** | Alle Modelle von Bambu Lab, dazu Klipper, PrusaLink und OctoPrint. Status, Temperaturen, Kamera, Pause, Abbrechen, Tempo, Licht, Objekte überspringen, Speicher des Druckers, Fehlermeldungen als verständlicher Text. Was davon geht, hängt vom Drucker ab |
+| **AMS und Druckstart** | Fächer mit Spulen und K-Wert verbunden, ohne AMS eigene Spulenplätze. Vor dem Start wird die Düse geprüft und die angebrochene Spule vorgeschlagen, die noch reicht |
+| **Aufnahmen** | Video während des Drucks in voller Kameraqualität, Fotos nach der ersten Schicht und am Ende, Zeitraffer vom Drucker; Altes geht nach Tagen oder Größe weg |
+| **Düsen** | Eingebaute Hotends und Ersatzdüsen mit Durchmesser, Material, Fluss, Zustand und Druckstunden, Ein- und Ausbauen mit einem Klick, Hinweis bei fehlendem Ersatz |
+| **Wartung** | Aufgaben je Drucker nach Druckstunden oder Tagen, mit Vorschlägen, Hinweis bei Fälligkeit und Verlauf |
+| **Drucker testen** | Prüft Verbindung, Befehle, AMS, Düsen, Speicher und Kamera der Reihe nach; Bericht ohne Zugangsdaten zum Weitergeben |
+
+### Verbrauch und Verlauf
+
+| | |
+|---|---|
+| **Verbrauch** | Nach jedem Druck aus der Datei gebucht, bei Abbruch anteilig. Bei Spulenwechsel, falschem Material, unklarer Menge oder Stromausfall wird nachgefragt. Klipper-Drucke, die ohne den PC liefen, kommen nach |
+| **Verlauf** | Drucke mit Bewertung, nach Drucker filterbar, Verlauf je Spule. Statistik nach Monat, Material und Farbe mit Material- und Stromkosten; Fehldrucke mit Grund und Auswertung nach Sorte, Marke und Düse |
+
+### Handy und Programm
+
+| | |
+|---|---|
+| **Handy** | Eigene Seite im Heimnetz, mit PIN geschützt, auch über Tailscale: Druckstatus, Kamerabild und AMS; Etikett scannen, dann wiegen, umräumen oder als leer eintragen. Hinweise aufs Handy über Discord, ntfy oder Telegram |
+| **Infobereich und Hinweise** | Menü mit Druckstatus, Start mit Windows, Fortschritt in der Taskleiste. Karten bei fertigem oder fehlgeschlagenem Druck, „Teil kann runter“, knappen Spulen, Wartung und Updates, mit Ruhezeit |
+| **Anpassen** | Spalten der Tabellen, Farbschema Dunkel, Hell oder Warm mit eigener Akzentfarbe, Größe der Oberfläche, Deutsch oder Englisch, Befehlssuche mit Strg + K; alles wird gespeichert und lässt sich zurücksetzen |
 | **Updates** | Prüft auf neue Versionen, zeigt den Changelog und installiert nur signierte Pakete |
+
+## Screenshots
 
 <table>
 <tr>
-<td><img src="docs/screenshots/spools.png" alt="Spulen nach Marke"></td>
-<td><img src="docs/screenshots/brand.png" alt="Sorten einer Marke"></td>
+<td width="50%"><img src="docs/screenshots/spools.png" alt="Spulen nach Marke"><br><sub><b>Spulen nach Marke</b></sub></td>
+<td width="50%"><img src="docs/screenshots/shopping.png" alt="Einkaufsliste mit Refills"><br><sub><b>Einkaufsliste mit Refills</b></sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/shopping.png" alt="Einkaufsliste mit Refills"></td>
-<td><img src="docs/screenshots/emptyspools.png" alt="Leere Refill-Spulen nach Marke"></td>
+<td width="50%"><img src="docs/screenshots/files.png" alt="Archiv mit Vorschaubildern"><br><sub><b>Archiv mit Vorschaubildern</b></sub></td>
+<td width="50%"><img src="docs/screenshots/queue.png" alt="Warteschlange"><br><sub><b>Warteschlange</b></sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/nozzles.png" alt="Düsen und Hotends"></td>
-<td><img src="docs/screenshots/printers.png" alt="Drucker mit AMS-Fächern"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/files.png" alt="Archiv mit Vorschaubildern"></td>
-<td><img src="docs/screenshots/queue.png" alt="Warteschlange mit Ablagebereich"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/downloads.png" alt="Downloads"></td>
-<td><img src="docs/screenshots/history.png" alt="Verlauf mit Bewertung, Kosten und Druckerfilter"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/stocktake.png" alt="Inventur eines Regals"></td>
-<td align="center"><img src="docs/screenshots/phone.png" width="250" alt="Spule am Handy wiegen und umräumen"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/setup-bambu.png" alt="Bambu-Lab-Drucker suchen und nur mitlesen"></td>
-<td><img src="docs/screenshots/maintenance.png" alt="Wartung mit Verlauf"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/setup.png" alt="Drucker verbinden, hier mit Klipper"></td>
-<td><img src="docs/screenshots/warm.png" alt="Übersicht im Farbschema Warm"></td>
-</tr>
-<tr>
-<td><img src="docs/screenshots/settings.png" alt="Einstellungen"></td>
-<td align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Menü im Infobereich"><br><br><img src="docs/screenshots/toast.png" width="368" alt="Hinweiskarte"></td>
+<td width="50%"><img src="docs/screenshots/printers.png" alt="Drucker mit AMS-Fächern"><br><sub><b>Drucker mit AMS-Fächern</b></sub></td>
+<td width="50%"><img src="docs/screenshots/history.png" alt="Verlauf mit Bewertung und Kosten"><br><sub><b>Verlauf mit Bewertung und Kosten</b></sub></td>
 </tr>
 </table>
+
+<details>
+<summary><b>Mehr Bilder</b></summary>
+
+<br>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/brand.png" alt="Sorten einer Marke"><br><sub><b>Sorten einer Marke</b></sub></td>
+<td width="50%"><img src="docs/screenshots/emptyspools.png" alt="Leere Refill-Spulen"><br><sub><b>Leere Refill-Spulen</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/stocktake.png" alt="Inventur eines Regals"><br><sub><b>Inventur eines Regals</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/phone.png" width="250" alt="Spule am Handy wiegen und umräumen"><br><sub><b>Spule am Handy wiegen und umräumen</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/downloads.png" alt="Downloads"><br><sub><b>Downloads</b></sub></td>
+<td width="50%"><img src="docs/screenshots/nozzles.png" alt="Düsen und Hotends"><br><sub><b>Düsen und Hotends</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/setup-bambu.png" alt="Bambu Lab: suchen und nur mitlesen"><br><sub><b>Bambu Lab: suchen und nur mitlesen</b></sub></td>
+<td width="50%"><img src="docs/screenshots/setup.png" alt="Drucker verbinden, hier mit Klipper"><br><sub><b>Drucker verbinden, hier mit Klipper</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/maintenance.png" alt="Wartung mit Verlauf"><br><sub><b>Wartung mit Verlauf</b></sub></td>
+<td width="50%"><img src="docs/screenshots/warm.png" alt="Farbschema Warm"><br><sub><b>Farbschema Warm</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/settings.png" alt="Einstellungen"><br><sub><b>Einstellungen</b></sub></td>
+<td width="50%" align="center"><img src="docs/screenshots/tray-menu.png" width="272" alt="Menü im Infobereich"><br><br><img src="docs/screenshots/toast.png" width="368" alt="Hinweiskarte"><br><sub><b>Infobereich und Hinweiskarte</b></sub></td>
+</tr>
+</table>
+
+</details>
 
 ## Drucker verbinden
 
@@ -146,7 +177,8 @@ Für die Kamera der H2- und H3-Modelle bringt die App `ffmpeg` selbst mit (Build
 
 - **Geht:** alles lokal auf dem PC, Drucker im selben Netz, Filament von jeder Marke, eigene Shop-Links, Handy im Heimnetz (oder über Tailscale).
 - **Geht nicht:** Verbindung über die Bambu-Cloud, automatische Preise aus Shops (die Links führen zum Shop oder Preisvergleich).
-- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, tägliche Sicherung in `Sicherungen` (14 Tage), auf Wunsch zusätzlich in einen eigenen Ordner (z. B. NAS). Die Sicherung enthält auch Zugangscodes, PIN und Tokens, also nicht weitergeben. Aufnahmen standardmäßig unter `Videos\Materialmanager Aufnahmen`. Vorschaubilder, WebView2-Daten und Protokoll in `%LOCALAPPDATA%\Materialmanager`.
+- **Daten:** Bestand und Einstellungen in `%APPDATA%\Materialmanager\daten.json`, Vorschaubilder und Protokoll in `%LOCALAPPDATA%\Materialmanager`, Aufnahmen unter `Videos\Materialmanager Aufnahmen` (änderbar).
+- **Sicherung:** täglich in den Ordner `Sicherungen` neben den Daten (14 Tage, einstellbar), auf Wunsch zusätzlich in einen eigenen Ordner, z. B. auf ein NAS. Sie enthält auch Zugangscodes, PIN und Tokens, also nicht weitergeben.
 - **Updates** kommen nur, wenn die Release-Signatur passt. Ohne Internet läuft alles weiter, nur die Update-Prüfung nicht.
 
 ## Lizenz und Rechtliches
