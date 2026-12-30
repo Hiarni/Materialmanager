@@ -411,6 +411,8 @@ public sealed class PrinterManager : IAsyncDisposable
             var mine = match.GetValueOrDefault(p);
             if (mine != null && !PrinterHistory.OnlyEnd(mine))
             {
+                // Später fortgesetzt und fertig: das Ende steht im letzten Eintrag
+                if (p.Result != "finished" && match.Any(m => m.Value == mine && m.Key.Result == "finished" && m.Key.Start > p.Start)) continue;
                 // „Wurde der Druck fertig?“ beantwortet der Drucker selbst
                 if (!PrinterHistory.Settles(mine, p)) continue;
                 // Als „nichts gedruckt“ auf 0 g gekürzt und doch fertig: die Mengen kommen vom Drucker

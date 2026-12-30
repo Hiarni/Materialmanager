@@ -9,8 +9,9 @@ namespace Materialmanager.Printer;
 /// <param name="Result">finished | failed | cancelled, leer = läuft noch</param>
 /// <param name="EndMark">Ende in der Uhr des Druckers (Unix-Sekunden).</param>
 /// <param name="Share">Gedruckter Anteil 0 bis 1, null = unbekannt.</param>
+/// <param name="Used">In diesem Lauf gefördertes Filament im Verhältnis zur ganzen Datei, null = unbekannt. Klipper zählt je Lauf ab null.</param>
 /// <param name="Measured">Die Mengen sind schon die wirklich geförderten, nicht die der ganzen Datei.</param>
-public sealed record PastPrint(string File, string Result, DateTime Start, DateTime End, double EndMark, int DurationSec, double? Share, List<FilamentUse> Uses, bool Measured = false);
+public sealed record PastPrint(string File, string Result, DateTime Start, DateTime End, double EndMark, int DurationSec, double? Share, List<FilamentUse> Uses, bool Measured = false, double? Used = null);
 
 /// <summary>Gleicht den Verlauf eines Druckers mit unserem ab: Was gedruckt wurde, während das Programm nicht lief, kommt nach.</summary>
 public static class PrinterHistory
@@ -34,7 +35,7 @@ public static class PrinterHistory
             // Ohne Gewicht (Cura) oder nur mit einer Summe für mehrere Filamente: die Länge, die der Drucker wirklich gefördert hat
             var measured = (uses.Count == 0 || share == null) && mm > 0;
             if (measured) uses = [new FilamentUse { Id = 1, Meters = mm / 1000, Type = FirstType(meta) }];
-            list.Add(new(file, result1, At(start), At(end), end, (int)(total > 0 ? total : end - start), share, uses, measured));
+            list.Add(new(file, result1, At(start), At(end), end, (int)(total > 0 ? total : end - start), share, uses, measured, need > 0 ? mm / need : null));
         }
         return list;
 
@@ -84,6 +85,14 @@ public static class PrinterHistory
         var ended = past.Where(p => p.Result is "finished" or "cancelled").Select(p => p.Start).DefaultIfEmpty(DateTime.MinValue).Max();
         foreach (var (p, j, _, _) in pairs.Where(x => x.Same && x.J.EndOpen != true && (x.J.Result == "running" ? x.P.Result == "failed" && x.P.Start > ended : x.J.SeenAt != null)).OrderBy(x => x.P.Start))
             if (!found.ContainsKey(p) && !found.Any(f => f.Value == j && f.Key.Result == "finished") && (j.Result == "running" || Within(p, j))) found[p] = j;
+        // Ohne dass wir ihn laufen sahen, sagt es das Filament: ein fertiger Lauf, der nur den Rest der Datei förderte, setzt den davor fort
+        var runs = past.OrderBy(p => p.Start).ToList();
+        for (var i = 1; i < runs.Count; i++)
+        {
+            if (found.ContainsKey(runs[i]) || Continued(runs, i) is not { Count: > 0 } before) continue;
+            if (before.Select(found.GetValueOrDefault).FirstOrDefault(j => j != null) is not { } j || j.Result != "finished" && !Settles(j, runs[i])) continue;
+            foreach (var p in before.Append(runs[i])) found.TryAdd(p, j);
+        }
         return found;
 
         bool Within(PastPrint p, PrintJob j)
@@ -91,6 +100,16 @@ public static class PrinterHistory
             var to = j.Result != "running" && DateTime.TryParse(j.EndedAt, out var e) ? e : now;
             return DateTime.TryParse(j.StartedAt, out var from) && p.Start >= from.AddMinutes(-3) && (p.Result.Length == 0 ? now : p.End) <= to.AddMinutes(5);
         }
+    }
+
+    /// <summary>Die Läufe direkt vor diesem, die er fortsetzt (neuester zuerst), leer = ein eigener Druck. Von vorn begonnen fördert er
+    /// die ganze Datei; mit übersprungenen Teilen auch weniger, dann passt die Summe nicht. Nach einem Stromausfall fehlt die Menge davor.</summary>
+    private static List<PastPrint> Continued(List<PastPrint> runs, int i)
+    {
+        if (runs[i] is not { Result: "finished", Used: > 0 and < 0.9 and var sum }) return [];
+        var before = runs.Take(i).Reverse().TakeWhile(p => p.Result == "failed" && p.File == runs[i].File).ToList();
+        sum += before.Sum(p => p.Used ?? 0);
+        return sum <= 1.1 && (sum >= 0.9 || before.Any(p => p.Used is null or 0)) ? before : [];
     }
 
     /// <summary>Eintrag, zu dem nur das Ende bekannt ist (siehe PrinterManager.CheckForeign).</summary>

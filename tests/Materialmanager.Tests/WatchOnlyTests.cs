@@ -224,6 +224,44 @@ public class WatchOnlyTests
         Assert.Equal(2, Imported([heating], [Past("Halter.gcode", "cancelled", 8, 8.1), Past("Halter.gcode", "finished", 14, 16)], 20).Count);
     }
 
+    [Theory]
+    [InlineData("cancelled", true)]   // Drucker beim Wiedersehen „bereit“
+    [InlineData("finished", null)]    // er meldet noch „fertig“
+    public void APrintResumedAfterAPowerCutButSeenOnlyHeatingStaysOne(string guess, bool? late)
+    {
+        PrintJob Heating()
+        {
+            var j = Mine("a", "Halter.gcode", 8, 20, guess);
+            (j.EndSeenAt, j.EndLate, j.Percent) = (j.EndedAt, late, 0);
+            j.Filaments.Add(new JobFilament { Index = 1, Grams = 50 });
+            return j;
+        }
+        // Stromausfall: der Drucker kennt vom ersten Teil weder Ende noch Menge
+        var cut = Past("Halter.gcode", "failed", 8, 8) with { Share = 0, Used = 0 };
+        var rest = Past("Halter.gcode", "finished", 11, 14) with { Used = 0.6 };
+        var one = Assert.Single(Imported([Heating()], [rest, cut], 20));
+        Assert.Equal(("a", "finished", 50, "2026-12-28T08:00:00"), (one.Id, one.Result, one.Filaments.Single().Grams, one.StartedAt));
+        if (late == true) Assert.Equal((Now.Iso(Day.AddHours(14)), 3 * 3600), (one.EndedAt, one.DurationSec));
+        // Zweimal ausgefallen, und einmal mit bekannter Menge (nur Klipper stürzte ab)
+        Assert.Single(Imported([Heating()], [cut, Past("Halter.gcode", "failed", 9, 9) with { Share = 0, Used = 0 }, rest], 20));
+        Assert.Single(Imported([Heating()], [Past("Halter.gcode", "failed", 8, 9) with { Share = 0.4, Used = 0.4 }, rest], 20));
+        // Von vorn begonnen, selbst abgebrochen, ohne Längenangabe, mit übersprungenen Teilen oder nach einer anderen Datei: zwei Drucke
+        List<PastPrint>[] apart =
+        [
+            [cut, rest with { Used = 1 }],
+            [cut with { Result = "cancelled" }, rest],
+            [cut, rest with { Used = null }],
+            [Past("Halter.gcode", "failed", 8, 9) with { Share = 0.1, Used = 0.1 }, rest],
+            [Past("Halter.gcode", "failed", 8, 9) with { Share = 0.7, Used = 0.7 }, rest],
+        ];
+        Assert.All(apart, past => Assert.Equal(2, Imported([Heating()], past, 20).Count));
+        Assert.Equal(3, Imported([Heating()], [cut, Past("Vase.gcode", "finished", 9, 10), rest], 20).Count);
+        // Was der Nutzer als „nicht fertig“ beantwortet hat, bleibt; der Rest kommt wie bisher dazu
+        var answered = Heating();
+        (answered.Result, answered.EndOpen) = ("cancelled", false);
+        Assert.Equal(["cancelled", "finished"], Imported([answered], [cut, rest], 20).Select(j => j.Result));
+    }
+
     [Fact]
     public void AnOpenEndIsAnsweredForUnfinishedPrintsToo()
     {
@@ -401,6 +439,7 @@ public class WatchOnlyTests
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700007200).LocalDateTime, l[0].Start.AddMilliseconds(-l[0].Start.Millisecond));
         Assert.Equal((1700003600, 3500, 24, "PETG"), (l[0].EndMark, l[0].DurationSec, l[0].Uses.Single().Grams, l[0].Uses.Single().Type));
         Assert.Equal((0.25, 1700010600), (l[1].Share, l[1].EndMark));
+        Assert.Equal([null, 0.25, 0, null], l.Take(4).Select(x => x.Used));
         Assert.Equal((false, true), (l[1].Measured, l[3].Measured));
         Assert.Equal((5, 1, 900), (l[3].Uses.Single().Meters, l[3].Share, l[3].DurationSec));   // Datei gelöscht: die geförderte Länge zählt
         Assert.Equal([true, true, false, true, false], l.Select(x => PrinterHistory.Counts(x, 1)));
