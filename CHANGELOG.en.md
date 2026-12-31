@@ -8,6 +8,25 @@
 
 </div>
 
+## 1.4.1
+
+- 3 bug fixes, no new features
+- Klipper: a print resumed after a power cut appears only once in the history
+- Print queue: if a print was cancelled after all, its file returns from the archive
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-en-3.svg" alt="3 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | Klipper: a print resumed after a power cut appears only once in the history, even if the app only saw it heating up |
+| <picture><img src="https://img.shields.io/badge/Queue-8B5CF6?style=flat-square" alt="Queue"></picture> | If a print turns out to have been cancelled after all, its file returns from the archive to the print queue |
+| <picture><img src="https://img.shields.io/badge/Spools-F59E0B?style=flat-square" alt="Spools"></picture> | Spool panel: the spool pictures of the brand tiles no longer cover the panel, and the space between purchase date and shop is back |
+
+</details>
+
 ## 1.4.0
 
 - Bambu Lab “Read only”: status, slots and usage in the app while Bambu Handy and the cloud keep working, without LAN mode or developer mode

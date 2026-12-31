@@ -8,6 +8,25 @@
 
 </div>
 
+## 1.4.1
+
+- 3 Fehlerbehebungen, keine neuen Funktionen
+- Klipper: Ein nach einem Stromausfall fortgesetzter Druck steht nur noch einmal im Verlauf
+- Warteschlange: Wurde ein Druck doch abgebrochen, kommt seine Datei aus dem Archiv zurück
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Materialmanager@main/docs/badges/fix-de-3.svg" alt="3 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Klipper: Ein nach einem Stromausfall fortgesetzter Druck steht nur noch einmal im Verlauf, auch wenn das Programm ihn nur beim Aufheizen gesehen hat |
+| <picture><img src="https://img.shields.io/badge/Warteschlange-8B5CF6?style=flat-square" alt="Warteschlange"></picture> | Stellt sich ein Druck nachträglich als abgebrochen heraus, kommt seine Datei aus dem Archiv zurück in die Warteschlange |
+| <picture><img src="https://img.shields.io/badge/Spulen-F59E0B?style=flat-square" alt="Spulen"></picture> | Spulenfenster: Die Spulenbilder der Marken-Kacheln liegen nicht mehr über dem Fenster, und zwischen Kaufdatum und Shop steht wieder ein Leerzeichen |
+
+</details>
+
 ## 1.4.0
 
 - Bambu Lab „Nur mitlesen“: Status, Fächer und Verbrauch im Programm, während Bambu Handy und die Cloud weiterlaufen, ohne LAN-Modus und Entwicklermodus
