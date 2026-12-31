@@ -756,6 +756,8 @@
     opacity: 0.6;
   }
   .stack {
+    /* Die Stapelfolge der Spulen gilt nur hier drin, sonst lägen sie über dem Spulenfenster */
+    isolation: isolate;
     display: flex;
     align-items: center;
     height: 44px;

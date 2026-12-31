@@ -119,7 +119,7 @@
       {#if s.nozzleMin || s.nozzleMax || mat}<dt>{t('Düse')}</dt><dd>{s.nozzleMin ?? mat?.nozzleMin}–{s.nozzleMax ?? mat?.nozzleMax} °C</dd>{/if}
       {#if s.bedTemp || mat}<dt>{t('Druckbett')}</dt><dd>{s.bedTemp ? s.bedTemp + ' °C' : `${mat?.bedMin}–${mat?.bedMax} °C`}</dd>{/if}
       {#if s.price != null}<dt>{t('Preis')}</dt><dd>{money(s.price, app.data.settings.currency)} ({money(pricePerKg(s), app.data.settings.currency)}/kg), {t('Restwert {v}', { v: money(value, app.data.settings.currency) })}</dd>{/if}
-      {#if s.purchaseDate}<dt>{t('Gekauft')}</dt><dd>{date(s.purchaseDate)}{#if s.shop} {t('bei {shop}', { shop: s.shop })}{/if}</dd>{/if}
+      {#if s.purchaseDate}<dt>{t('Gekauft')}</dt><dd>{date(s.purchaseDate)}{#if s.shop}{' '}{t('bei {shop}', { shop: s.shop })}{/if}</dd>{/if}
       {#if s.openedAt}<dt>{t('Geöffnet')}</dt><dd>{date(s.openedAt)}</dd>{/if}
       {#if s.driedAt}<dt>{t('Getrocknet')}</dt><dd>{date(s.driedAt)}{s.dryings?.length ? ` (${s.dryings.length}×)` : ''}</dd>{/if}
       {#if dry}<dt>{t('Feuchte')}</dt><dd class:warn-text={dry.due}>{tn(dry.days, '{n} Tag', '{n} Tage')} {dry.sinceDry ? t('seit dem Trocknen') : t('offen')}{dry.due ? t(', Trocknen empfohlen') : t(', Trocknen ab {n} Tagen', { n: dry.limit })}</dd>{/if}

@@ -1084,7 +1084,7 @@
             <div class="grow">
               <strong>{t('ffmpeg für die Kamera')}</strong>
               <span class="muted small ellipsis">
-                {#if ff?.active}{t('Verwendet: {v} ({src})', { v: ff.active.version, src: ffSource(ff.active.source) })}{#if ff.active.source !== 'bundled'} · {ff.active.path}{/if}
+                {#if ff?.active}{t('Verwendet: {v} ({src})', { v: ff.active.version, src: ffSource(ff.active.source) })}{#if ff.active.source !== 'bundled'}{' · '}{ff.active.path}{/if}
                 {:else if ff?.mode === 'custom'}{t('Noch keine ffmpeg.exe gewählt.')}
                 {:else if ff}{t('Keine Fassung gefunden.')}
                 {:else}{t('Wird gesucht …')}{/if}
