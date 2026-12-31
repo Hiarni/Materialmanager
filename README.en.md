@@ -36,53 +36,74 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 
 ## Features
 
+### Overview
+
+The start page shows every spool as a strip of color, as wide as what is left on it, plus the weight and remaining value of the stock. Below is what needs attention: open bookings, maintenance due, spools to dry, what is running low, the current print and the next files in the print queue. Files can be dropped anywhere on the window and go to the print queue.
+
 ### Filament
 
 | | |
 |---|---|
-| **Spools** | Sorted by brand and type or all at once, as shelf or table. Remaining grams and meters, weighing with empty-spool weight per brand, locations, prices, QR labels, CSV export and import |
+| **Spools** | Sorted by brand and type or all at once, as shelf or table, with search and filters. Remaining grams and meters, locations, prices, guide values for nozzle, bed and drying per material. Move, archive or delete several spools at once |
+| **Weighing** | Enter the weight on the scale, the empty spool is deducted. The app remembers the empty weight per brand |
+| **Labels and scanner** | Labels with a QR code for label printers or A4. A USB scanner on the PC opens the spool directly, the same code also works with the phone |
+| **Exchange** | Export and import the stock as CSV, save a spool as a filament profile for Bambu Studio or OrcaSlicer. Spools with RFID can be taken over from the AMS |
 | **Brands and filaments** | Common filaments from Bambu Lab, Sunlu, eSun, Polymaker, Elegoo, Prusament and more to pick from, plus your own brands and types. Favorites come first, one shop link per spool for reordering |
 | **Running low** | Warning limit for all or per spool and a forecast of when a type runs out; onto the shopping list with one click |
-| **Shopping list** | Quantity, price, shop link and priority, grouped by shop, brand or material. Shows whether a price is good compared with your own purchases; bought items become spools in stock |
+| **Shopping list** | Quantity, price, shop link and priority, grouped by shop, brand or type, also as text to copy. Shows whether a price is good compared with your own purchases; bought items become spools in stock |
 | **Refills** | Refills without a spool stand out at once by color and shape. Empty reusable spools are counted per brand on their own; warning when more refills are coming than empty spools are at hand |
-| **Stocktake** | Tick off and weigh spools per location or across the whole stock, on the PC or with your phone at the shelf; at the end you see what is missing or off |
+| **Stocktake** | Tick off and weigh spools per location or across the whole stock, on the PC, with the scanner or with your phone at the shelf; at the end you see what is missing or off |
 | **Drying** | Log per spool, reminder after days open depending on the material, AMS humidity |
 
 ### Print files
 
 | | |
 |---|---|
-| **Archive** | Large previews from 3MF and G-code, 3D view for 3MF and STL, search, notes, projects and tags, cost per file, duplicate files detected by content |
+| **Archive** | Large previews from 3MF and G-code, drawn by the app for STL and OBJ, 3D view for 3MF, STL and OBJ, search, notes, projects and tags, cost per file, duplicate files detected by content |
 | **Print queue** | Plain folders on disk, drag files in and order them, then into the archive. Checks whether the filament suffices, shows what to load before which print and reorders for fewer swaps if you like |
-| **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate |
-| **Downloads** | New 3MF, STL and STEP files from the download folder, one click to the print queue or the archive |
+| **Schedule** | Start a file at a set time; before that the app checks that the printer is free and nothing is left on the plate. A timeline shows when what will be done and warns about prints during quiet hours |
+| **Slicer** | Opens files directly in Bambu Studio, OrcaSlicer, PrusaSlicer, SuperSlicer, Cura or Creality Print; the installed ones are found automatically |
+| **Downloads** | New 3MF, STL, STEP and G-code files from the download folder, one click to the print queue or the archive, with a notification if you like |
 
 ### Printers
 
 | | |
 |---|---|
-| **Printers** | All Bambu Lab models, plus Klipper, PrusaLink and OctoPrint. Status, temperatures, camera, pause, cancel, speed, light, skip objects, printer storage, printer errors as plain text. What is available depends on the printer |
-| **AMS and starting prints** | Slots linked to spools and K value, own spool places without AMS. Before the start the app checks the nozzle and suggests the opened spool that is still enough |
-| **Recordings** | Video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer; old ones go after days or by size |
+| **Printers** | All Bambu Lab models, plus Klipper, PrusaLink and OctoPrint. Status, temperatures, pause, cancel, speed, light, skip single objects, printer errors as plain text. What is available depends on the printer |
+| **Read only** | Bambu Lab printers without LAN mode and developer mode: the app shows status, slots and usage, Bambu Handy and the cloud keep working |
+| **Search network** | Finds Bambu Lab printers on the home network and fills in IP address and serial number |
+| **AMS** | Slots linked to spools and K value, with humidity and temperature; the units are named like the device, for example AMS 2 Pro. Printers without AMS get their own spool places |
+| **Starting prints** | Assigns the colors to the slots, checks nozzle, material and remaining amount and suggests the opened spool that is still enough |
+| **Camera and recordings** | Live picture with a photo button, video during the print at full camera quality, photos after the first layer and at the end, timelapse from the printer. Everything is collected under “History → Recordings”, old ones go after days or by size |
+| **Printer storage** | View files on the printer, fetch them into the print queue or delete them |
 | **Nozzles** | Installed hotends and spare nozzles with diameter, material, flow, state and print hours, install and remove with one click, notice when a spare is missing |
-| **Maintenance** | Tasks per printer by print hours or days, with suggestions, a notice when due and a history |
-| **Test printer** | Checks connection, commands, AMS, nozzles, storage and camera one after another; report without access data to pass on |
+| **Maintenance** | Tasks per printer by print hours or days, with suggestions and a notice when due. The maintenance history keeps every completed task with date, print hours and note |
+| **Test printer** | Checks connection, commands, AMS, nozzles, storage and camera one after another; report without access data to pass on, optionally with a log of the printer messages during a whole print |
 
 ### Usage and history
 
 | | |
 |---|---|
-| **Usage** | Booked from the file after each print, partially on cancel. After a spool change, wrong material, an unclear amount or a power cut the app asks. Klipper prints that ran without the PC are added later |
-| **History** | Prints with rating, filter by printer, history per spool. Statistics by month, material and color with material and electricity costs; failed prints with a reason, broken down by type, brand and nozzle |
+| **Usage** | Booked from the file after each print, partially on cancel. After asking, at once or not at all, as you choose; every booking can be undone. After a spool change, wrong material or an unclear amount the app asks |
+| **Power cut** | A print resumed afterwards stays one print. If the printer was off in between, the app asks whether the print was finished |
+| **Missed prints** | Klipper prints that ran while the PC was off are added from the printer’s own history; filament is only deducted after you confirm |
+| **History** | All prints with picture, costs and rating, plus a separate history per spool. Prints can be exported as CSV |
+| **Filter by printer** | History and statistics for all printers or just one |
+| **Test prints** | Prints marked as a test do not count in the success rate, their filament and costs do |
+| **Statistics** | Usage by month, material and color, material and electricity costs, comparison by brand, type, nozzle and project, year in review |
+| **Failed prints** | Record the reason; the statistics show for which type, brand or nozzle it piles up |
 
 ### Phone and app
 
 | | |
 |---|---|
-| **Phone** | Own page in the home network, protected by a PIN, also via Tailscale: print status, camera picture and AMS; scan a label, then weigh, move or mark as empty. Notifications to your phone via Discord, ntfy or Telegram |
-| **Notification area and cards** | Menu with print status, start with Windows, progress in the taskbar. Cards for finished or failed prints, “Part can be removed”, low spools, maintenance and updates, with quiet hours |
-| **Customize** | Table columns, color scheme dark, light or warm with your own accent color, interface size, English or German, command search with Ctrl + K; everything is saved and can be reset |
-| **Updates** | Checks for new versions, shows the changelog and installs signed packages only |
+| **Phone page** | Own page in the home network, protected by a PIN, also via Tailscale. Shows print status, camera picture and AMS, with pause, cancel and light if you like. Scan a label, then weigh, move or mark as empty |
+| **Notifications to your phone** | Via Discord, ntfy or Telegram, with a camera photo: print finished or almost finished, errors, first layer, low spool, maintenance. You choose each one separately |
+| **Notification area** | Menu with print status, start with Windows, close and minimize to the notification area, progress in the taskbar |
+| **Notification cards** | For finished or failed prints, low spools, maintenance, new print files and updates, with quiet hours. “Part can be removed” appears once the bed has cooled down, and the printer light can then switch off |
+| **Customize** | Color scheme dark, light, warm or like Windows, your own accent color, size of the interface, cards and rows, collapsible sidebar, English or German. In tables you choose, move and widen columns. Everything is saved and can be reset |
+| **Command search** | Ctrl + K finds pages, settings, spools and files and runs commands. Ctrl + 1 to 7 switches pages, Ctrl + B collapses the sidebar, Ctrl + plus and minus changes the size |
+| **Updates** | Automatic, notice only or off. Shows the changelog in the app and installs signed packages only |
 
 ## Screenshots
 
@@ -94,6 +115,10 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 <tr>
 <td width="50%"><img src="docs/screenshots/files.png" alt="Archive with previews"><br><sub><b>Archive with previews</b></sub></td>
 <td width="50%"><img src="docs/screenshots/queue.png" alt="Print queue"><br><sub><b>Print queue</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/print.png" alt="Starting a print with a leftover suggestion"><br><sub><b>Starting a print with a leftover suggestion</b></sub></td>
+<td width="50%"><img src="docs/screenshots/stats.png" alt="Statistics"><br><sub><b>Statistics</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/printers.png" alt="Printer with AMS slots"><br><sub><b>Printer with AMS slots</b></sub></td>
@@ -112,12 +137,32 @@ Spools by brand and type · shopping list with refills · nozzles and hotends ·
 <td width="50%"><img src="docs/screenshots/emptyspools.png" alt="Empty refill spools"><br><sub><b>Empty refill spools</b></sub></td>
 </tr>
 <tr>
+<td width="50%"><img src="docs/screenshots/spool.png" alt="Spool with details and history"><br><sub><b>Spool with details and history</b></sub></td>
+<td width="50%"><img src="docs/screenshots/labels.png" alt="Labels with QR code"><br><sub><b>Labels with QR code</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/weigh.png" alt="Weighing a spool"><br><sub><b>Weighing a spool</b></sub></td>
+<td width="50%"><img src="docs/screenshots/dry.png" alt="Logging drying"><br><sub><b>Logging drying</b></sub></td>
+</tr>
+<tr>
 <td width="50%"><img src="docs/screenshots/stocktake.png" alt="Stocktake of a shelf"><br><sub><b>Stocktake of a shelf</b></sub></td>
 <td width="50%" align="center"><img src="docs/screenshots/phone.png" width="250" alt="Weighing and moving a spool on the phone"><br><sub><b>Weighing and moving a spool on the phone</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/downloads.png" alt="Downloads"><br><sub><b>Downloads</b></sub></td>
 <td width="50%"><img src="docs/screenshots/nozzles.png" alt="Nozzles and hotends"><br><sub><b>Nozzles and hotends</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/file.png" alt="File with filament and details"><br><sub><b>File with filament and details</b></sub></td>
+<td width="50%"><img src="docs/screenshots/media.png" alt="Recordings"><br><sub><b>Recordings</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/book.png" alt="Booking usage"><br><sub><b>Booking usage</b></sub></td>
+<td width="50%"><img src="docs/screenshots/end.png" alt="Question after a power cut"><br><sub><b>Question after a power cut</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/klipper.png" alt="One printer only, an added Klipper print on top"><br><sub><b>One printer only, an added Klipper print on top</b></sub></td>
+<td width="50%"><img src="docs/screenshots/check.png" alt="Testing a printer"><br><sub><b>Testing a printer</b></sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/setup-bambu.png" alt="Bambu Lab: search and read only"><br><sub><b>Bambu Lab: search and read only</b></sub></td>
@@ -163,7 +208,7 @@ First choose what the app may do:
 | **OctoPrint** | any printer connected to it | Address and API key |
 
 - These printers do not report which spool is loaded. Assign it once on the printer page, then every print is booked on it. If its material does not match the print, the app asks first.
-- They print G-code from your own slicer, PrusaLink also `.bgcode`.
+- They print G-code from your own slicer, PrusaLink also `.bgcode`. The app reads print time, filament and preview from the file if the slicer writes them.
 - Printers with their own closed protocols do not work, for example Elegoo Centauri Carbon, FlashForge or Anycubic Kobra 3 and S1.
 - New since 1.3.0 and so far only tested against simulated servers, not yet on a real printer. Please stay with the first print and report problems as an [issue](../../issues).
 
@@ -178,7 +223,7 @@ For the camera of the H2 and H3 models the app brings its own `ffmpeg` (build by
 - **Works:** everything locally on the PC, printers on the same network, filament from any brand, your own shop links, phone in the home network (or via Tailscale).
 - **Doesn't:** connecting through the Bambu cloud, automatic prices from shops (the links lead to the shop or a price comparison).
 - **Data:** stock and settings in `%APPDATA%\Materialmanager\daten.json`, previews and log in `%LOCALAPPDATA%\Materialmanager`, recordings under `Videos\Materialmanager Aufnahmen` (can be changed).
-- **Backup:** daily into the folder `Sicherungen` next to the data (14 days, adjustable), optionally also to a folder of your choice, e.g. on a NAS. It also contains access codes, PIN and tokens, so do not share it.
+- **Backup:** daily into the folder `Sicherungen` next to the data (14 days, adjustable), optionally also to a folder of your choice, e.g. on a NAS; restore it under **Settings → Data**. It also contains access codes, PIN and tokens, so do not share it.
 - **Updates** are only installed when the release signature matches. Without internet everything keeps working except the update check.
 
 ## License and legal
